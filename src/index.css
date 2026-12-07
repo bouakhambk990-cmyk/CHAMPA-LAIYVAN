@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", "Noto Sans Lao", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Noto Sans Lao", ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f7f6f2;
+    color: #18181b;
+  }
+}
+
+.font-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Modern Tactile Button System matching Champa Gold & Charcoal Ink aesthetic */
+.btn-tactile {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease;
+}
+
+.btn-tactile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 251, 235, 0.22) 48%,
+    transparent 75%
+  );
+  transform: translateX(-110%);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.btn-tactile:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 6px 16px -4px rgba(24, 24, 27, 0.14),
+    0 2px 6px -1px rgba(202, 138, 4, 0.12);
+}
+
+.btn-tactile:hover:not(:disabled)::after {
+  transform: translateX(110%);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.96) translateY(0);
+  box-shadow: 0 1px 2px 0 rgba(24, 24, 27, 0.1);
+}
+
+.btn-tactile:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-tactile::after {
+    display: none;
+  }
+  .btn-tactile:hover:not(:disabled),
+  .btn-tactile:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-receipt,
+  #printable-receipt * {
+    visibility: visible;
+  }
+  #printable-receipt {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 24px;
+    background: white;
+    border: none;
+    box-shadow: none;
+  }
+}

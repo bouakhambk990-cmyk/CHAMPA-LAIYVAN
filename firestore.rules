@@ -1,0 +1,231 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'bouakham.bk990@gmail.com'
+      );
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn() && (
+        isWorkspaceOwner(workspaceId) ||
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+      );
+    }
+
+    // Entity Validators
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data) {
+      return data.keys().hasAll(['uid', 'role', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'role', 'displayName', 'createdAt'])
+        && isValidId(data.uid)
+        && data.role in ['owner', 'officer', 'manager']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLoanContract(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose',
+          'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
+          'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
+          'totalPrincipalPaid', 'schedule', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose',
+          'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
+          'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
+          'totalPrincipalPaid', 'earlyPayoffClosed', 'earlyPayoffRebate', 'schedule',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
+        && data.customerPhone is string && data.customerPhone.size() >= 4 && data.customerPhone.size() <= 40
+        && data.villageDistrict is string && data.villageDistrict.size() >= 1 && data.villageDistrict.size() <= 200
+        && data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 250
+        && data.principalAmount is number && data.principalAmount > 0
+        && data.monthlyInterestRate is number && data.monthlyInterestRate >= 0 && data.monthlyInterestRate <= 100
+        && data.termCount is int && data.termCount >= 1 && data.termCount <= 365
+        && data.interestMethod in ['flat', 'reducing']
+        && data.frequency in ['monthly', 'daily']
+        && data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120
+        && data.status in ['active', 'due_soon', 'overdue', 'npl', 'closed']
+        && data.totalInterestPaid is number && data.totalInterestPaid >= 0
+        && data.totalPrincipalPaid is number && data.totalPrincipalPaid >= 0
+        && (!('earlyPayoffClosed' in data) || data.earlyPayoffClosed is bool)
+        && (!('earlyPayoffRebate' in data) || (data.earlyPayoffRebate is number && data.earlyPayoffRebate >= 0))
+        && data.schedule is list && data.schedule.size() >= 1 && data.schedule.size() <= 365 && data.schedule[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEntry(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'officerId', 'officerName', 'officerRole',
+          'actionType', 'loanId', 'customerName', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'officerId', 'officerName', 'officerRole',
+          'actionType', 'loanId', 'customerName', 'summary', 'amount',
+          'verifiedMethod', 'syncedFromOffline', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.officerId is string && data.officerId.size() >= 1 && data.officerId.size() <= 64
+        && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120
+        && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
+        && data.actionType in ['CREATE_LOAN', 'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC']
+        && data.loanId is string && data.loanId.size() >= 1 && data.loanId.size() <= 64
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && (!('amount' in data) || (data.amount is number && data.amount >= 0))
+        && (!('verifiedMethod' in data) || data.verifiedMethod in ['PIN', 'BIOMETRIC', 'SYSTEM'])
+        && (!('syncedFromOffline' in data) || data.syncedFromOffline is bool)
+        && data.createdAt is timestamp;
+    }
+
+    // Connection test helper document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Workspaces collection
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Workspace members subcollection
+      match /members/{memberId} {
+        allow get: if isValidId(memberId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isWorkspaceMember(workspaceId) || isAdmin();
+        allow create: if isSignedIn()
+          && isValidId(memberId)
+          && isValidWorkspaceMember(incoming())
+          && incoming().createdAt == request.time
+          && (isWorkspaceOwner(workspaceId) || isAdmin());
+        allow update: if isSignedIn()
+          && isValidId(memberId)
+          && isValidWorkspaceMember(incoming())
+          && (isWorkspaceOwner(workspaceId) || isAdmin())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName']);
+        allow delete: if isSignedIn()
+          && isValidId(memberId)
+          && (isWorkspaceOwner(workspaceId) || isAdmin());
+      }
+
+      // Loans subcollection
+      match /loans/{loanId} {
+        allow get: if isValidId(loanId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isWorkspaceMember(workspaceId) || isAdmin();
+
+        allow create: if isSignedIn()
+          && isValidId(loanId)
+          && isValidLoanContract(incoming())
+          && incoming().id == loanId
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceMember(workspaceId);
+
+        allow update: if isSignedIn()
+          && isValidId(loanId)
+          && isValidLoanContract(incoming())
+          && (isWorkspaceMember(workspaceId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'closed' || isAdmin())
+          && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid',
+              'earlyPayoffClosed', 'earlyPayoffRebate', 'updatedAt'
+            ])
+          );
+
+        allow delete: if false;
+      }
+
+      // Audit logs subcollection (append-only)
+      match /auditLogs/{auditId} {
+        allow get: if isValidId(auditId) && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isWorkspaceMember(workspaceId) || isAdmin();
+
+        allow create: if isSignedIn()
+          && isValidId(auditId)
+          && isValidAuditEntry(incoming())
+          && incoming().id == auditId
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && isWorkspaceMember(workspaceId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

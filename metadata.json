@@ -1,0 +1,6 @@
+{
+  "name": "KhaoLao Credit",
+  "description": "ລະບົບຄຸ້ມຄອງສິນເຊື່ອ ແລະ ການເງິນຈຸລະພາກ ພ້ອມຕາຕະລາງຜ່ອນຊຳລະ, ປິດບັນຊີກ່ອນກຳນົດ, ໂໝດອອບລາຍ ແລະ ຢືນຢັນ PIN",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
