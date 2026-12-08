@@ -1,13 +1,24 @@
-import { Banknote, Building2, Lock, WifiOff, X } from 'lucide-react';
+import { Banknote, Building2, Lock, QrCode, WifiOff, X } from 'lucide-react';
 import { useState } from 'react';
 import { LoanContract, PaymentChannel } from '../types/loan';
-import { formatDateLao, formatLAK, getNextUnpaidInstallment } from '../utils/loanMath';
+import {
+  calculateInstallmentLateFee,
+  formatDateLao,
+  formatLAK,
+  getNextUnpaidInstallment,
+  getTodayIso,
+} from '../utils/loanMath';
 
 interface CollectPaymentModalProps {
   loan: LoanContract | null;
   isOfflineMode: boolean;
   onClose: () => void;
-  onProceedToPin: (loan: LoanContract, installmentNo: number, channel: PaymentChannel) => void;
+  onProceedToPin: (
+    loan: LoanContract,
+    installmentNo: number,
+    channel: PaymentChannel,
+    lateFee: number
+  ) => void;
 }
 
 export function CollectPaymentModal({
@@ -22,6 +33,14 @@ export function CollectPaymentModal({
   const next = getNextUnpaidInstallment(loan);
   if (!next) return null;
 
+  const todayIso = getTodayIso();
+  const { overdueDays, lateFee } = calculateInstallmentLateFee(
+    next,
+    todayIso,
+    loan.dailyPenaltyRate
+  );
+  const grandTotal = next.totalDue + lateFee;
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-zinc-950/50 backdrop-blur-xs p-0 sm:p-4"
@@ -29,7 +48,7 @@ export function CollectPaymentModal({
       aria-modal="true"
       aria-labelledby="collect-modal-title"
     >
-      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5">
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="collect-modal-title" className="text-lg font-bold text-zinc-900">
@@ -77,10 +96,19 @@ export function CollectPaymentModal({
             <span className="text-zinc-600">ຊຳລະດອກເບ້ຍ</span>
             <span className="font-num text-emerald-700">{formatLAK(next.interestDue)}</span>
           </div>
+          {lateFee > 0 && (
+            <div className="flex justify-between text-red-700">
+              <span>
+                ຄ່າປັບໃໝຊັກຊ້າ (<span className="font-num">{overdueDays}</span> ວັນ ·{' '}
+                <span className="font-num">{loan.dailyPenaltyRate ?? 0.15}%</span>/ມື້)
+              </span>
+              <span className="font-num font-semibold">+{formatLAK(lateFee)}</span>
+            </div>
+          )}
           <div className="pt-2 border-t border-zinc-200 flex justify-between items-baseline">
             <span className="font-semibold text-zinc-900">ຍອດຮັບຊຳລະທັງໝົດ</span>
             <span className="text-lg font-bold font-num text-amber-800">
-              {formatLAK(next.totalDue)}
+              {formatLAK(grandTotal)}
             </span>
           </div>
         </div>
@@ -112,10 +140,27 @@ export function CollectPaymentModal({
               }`}
             >
               <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>ໂອນຜ່ານທະນາຄານ</span>
+              <span>Mobile Banking / LAO QR</span>
             </button>
           </div>
         </div>
+
+        {channel === 'transfer' && (
+          <div className="bg-[#FAF9F5] border border-amber-200 rounded-xl p-3.5 flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-xl bg-white border border-zinc-200 flex items-center justify-center shrink-0">
+              <QrCode className="w-11 h-11 text-zinc-900" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1 text-xs space-y-1">
+              <div className="font-bold text-zinc-900">LAO QR — BCEL One / LDB Trust</div>
+              <div className="text-zinc-600">
+                ບັນຊີ: <span className="font-semibold text-zinc-900">ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN)</span>
+              </div>
+              <div className="font-num text-amber-800 font-semibold">
+                ອ້າງອີງ: PAY-{loan.id}-{next.installmentNo} · {formatLAK(grandTotal)}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex gap-2.5 pt-1">
           <button
@@ -127,7 +172,7 @@ export function CollectPaymentModal({
           </button>
           <button
             type="button"
-            onClick={() => onProceedToPin(loan, next.installmentNo, channel)}
+            onClick={() => onProceedToPin(loan, next.installmentNo, channel, lateFee)}
             className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Lock className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />

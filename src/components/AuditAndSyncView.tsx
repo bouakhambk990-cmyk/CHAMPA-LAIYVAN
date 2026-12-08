@@ -42,6 +42,9 @@ interface AuditAndSyncViewProps {
 
 const ACTION_LABELS: Record<AuditActionType, string> = {
   CREATE_LOAN: 'ສ້າງສັນຍາໃໝ່',
+  REVIEW_LOAN: 'ກວດກາສັນຍາ',
+  APPROVE_LOAN: 'ອະນຸມັດສັນຍາ',
+  REJECT_LOAN: 'ປະຕິເສດສັນຍາ',
   COLLECT_PAYMENT: 'ຮັບຊຳລະງວດ',
   EARLY_PAYOFF: 'ປິດບັນຊີກ່ອນກຳນົດ',
   EDIT_LOAN: 'ແກ້ໄຂຂໍ້ມູນສັນຍາ',
@@ -406,6 +409,7 @@ export function AuditAndSyncView({
                 ['COLLECT_PAYMENT', 'ຮັບຊຳລະ'],
                 ['EARLY_PAYOFF', 'ປິດບັນຊີ'],
                 ['CREATE_LOAN', 'ສ້າງສັນຍາ'],
+                ['APPROVE_LOAN', 'ອະນຸມັດ'],
                 ['OFFLINE_SYNC', 'ຊິ້ງອອບລາຍ'],
               ] as const
             ).map(([key, label]) => (

@@ -75,7 +75,9 @@ service cloud.firestore {
           'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose',
           'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
           'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
-          'totalPrincipalPaid', 'earlyPayoffClosed', 'earlyPayoffRebate', 'schedule',
+          'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate',
+          'earlyPayoffClosed', 'earlyPayoffRebate', 'creditAnalysis', 'collateral',
+          'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'schedule',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -95,8 +97,16 @@ service cloud.firestore {
         && data.status in ['active', 'due_soon', 'overdue', 'npl', 'closed']
         && data.totalInterestPaid is number && data.totalInterestPaid >= 0
         && data.totalPrincipalPaid is number && data.totalPrincipalPaid >= 0
+        && (!('totalLateFeePaid' in data) || (data.totalLateFeePaid is number && data.totalLateFeePaid >= 0))
+        && (!('dailyPenaltyRate' in data) || (data.dailyPenaltyRate is number && data.dailyPenaltyRate >= 0 && data.dailyPenaltyRate <= 10))
         && (!('earlyPayoffClosed' in data) || data.earlyPayoffClosed is bool)
         && (!('earlyPayoffRebate' in data) || (data.earlyPayoffRebate is number && data.earlyPayoffRebate >= 0))
+        && (!('creditAnalysis' in data) || data.creditAnalysis is map)
+        && (!('collateral' in data) || data.collateral is map)
+        && (!('approvalStatus' in data) || data.approvalStatus in ['pending_review', 'reviewed', 'approved', 'rejected'])
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() >= 1 && data.reviewedBy.size() <= 120))
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 120))
+        && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() >= 8 && data.approvedAt.size() <= 64))
         && data.schedule is list && data.schedule.size() >= 1 && data.schedule.size() <= 365 && data.schedule[0] is map
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -117,7 +127,10 @@ service cloud.firestore {
         && data.officerId is string && data.officerId.size() >= 1 && data.officerId.size() <= 64
         && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
-        && data.actionType in ['CREATE_LOAN', 'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC']
+        && data.actionType in [
+          'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
+          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC'
+        ]
         && data.loanId is string && data.loanId.size() >= 1 && data.loanId.size() <= 64
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
         && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
@@ -202,8 +215,9 @@ service cloud.firestore {
           && (
             isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid',
-              'earlyPayoffClosed', 'earlyPayoffRebate', 'updatedAt'
+              'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
+              'earlyPayoffClosed', 'earlyPayoffRebate', 'approvalStatus', 'reviewedBy',
+              'approvedBy', 'approvedAt', 'updatedAt'
             ])
           );
 

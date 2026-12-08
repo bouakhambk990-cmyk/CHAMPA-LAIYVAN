@@ -2,6 +2,7 @@ import { Banknote, BellRing, Check, MessageSquareShare } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { LoanContract } from '../types/loan';
 import {
+  calculateInstallmentLateFee,
   daysBetweenIso,
   formatDateLao,
   formatLAK,
@@ -50,9 +51,16 @@ export function NotificationsView({
     });
   }, [alertItems, windowFilter]);
 
-  const handleSendReminder = (loan: LoanContract, amount: number, dueDate: string) => {
+  const handleSendReminder = (
+    loan: LoanContract,
+    amount: number,
+    dueDate: string,
+    lateFee: number
+  ) => {
     setSentReminderIds((prev) => ({ ...prev, [loan.id]: true }));
-    const text = `ແຈ້ງເຕືອນການຊຳລະສິນເຊື່ອ ຈຳປາ ລາຍວັນ\nລະຫັດສັນຍາ: ${loan.id}\nລູກຄ້າ: ${loan.customerName}\nວັນຄົບກຳນົດ: ${formatDateLao(dueDate)}\nຍອດຕ້ອງຊຳລະ: ${formatLAK(amount)}`;
+    const lateLine =
+      lateFee > 0 ? `\nຄ່າປັບໃໝຊັກຊ້າ: ${formatLAK(lateFee)}\nລວມທັງໝົດ: ${formatLAK(amount + lateFee)}` : '';
+    const text = `ແຈ້ງເຕືອນການຊຳລະສິນເຊື່ອ ຈຳປາ ລາຍວັນ\nລະຫັດສັນຍາ: ${loan.id}\nລູກຄ້າ: ${loan.customerName}\nວັນຄົບກຳນົດ: ${formatDateLao(dueDate)}\nຄ່າງວດ: ${formatLAK(amount)}${lateLine}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
@@ -103,6 +111,7 @@ export function NotificationsView({
         ) : (
           filteredAlerts.map(({ loan, next, daysDelta }) => {
             const reminderSent = !!sentReminderIds[loan.id];
+            const { lateFee } = calculateInstallmentLateFee(next, todayIso, loan.dailyPenaltyRate);
             return (
               <div
                 key={loan.id}
@@ -134,8 +143,13 @@ export function NotificationsView({
                     <span>
                       ຍອດຕ້ອງຊຳລະ:{' '}
                       <span className="font-num font-semibold text-zinc-900">
-                        {formatLAK(next.totalDue)}
+                        {formatLAK(next.totalDue + lateFee)}
                       </span>
+                      {lateFee > 0 && (
+                        <span className="text-red-700 font-num ml-1">
+                          (ລວມປັບໃໝ {formatLAK(lateFee)})
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -143,7 +157,7 @@ export function NotificationsView({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleSendReminder(loan, next.totalDue, next.dueDate)}
+                    onClick={() => handleSendReminder(loan, next.totalDue, next.dueDate, lateFee)}
                     className={`btn-tactile inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
                       reminderSent
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'

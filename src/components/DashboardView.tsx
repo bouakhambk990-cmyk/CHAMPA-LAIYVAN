@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { LoanContract, LoanStatus } from '../types/loan';
 import {
+  calculateInstallmentLateFee,
   daysBetweenIso,
   formatDateLao,
   formatLAK,
@@ -28,7 +29,7 @@ interface DashboardViewProps {
   onCollectPayment: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
   onInspectLoan: (loan: LoanContract) => void;
-  onNavigateTab: (tab: 'dashboard' | 'contracts' | 'simulator' | 'notifications' | 'audit') => void;
+  onNavigateTab: (tab: 'dashboard' | 'contracts' | 'simulator' | 'notifications' | 'reports' | 'audit') => void;
   showPortfolioHeader?: boolean;
 }
 
@@ -370,15 +371,26 @@ export function DashboardView({
                     const remPrincipal = getRemainingPrincipal(loan);
                     const daysDelta = next ? daysBetweenIso(todayIso, next.dueDate) : undefined;
                     const paidCount = loan.schedule.filter((s) => s.status === 'paid').length;
+                    const { lateFee } = next
+                      ? calculateInstallmentLateFee(next, todayIso, loan.dailyPenaltyRate)
+                      : { lateFee: 0 };
 
                     return (
                       <tr key={loan.id} className="hover:bg-zinc-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-medium text-zinc-900">{loan.customerName}</div>
-                          <div className="text-xs text-zinc-500 mt-0.5 flex items-center gap-1.5">
+                          <div className="text-xs text-zinc-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span className="font-num text-zinc-600">{loan.id}</span>
                             <span aria-hidden="true">·</span>
                             <span>{loan.customerPhone}</span>
+                            {loan.creditAnalysis && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-num font-medium text-amber-800">
+                                  ເກຣດ {loan.creditAnalysis.riskGrade} (DTI {loan.creditAnalysis.dtiRatio}%)
+                                </span>
+                              </>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -393,13 +405,27 @@ export function DashboardView({
                           {formatLAK(remPrincipal)}
                         </td>
                         <td className="py-3 px-4 text-right font-num text-zinc-800">
-                          {next ? formatLAK(next.totalDue) : '0 ₭'}
+                          <div>{next ? formatLAK(next.totalDue) : '0 ₭'}</div>
+                          {lateFee > 0 && (
+                            <div className="text-[11px] text-red-700">
+                              +ປັບໃໝ {formatLAK(lateFee)}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 font-num text-xs text-zinc-600">
                           {next ? formatDateLao(next.dueDate) : 'ສຳເລັດແລ້ວ'}
                         </td>
                         <td className="py-3 px-4">
                           <StatusText status={loan.status} daysDelta={daysDelta} />
+                          {loan.approvalStatus && loan.approvalStatus !== 'approved' && (
+                            <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+                              {loan.approvalStatus === 'pending_review'
+                                ? 'ລໍຖ້າກວດກາ/ອະນຸມັດ'
+                                : loan.approvalStatus === 'reviewed'
+                                  ? 'ລໍຖ້າຜູ້ຈັດການອະນຸມັດ'
+                                  : 'ປະຕິເສດ'}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center justify-end gap-2">

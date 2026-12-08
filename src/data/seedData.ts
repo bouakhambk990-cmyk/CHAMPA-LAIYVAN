@@ -1,5 +1,6 @@
-import { AuditEntry, LoanContract, StaffOfficer } from '../types/loan';
+import { AuditEntry, CollateralType, LoanContract, StaffOfficer } from '../types/loan';
 import {
+  calculateCreditAnalysis,
   deriveLoanStatus,
   generateAmortizationSchedule,
   getTodayIso,
@@ -10,18 +11,37 @@ export const STAFF_OFFICERS: StaffOfficer[] = [
   {
     id: 'STF-001',
     name: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+    roleCode: 'officer',
     role: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
+    branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
+    pin: '1234',
+  },
+  {
+    id: 'STF-003',
+    name: 'ນາງ ວັນດີ ແສງມະນີ',
+    roleCode: 'reviewer',
+    role: 'ຜູ້ກວດກາ ແລະ ການເງິນ',
     branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
     pin: '1234',
   },
   {
     id: 'STF-002',
     name: 'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+    roleCode: 'manager',
     role: 'ຜູ້ຈັດການສາຂາ',
     branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
     pin: '1234',
   },
 ];
+
+interface SeedExtra {
+  monthlyIncome: number;
+  monthlyExpenses: number;
+  collateralType: CollateralType;
+  collateralDesc: string;
+  collateralValue: number;
+  approvalStatus?: 'pending_review' | 'reviewed' | 'approved';
+}
 
 function buildSeedContract(
   id: string,
@@ -37,7 +57,8 @@ function buildSeedContract(
   startDate: string,
   paidCount: number,
   officerName: string,
-  todayIso: string
+  todayIso: string,
+  extra: SeedExtra
 ): LoanContract {
   const rawSchedule = generateAmortizationSchedule({
     principalAmount,
@@ -68,6 +89,22 @@ function buildSeedContract(
     return row;
   });
 
+  const firstDue = rawSchedule[0]?.totalDue ?? 0;
+  const monthlyEquivalent = frequency === 'daily' ? firstDue * 30 : firstDue;
+  const creditAnalysis = calculateCreditAnalysis({
+    monthlyIncome: extra.monthlyIncome,
+    monthlyExpenses: extra.monthlyExpenses,
+    monthlyInstallmentEquivalent: monthlyEquivalent,
+    principalAmount,
+    collateralValue: extra.collateralValue,
+    collateralType: extra.collateralType,
+  });
+
+  const ltvRatio =
+    extra.collateralValue > 0
+      ? Math.round((principalAmount / extra.collateralValue) * 1000) / 10
+      : 100;
+
   return {
     id,
     customerName,
@@ -87,6 +124,20 @@ function buildSeedContract(
     status: deriveLoanStatus(schedule, todayIso),
     totalInterestPaid,
     totalPrincipalPaid,
+    totalLateFeePaid: 0,
+    dailyPenaltyRate: 0.15,
+    creditAnalysis,
+    collateral: {
+      type: extra.collateralType,
+      description: extra.collateralDesc,
+      estimatedValue: extra.collateralValue,
+      ltvRatio,
+      verified: true,
+    },
+    approvalStatus: extra.approvalStatus ?? 'approved',
+    reviewedBy: 'ນາງ ວັນດີ ແສງມະນີ',
+    approvedBy: extra.approvalStatus === 'pending_review' ? undefined : 'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+    approvedAt: extra.approvalStatus === 'pending_review' ? undefined : `${startDate}T11:30:00`,
   };
 }
 
@@ -94,7 +145,6 @@ export function createInitialLoans(): LoanContract[] {
   const today = getTodayIso();
 
   return [
-    // 1. Due in 2 days (Proactive 3-day alert)
     buildSeedContract(
       'LN-2026-0104',
       'ນາງ ສົມໃຈ ວົງສະຫວັນ',
@@ -109,9 +159,15 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -88),
       2,
       'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      today
+      today,
+      {
+        monthlyIncome: 11500000,
+        monthlyExpenses: 2500000,
+        collateralType: 'land_title',
+        collateralDesc: 'ໃບຕາດິນຂອບທອງ ເລກທີ 418/ຈທບ (ເນື້ອທີ່ 320 ຕມ)',
+        collateralValue: 65000000,
+      }
     ),
-    // 2. Due in 5 days (Proactive 7-day alert)
     buildSeedContract(
       'LN-2026-0109',
       'ທ້າວ ວິໄລພອນ ແກ້ວມະນີ',
@@ -126,9 +182,15 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -55),
       1,
       'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      today
+      today,
+      {
+        monthlyIncome: 9000000,
+        monthlyExpenses: 2000000,
+        collateralType: 'vehicle_reg',
+        collateralDesc: 'ໃບທະບຽນລົດກະບະ Hilux Vigo ປີ 2019 (ກກ 4421)',
+        collateralValue: 45000000,
+      }
     ),
-    // 3. Daily loan due tomorrow (Proactive 3-day alert)
     buildSeedContract(
       'LN-2026-0115',
       'ນາງ ບົວຄຳ ສີປະເສີດ',
@@ -143,9 +205,15 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -14),
       14,
       'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      today
+      today,
+      {
+        monthlyIncome: 12000000,
+        monthlyExpenses: 2200000,
+        collateralType: 'guarantor',
+        collateralDesc: 'ຜູ້ຄ້ຳປະກັນ: ທ້າວ ຄຳໃສ ສີປະເສີດ (ເຈົ້າຂອງຮ້ານຕະຫຼາດເຊົ້າ)',
+        collateralValue: 10000000,
+      }
     ),
-    // 4. Overdue by 6 days
     buildSeedContract(
       'LN-2026-0092',
       'ທ້າວ ຄຳພັນ ລາດຊະວົງ',
@@ -160,9 +228,15 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -96),
       2,
       'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
-      today
+      today,
+      {
+        monthlyIncome: 8200000,
+        monthlyExpenses: 2600000,
+        collateralType: 'land_title',
+        collateralDesc: 'ໃບຕາດິນສວນ ບ້ານ ທ່າງ່ອນ ເລກທີ 1102/ຊທນ',
+        collateralValue: 55000000,
+      }
     ),
-    // 5. NPL (Overdue > 30 days)
     buildSeedContract(
       'LN-2026-0061',
       'ທ້າວ ສີທົນ ພັນທະວົງ',
@@ -177,9 +251,15 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -160),
       3,
       'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
-      today
+      today,
+      {
+        monthlyIncome: 9500000,
+        monthlyExpenses: 3200000,
+        collateralType: 'vehicle_reg',
+        collateralDesc: 'ທະບຽນລົດບັນທຸກ Kia 1.5 ໂຕນ (ບກ 7782)',
+        collateralValue: 52000000,
+      }
     ),
-    // 6. Healthy active loan
     buildSeedContract(
       'LN-2026-0122',
       'ນາງ ມະນີວັນ ຈັນທະລາ',
@@ -194,9 +274,39 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -12),
       0,
       'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      today
+      today,
+      {
+        monthlyIncome: 11000000,
+        monthlyExpenses: 1800000,
+        collateralType: 'savings_asset',
+        collateralDesc: 'ປຶ້ມເງິນຝາກຄ້ຳປະກັນ 20,000,000 ກີບ',
+        collateralValue: 20000000,
+      }
     ),
-    // 7. Closed loan (paid off completely)
+    buildSeedContract(
+      'LN-2026-0129',
+      'ທ້າວ ປະເສີດ ບຸນມາ',
+      '020 9123 7781',
+      'ບ້ານ ດອນກອຍ, ສີສັດຕະນາກ',
+      'ທຶນນຳເຂົ້າອຸປະກອນກໍ່ສ້າງ',
+      35000000,
+      2.1,
+      12,
+      'reducing',
+      'monthly',
+      today,
+      0,
+      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      today,
+      {
+        monthlyIncome: 10500000,
+        monthlyExpenses: 3100000,
+        collateralType: 'land_title',
+        collateralDesc: 'ໃບຕາດິນ ບ້ານ ດອນກອຍ ເລກທີ 890/ສສນ',
+        collateralValue: 60000000,
+        approvalStatus: 'pending_review',
+      }
+    ),
     buildSeedContract(
       'LN-2025-0048',
       'ນາງ ແສງດາວ ບຸນທະວີ',
@@ -211,7 +321,14 @@ export function createInitialLoans(): LoanContract[] {
       shiftDaysIso(today, -190),
       6,
       'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
-      today
+      today,
+      {
+        monthlyIncome: 10000000,
+        monthlyExpenses: 2000000,
+        collateralType: 'savings_asset',
+        collateralDesc: 'ຄຳຮູບປະພັນ ແລະ ອຸປະກອນຮ້ານກາເຟ',
+        collateralValue: 22000000,
+      }
     ),
   ];
 }
@@ -219,6 +336,19 @@ export function createInitialLoans(): LoanContract[] {
 export function createInitialAuditLog(): AuditEntry[] {
   const today = getTodayIso();
   return [
+    {
+      id: 'AUD-9015',
+      timestamp: `${today}T09:10:00`,
+      officerId: 'STF-001',
+      officerName: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      officerRole: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
+      actionType: 'CREATE_LOAN',
+      loanId: 'LN-2026-0129',
+      customerName: 'ທ້າວ ປະເສີດ ບຸນມາ',
+      summary: 'ສົ່ງຄຳຮ້ອງຂໍກູ້ຢືມລໍຖ້າກວດກາ ແລະ ອະນຸມັດ (35,000,000 ₭ · ໃບຕາດິນ)',
+      amount: 35000000,
+      verifiedMethod: 'SYSTEM',
+    },
     {
       id: 'AUD-9014',
       timestamp: `${shiftDaysIso(today, -1)}T15:42:00`,

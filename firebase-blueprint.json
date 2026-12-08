@@ -133,11 +133,39 @@
         "totalPrincipalPaid": {
           "type": "number"
         },
+        "totalLateFeePaid": {
+          "type": "number"
+        },
+        "dailyPenaltyRate": {
+          "type": "number"
+        },
         "earlyPayoffClosed": {
           "type": "boolean"
         },
         "earlyPayoffRebate": {
           "type": "number"
+        },
+        "creditAnalysis": {
+          "type": "object"
+        },
+        "collateral": {
+          "type": "object"
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending_review", "reviewed", "approved", "rejected"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "approvedAt": {
+          "type": "string",
+          "maxLength": 64
         },
         "schedule": {
           "type": "array"
@@ -208,7 +236,16 @@
         },
         "actionType": {
           "type": "string",
-          "enum": ["CREATE_LOAN", "COLLECT_PAYMENT", "EARLY_PAYOFF", "EDIT_LOAN", "OFFLINE_SYNC"]
+          "enum": [
+            "CREATE_LOAN",
+            "REVIEW_LOAN",
+            "APPROVE_LOAN",
+            "REJECT_LOAN",
+            "COLLECT_PAYMENT",
+            "EARLY_PAYOFF",
+            "EDIT_LOAN",
+            "OFFLINE_SYNC"
+          ]
         },
         "loanId": {
           "type": "string",

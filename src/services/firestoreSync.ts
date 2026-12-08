@@ -88,6 +88,8 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     status: loan.status,
     totalInterestPaid: Number(loan.totalInterestPaid ?? 0),
     totalPrincipalPaid: Number(loan.totalPrincipalPaid ?? 0),
+    totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
+    dailyPenaltyRate: Number(loan.dailyPenaltyRate ?? 0.15),
     schedule: loan.schedule.slice(0, 365).map((r) => ({
       installmentNo: r.installmentNo,
       dueDate: r.dueDate,
@@ -98,6 +100,7 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
       endingBalance: r.endingBalance,
       status: r.status,
       ...(typeof r.paidAmount === 'number' ? { paidAmount: r.paidAmount } : {}),
+      ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: r.lateFeePaid } : {}),
       ...(r.paidAt ? { paidAt: r.paidAt } : {}),
     })),
     createdAt: serverTimestamp(),
@@ -109,6 +112,24 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
   }
   if (typeof loan.earlyPayoffRebate === 'number') {
     payload.earlyPayoffRebate = loan.earlyPayoffRebate;
+  }
+  if (loan.creditAnalysis) {
+    payload.creditAnalysis = loan.creditAnalysis;
+  }
+  if (loan.collateral) {
+    payload.collateral = loan.collateral;
+  }
+  if (loan.approvalStatus) {
+    payload.approvalStatus = loan.approvalStatus;
+  }
+  if (loan.reviewedBy) {
+    payload.reviewedBy = clampString(loan.reviewedBy, 120);
+  }
+  if (loan.approvedBy) {
+    payload.approvedBy = clampString(loan.approvedBy, 120);
+  }
+  if (loan.approvedAt) {
+    payload.approvedAt = clampString(loan.approvedAt, 64);
   }
   return payload;
 }
@@ -143,11 +164,13 @@ export async function updateCloudLoan(workspaceId: string, loan: LoanContract): 
         endingBalance: r.endingBalance,
         status: r.status,
         ...(typeof r.paidAmount === 'number' ? { paidAmount: r.paidAmount } : {}),
+        ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: r.lateFeePaid } : {}),
         ...(r.paidAt ? { paidAt: r.paidAt } : {}),
       })),
       status: loan.status,
       totalInterestPaid: Number(loan.totalInterestPaid),
       totalPrincipalPaid: Number(loan.totalPrincipalPaid),
+      totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
       updatedAt: serverTimestamp(),
     };
     if (typeof loan.earlyPayoffClosed === 'boolean') {
@@ -155,6 +178,18 @@ export async function updateCloudLoan(workspaceId: string, loan: LoanContract): 
     }
     if (typeof loan.earlyPayoffRebate === 'number') {
       updatePayload.earlyPayoffRebate = loan.earlyPayoffRebate;
+    }
+    if (loan.approvalStatus) {
+      updatePayload.approvalStatus = loan.approvalStatus;
+    }
+    if (loan.reviewedBy) {
+      updatePayload.reviewedBy = clampString(loan.reviewedBy, 120);
+    }
+    if (loan.approvedBy) {
+      updatePayload.approvedBy = clampString(loan.approvedBy, 120);
+    }
+    if (loan.approvedAt) {
+      updatePayload.approvedAt = clampString(loan.approvedAt, 64);
     }
 
     await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loan.id), updatePayload);
@@ -258,8 +293,16 @@ export function subscribeWorkspaceLoans(
           status: raw.status,
           totalInterestPaid: raw.totalInterestPaid ?? 0,
           totalPrincipalPaid: raw.totalPrincipalPaid ?? 0,
+          totalLateFeePaid: raw.totalLateFeePaid ?? 0,
+          dailyPenaltyRate: raw.dailyPenaltyRate ?? 0.15,
           earlyPayoffClosed: raw.earlyPayoffClosed,
           earlyPayoffRebate: raw.earlyPayoffRebate,
+          creditAnalysis: raw.creditAnalysis,
+          collateral: raw.collateral,
+          approvalStatus: raw.approvalStatus,
+          reviewedBy: raw.reviewedBy,
+          approvedBy: raw.approvedBy,
+          approvedAt: raw.approvedAt,
         };
       });
       onData(items);

@@ -1,0 +1,199 @@
+import { Printer, X } from 'lucide-react';
+import { LoanContract } from '../types/loan';
+import { COLLATERAL_LABELS, formatDateLao, formatLAK } from '../utils/loanMath';
+import { ChampaLogo } from './ChampaLogo';
+
+interface LoanContractPrintModalProps {
+  loan: LoanContract | null;
+  onClose: () => void;
+}
+
+export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModalProps) {
+  if (!loan) return null;
+
+  const totalScheduledInterest = loan.schedule.reduce((s, r) => s + r.interestDue, 0);
+  const totalScheduledPayable = loan.schedule.reduce((s, r) => s + r.totalDue, 0);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="contract-print-title"
+    >
+      <div className="w-full max-w-3xl bg-white rounded-2xl border border-zinc-200 overflow-hidden shadow-xl my-auto max-h-[92vh] flex flex-col">
+        {/* Modal Header (hidden during print) */}
+        <div className="p-4 border-b border-zinc-200 flex items-center justify-between gap-3 print:hidden">
+          <div>
+            <h2 id="contract-print-title" className="text-base font-bold text-zinc-900">
+              ສັນຍາເງິນກູ້ຢືມສະບັບທາງການ (ພ້ອມພິມ)
+            </h2>
+            <p className="text-xs text-zinc-500 mt-0.5 font-num">{loan.id}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn-tactile min-h-[40px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4 text-amber-300" aria-hidden="true" />
+              <span>ພິມສັນຍາ / ບັນທຶກ PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ປິດ"
+              className="btn-tactile w-10 h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Document Body */}
+        <div className="p-6 sm:p-8 overflow-y-auto space-y-6 text-sm text-zinc-900">
+          {/* Official Header */}
+          <div className="flex items-start justify-between gap-4 border-b border-zinc-300 pb-4">
+            <div className="flex items-center gap-3">
+              <ChampaLogo size={48} />
+              <div>
+                <div className="text-lg font-bold tracking-tight">ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN)</div>
+                <div className="text-xs text-zinc-600">
+                  ສະຖາບັນບໍລິການສິນເຊື່ອເງິນດ່ວນ ລາຍວັນ-ລາຍເດືອນ
+                </div>
+              </div>
+            </div>
+            <div className="text-right text-xs">
+              <div className="font-semibold">ເລກທີສັນຍາ: <span className="font-num">{loan.id}</span></div>
+              <div className="text-zinc-600 mt-0.5">
+                ວັນທີເລີ່ມສັນຍາ: <span className="font-num">{formatDateLao(loan.startDate)}</span>
+              </div>
+              <div className="text-zinc-600 mt-0.5">
+                ສະຖານະອະນຸມັດ:{' '}
+                <span className="font-semibold">
+                  {loan.approvalStatus === 'approved'
+                    ? 'ອະນຸມັດແລ້ວ'
+                    : loan.approvalStatus === 'reviewed'
+                      ? 'ຜ່ານການກວດກາແລ້ວ'
+                      : loan.approvalStatus === 'rejected'
+                        ? 'ບໍ່ຜ່ານການອະນຸມັດ'
+                        : 'ລໍຖ້າກວດກາ ແລະ ອະນຸມັດ'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <h3 className="text-center text-base font-bold">ສັນຍາເງິນກູ້ຢືມ ແລະ ຕາຕະລາງການຜ່ອນຊຳລະ</h3>
+
+          {/* Borrower & Loan Terms */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF9F5] border border-amber-200/70 rounded-xl p-4 text-xs">
+            <div className="space-y-1.5">
+              <div className="font-bold text-zinc-900 mb-1">ຂໍ້ມູນຜູ້ກູ້ຢືມ (Borrower)</div>
+              <div>ຊື່ ແລະ ນາມສະກຸນ: <span className="font-semibold">{loan.customerName}</span></div>
+              <div>ເບີໂທຕິດຕໍ່: <span className="font-num">{loan.customerPhone}</span></div>
+              <div>ທີ່ຢູ່: {loan.villageDistrict}</div>
+              <div>ຈຸດປະສົງ: {loan.purpose}</div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="font-bold text-zinc-900 mb-1">ເງື່ອນໄຂທາງການເງິນ (Terms)</div>
+              <div>ວົງເງິນຕົ້ນທຶນ: <span className="font-num font-bold">{formatLAK(loan.principalAmount)}</span></div>
+              <div>
+                ອັດຕາດອກເບ້ຍ:{' '}
+                <span className="font-num font-semibold">
+                  {loan.monthlyInterestRate}%/ເດືອນ ({loan.interestMethod === 'flat' ? 'ຄົງທີ່ Flat Rate' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})
+                </span>
+              </div>
+              <div>
+                ໄລຍະເວລາ:{' '}
+                <span className="font-num">
+                  {loan.termCount} ງວດ ({loan.frequency === 'daily' ? 'ລາຍວັນ' : 'ລາຍເດືອນ'})
+                </span>
+              </div>
+              <div>
+                ດອກເບ້ຍທັງໝົດ: <span className="font-num">{formatLAK(totalScheduledInterest)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
+                <span className="font-num font-bold">{formatLAK(totalScheduledPayable)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Collateral & Penalty Clause */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-zinc-200 rounded-xl p-4 text-xs">
+            <div>
+              <div className="font-bold text-zinc-900 mb-1">ຫຼັກຊັບຄ້ຳປະກັນ</div>
+              {loan.collateral ? (
+                <div className="space-y-1">
+                  <div>ປະເພດ: {COLLATERAL_LABELS[loan.collateral.type]}</div>
+                  <div>ລາຍລະອຽດ: {loan.collateral.description}</div>
+                  {loan.collateral.estimatedValue > 0 && (
+                    <div>
+                      ມູນຄ່າປະເມີນ:{' '}
+                      <span className="font-num font-semibold">{formatLAK(loan.collateral.estimatedValue)}</span>{' '}
+                      (LTV <span className="font-num">{loan.collateral.ltvRatio}%</span>)
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-zinc-500">ບໍ່ມີຂໍ້ມູນຫຼັກຊັບຄ້ຳປະກັນ</div>
+              )}
+            </div>
+            <div>
+              <div className="font-bold text-zinc-900 mb-1">ຂໍ້ກຳນົດຄ່າປັບໃໝຊັກຊ້າ</div>
+              <p className="text-zinc-700 leading-relaxed">
+                ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າໃນອັດຕາ{' '}
+                <span className="font-num font-semibold">{loan.dailyPenaltyRate ?? 0.15}% ຕໍ່ມື້</span>{' '}
+                ຂອງຍອດເງິນງວດທີ່ຄ້າງຊຳລະ. ກໍລະນີປິດບັນຊີກ່ອນກຳນົດ ຈະໄດ້ຮັບສ່ວນຫຼຸດດອກເບ້ຍທີ່ຍັງບໍ່ທອດຜົນຕາມລະບຽບ.
+              </p>
+            </div>
+          </div>
+
+          {/* Amortization Schedule Compact */}
+          <div>
+            <div className="text-xs font-bold mb-2">ຕາຕະລາງຜ່ອນຊຳລະປະກອບສັນຍາ</div>
+            <table className="w-full text-left border-collapse border border-zinc-200 text-xs">
+              <thead className="bg-zinc-50">
+                <tr>
+                  <th className="py-2 px-2.5 border-b border-zinc-200">ງວດ</th>
+                  <th className="py-2 px-2.5 border-b border-zinc-200">ວັນຄົບກຳນົດ</th>
+                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຕົ້ນທຶນ</th>
+                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ດອກເບ້ຍ</th>
+                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ລວມຕ້ອງຊຳລະ</th>
+                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຍອດຄົງເຫຼືອ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {loan.schedule.map((r) => (
+                  <tr key={r.installmentNo}>
+                    <td className="py-1.5 px-2.5 font-num">#{r.installmentNo}</td>
+                    <td className="py-1.5 px-2.5 font-num">{formatDateLao(r.dueDate)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num">{formatLAK(r.principalDue)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num">{formatLAK(r.interestDue)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num font-semibold">{formatLAK(r.totalDue)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num text-zinc-600">{formatLAK(r.endingBalance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Signatures */}
+          <div className="grid grid-cols-3 gap-4 pt-6 text-center text-xs">
+            <div className="space-y-10">
+              <div className="font-semibold">ລາຍເຊັນຜູ້ກູ້ຢືມ</div>
+              <div className="border-t border-zinc-400 pt-1 text-zinc-600">{loan.customerName}</div>
+            </div>
+            <div className="space-y-10">
+              <div className="font-semibold">ພະນັກງານສິນເຊື່ອ / ຜູ້ກວດກາ</div>
+              <div className="border-t border-zinc-400 pt-1 text-zinc-600">{loan.officerName}</div>
+            </div>
+            <div className="space-y-10">
+              <div className="font-semibold">ຜູ້ອະນຸມັດສິນເຊື່ອ</div>
+              <div className="border-t border-zinc-400 pt-1 text-zinc-600">
+                {loan.approvedBy || 'ຜູ້ຈັດການສາຂາ'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

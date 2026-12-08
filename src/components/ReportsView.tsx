@@ -1,0 +1,250 @@
+import {
+  BarChart3,
+  Download,
+  Landmark,
+  Printer,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import { useMemo } from 'react';
+import { LoanContract } from '../types/loan';
+import { calculatePortfolioAnalytics, formatLAK, getTodayIso } from '../utils/loanMath';
+
+interface ReportsViewProps {
+  loans: LoanContract[];
+}
+
+export function ReportsView({ loans }: ReportsViewProps) {
+  const todayIso = getTodayIso();
+  const analytics = useMemo(() => calculatePortfolioAnalytics(loans, todayIso), [loans, todayIso]);
+
+  const handleExportCsv = () => {
+    const header = [
+      'ລະຫັດສັນຍາ',
+      'ຊື່ລູກຄ້າ',
+      'ເບີໂທ',
+      'ວົງເງິນກູ້',
+      'ອັດຕາດອກເບ້ຍ',
+      'ຄະແນນສິນເຊື່ອ',
+      'DTI (%)',
+      'ຫຼັກຊັບຄ້ຳປະກັນ',
+      'ສະຖານະອະນຸມັດ',
+      'ສະຖານະໜີ້',
+    ].join(',');
+
+    const rows = loans.map((l) =>
+      [
+        l.id,
+        `"${l.customerName}"`,
+        `"${l.customerPhone}"`,
+        l.principalAmount,
+        `${l.monthlyInterestRate}%`,
+        l.creditAnalysis?.creditScore ?? '-',
+        l.creditAnalysis?.dtiRatio ?? '-',
+        `"${l.collateral?.description ?? 'ບໍ່ມີ'}"`,
+        l.approvalStatus ?? 'approved',
+        l.status,
+      ].join(',')
+    );
+
+    const csv = '\uFEFF' + [header, ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `champa-laiyvan-report-${todayIso}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
+            ລາຍງານຂັ້ນສູງ, ອາຍຸໜີ້ (Aging) ແລະ ການສຳຮອງໜີ້ (Provisioning)
+          </h1>
+          <p className="text-sm text-zinc-600 mt-1">
+            ວິເຄາະຄຸນນະພາບພອດສິນເຊື່ອ (PAR 1+ / PAR 30+), ມູນຄ່າຫຼັກຊັບຄ້ຳປະກັນ ແລະ ເງິນສຳຮອງໜີ້ສົງໄສຈະສູນເສຍ
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="btn-tactile min-h-[42px] px-3.5 py-2 bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-amber-700" aria-hidden="true" />
+            <span>ດາວໂຫຼດ CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-tactile min-h-[42px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4 text-amber-300" aria-hidden="true" />
+            <span>ພິມບົດລາຍງານ</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Top Portfolio Quality KPIs */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
+          <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
+            <span>ຄວາມສ່ຽງ PAR 1+ (ກາຍກຳນົດ)</span>
+            <BarChart3 className="w-4 h-4 text-orange-600" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-bold font-num text-orange-700">
+            {analytics.par1Pct}%
+          </div>
+          <div className="text-xs text-zinc-500 font-num">
+            ຍອດສ່ຽງ {formatLAK(analytics.par1Amount)}
+          </div>
+        </div>
+
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
+          <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
+            <span>ໜີ້ເສຍ PAR 30+ (NPL Ratio)</span>
+            <ShieldAlert className="w-4 h-4 text-red-600" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-bold font-num text-red-700">
+            {analytics.par30Pct}%
+          </div>
+          <div className="text-xs text-zinc-500 font-num">
+            ຍອດໜີ້ເສຍ {formatLAK(analytics.par30Amount)}
+          </div>
+        </div>
+
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
+          <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
+            <span>ສຳຮອງໜີ້ສົງໄສຈະສູນເສຍ</span>
+            <ShieldCheck className="w-4 h-4 text-amber-700" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-bold font-num text-zinc-900">
+            {formatLAK(analytics.totalProvisionRequired)}
+          </div>
+          <div className="text-xs text-zinc-500">
+            ຄິດໄລ່ຕາມມາດຕະຖານ 5 ຊັ້ນໜີ້
+          </div>
+        </div>
+
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
+          <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
+            <span>ຫຼັກຊັບຄຸ້ມຄອງໜີ້ (Coverage)</span>
+            <Landmark className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-bold font-num text-emerald-700">
+            {analytics.collateralCoveragePct}%
+          </div>
+          <div className="text-xs text-zinc-500 font-num">
+            ມູນຄ່າຫຼັກຊັບ {formatLAK(analytics.totalCollateralValue)}
+          </div>
+        </div>
+      </section>
+
+      {/* Secondary Quality Benchmarks */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-[#FAF9F5] border border-amber-200/80 rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-zinc-600">ຄະແນນສິນເຊື່ອສະເລ່ຍ (Avg Score)</div>
+            <div className="text-lg font-bold font-num text-zinc-900 mt-0.5">
+              {analytics.avgCreditScore} / 100
+            </div>
+          </div>
+          <span className="text-xs font-medium text-amber-800 font-num">
+            DTI ສະເລ່ຍ {analytics.avgDtiRatio}%
+          </span>
+        </div>
+
+        <div className="bg-[#FAF9F5] border border-amber-200/80 rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-zinc-600">ອັດຕາການຊຳລະກົງເວລາ</div>
+            <div className="text-lg font-bold font-num text-emerald-700 mt-0.5">
+              {analytics.onTimeInstallmentPct}%
+            </div>
+          </div>
+          <span className="text-xs text-zinc-500">ງວດທີ່ຊຳລະຕາມກຳນົດ</span>
+        </div>
+
+        <div className="bg-[#FAF9F5] border border-amber-200/80 rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs text-zinc-600">ຄ່າປັບໃໝຊັກຊ້າຄ້າງຮັບສະສົມ</div>
+            <div className="text-lg font-bold font-num text-red-700 mt-0.5">
+              {formatLAK(analytics.totalLateFeesAccrued)}
+            </div>
+          </div>
+          <span className="text-xs text-zinc-500 font-num">0.15% / ມື້ຊັກຊ້າ</span>
+        </div>
+      </section>
+
+      {/* Aging Report & Loan Loss Provisioning Table */}
+      <section className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
+        <div className="p-5 border-b border-zinc-200">
+          <h2 className="text-base font-semibold text-zinc-900">
+            ບົດລາຍງານອາຍຸໜີ້ (Aging Report) ແລະ ການສຳຮອງໜີ້ສົງໄສຈະສູນເສຍ (Provisioning)
+          </h2>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            ຈຳແນກຍອດຕົ້ນທຶນຄົງຄ້າງຕາມຈຳນວນວັນຄ້າງຊຳລະ ແລະ ອັດຕາຕັ້ງສຳຮອງຕາມມາດຕະຖານການບັນຊີ
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-600">
+                <th className="py-3 px-4">ຊ່ວງອາຍຸໜີ້</th>
+                <th className="py-3 px-4">ການຈັດຊັ້ນໜີ້</th>
+                <th className="py-3 px-4 text-right">ຈຳນວນສັນຍາ</th>
+                <th className="py-3 px-4 text-right">ຕົ້ນທຶນຄົງຄ້າງ</th>
+                <th className="py-3 px-4 text-right">ສັດສ່ວນ (%)</th>
+                <th className="py-3 px-4 text-right">ອັດຕາສຳຮອງ</th>
+                <th className="py-3 px-4 text-right">ເງິນສຳຮອງຕ້ອງຕັ້ງ</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 text-xs sm:text-sm">
+              {analytics.agingBuckets.map((bucket) => (
+                <tr key={bucket.key} className="hover:bg-zinc-50/70">
+                  <td className="py-3 px-4 font-semibold text-zinc-900 whitespace-nowrap">
+                    {bucket.label}
+                  </td>
+                  <td className="py-3 px-4 text-zinc-700">{bucket.classification}</td>
+                  <td className="py-3 px-4 text-right font-num text-zinc-800">
+                    {bucket.loanCount}
+                  </td>
+                  <td className="py-3 px-4 text-right font-num font-medium text-zinc-900 whitespace-nowrap">
+                    {formatLAK(bucket.outstandingPrincipal)}
+                  </td>
+                  <td className="py-3 px-4 text-right font-num text-zinc-600">
+                    {bucket.sharePct}%
+                  </td>
+                  <td className="py-3 px-4 text-right font-num text-amber-800 font-medium">
+                    {bucket.provisionRate}%
+                  </td>
+                  <td className="py-3 px-4 text-right font-num font-semibold text-zinc-900 whitespace-nowrap">
+                    {formatLAK(bucket.provisionRequired)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-zinc-200 bg-zinc-50 text-sm font-bold text-zinc-900">
+                <td className="py-3 px-4" colSpan={3}>
+                  ລວມທັງໝົດພອດສິນເຊື່ອທີ່ເປີດຢູ່
+                </td>
+                <td className="py-3 px-4 text-right font-num whitespace-nowrap">
+                  {formatLAK(analytics.totalActivePrincipal)}
+                </td>
+                <td className="py-3 px-4 text-right font-num">100%</td>
+                <td className="py-3 px-4 text-right font-num text-zinc-500">—</td>
+                <td className="py-3 px-4 text-right font-num text-amber-800 whitespace-nowrap">
+                  {formatLAK(analytics.totalProvisionRequired)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

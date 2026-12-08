@@ -1,5 +1,6 @@
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
+  BarChart3,
   Bell,
   Calculator,
   Cloud,
@@ -20,10 +21,13 @@ import { CollectPaymentModal } from './components/CollectPaymentModal';
 import { DashboardView } from './components/DashboardView';
 import { DigitalReceiptModal } from './components/DigitalReceiptModal';
 import { EarlyPayoffModal } from './components/EarlyPayoffModal';
+import { LoanContractPrintModal } from './components/LoanContractPrintModal';
 import { LoanDetailDrawer } from './components/LoanDetailDrawer';
 import { LoanSimulatorView } from './components/LoanSimulatorView';
 import { NotificationsView } from './components/NotificationsView';
 import { PinVerificationModal } from './components/PinVerificationModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { ReportsView } from './components/ReportsView';
 import { createInitialAuditLog, createInitialLoans, STAFF_OFFICERS } from './data/seedData';
 import { auth, googleProvider } from './firebase';
 import {
@@ -37,6 +41,7 @@ import {
   uploadLocalPortfolioToCloud,
 } from './services/firestoreSync';
 import {
+  ApprovalStatus,
   AuditEntry,
   LoanContract,
   OfflineQueueItem,
@@ -52,7 +57,7 @@ import {
   getTodayIso,
 } from './utils/loanMath';
 
-type ActiveTab = 'dashboard' | 'contracts' | 'simulator' | 'notifications' | 'audit';
+type ActiveTab = 'dashboard' | 'contracts' | 'simulator' | 'reports' | 'notifications' | 'audit';
 
 interface PendingPinAction {
   type: 'PAYMENT' | 'EARLY_PAYOFF';
@@ -60,6 +65,7 @@ interface PendingPinAction {
   installmentNo?: number;
   channel: PaymentChannel;
   amount: number;
+  lateFee?: number;
 }
 
 const STORAGE_KEYS = {
@@ -134,6 +140,7 @@ export default function App() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const [inspectedLoanId, setInspectedLoanId] = useState<string | null>(null);
+  const [printContractLoan, setPrintContractLoan] = useState<LoanContract | null>(null);
   const [collectLoan, setCollectLoan] = useState<LoanContract | null>(null);
   const [earlyPayoffLoan, setEarlyPayoffLoan] = useState<LoanContract | null>(null);
   const [pendingPinAction, setPendingPinAction] = useState<PendingPinAction | null>(null);
@@ -379,10 +386,83 @@ export default function App() {
     }
   };
 
+  const handleUpdateApproval = async (loan: LoanContract, nextStatus: ApprovalStatus) => {
+    const nowIso = new Date().toISOString();
+    const updatedLoan: LoanContract = {
+      ...loan,
+      approvalStatus: nextStatus,
+      reviewedBy:
+        nextStatus === 'reviewed' || (!loan.reviewedBy && nextStatus === 'approved')
+          ? currentOfficer.name
+          : loan.reviewedBy,
+      approvedBy: nextStatus === 'approved' ? currentOfficer.name : loan.approvedBy,
+      approvedAt: nextStatus === 'approved' ? nowIso : loan.approvedAt,
+    };
+
+    setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? updatedLoan : item)));
+
+    const actionType =
+      nextStatus === 'reviewed'
+        ? 'REVIEW_LOAN'
+        : nextStatus === 'approved'
+        ? 'APPROVE_LOAN'
+        : 'REJECT_LOAN';
+
+    const statusLabel =
+      nextStatus === 'reviewed'
+        ? 'ກວດກາເອກະສານ ແລະ ຫຼັກຊັບຜ່ານ'
+        : nextStatus === 'approved'
+        ? 'ອະນຸມັດປ່ອຍສິນເຊື່ອແລ້ວ'
+        : 'ປະຕິເສດຄຳຮ້ອງຂໍກູ້';
+
+    const auditEntry: AuditEntry = {
+      id: `AUD-${Date.now()}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType,
+      loanId: loan.id,
+      customerName: loan.customerName,
+      summary: `${statusLabel} (${currentOfficer.name})`,
+      amount: loan.principalAmount,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'PAYMENT',
+          loanId: loan.id,
+          customerName: loan.customerName,
+          amount: loan.principalAmount,
+          description: statusLabel,
+          payload: { verifiedMethod: 'PIN' },
+        },
+        ...prev,
+      ]);
+    } else {
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      if (cloudUser && activeWorkspaceId) {
+        try {
+          await updateCloudLoan(activeWorkspaceId, updatedLoan);
+          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+        } catch (err) {
+          setCloudError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    showToast(`${statusLabel}: ${loan.customerName} (${loan.id})`);
+  };
+
   const handleProceedPaymentPin = (
     loan: LoanContract,
     installmentNo: number,
-    channel: PaymentChannel
+    channel: PaymentChannel,
+    lateFee: number
   ) => {
     const row = loan.schedule.find((r) => r.installmentNo === installmentNo);
     if (!row) return;
@@ -392,7 +472,8 @@ export default function App() {
       loan,
       installmentNo,
       channel,
-      amount: row.totalDue,
+      amount: row.totalDue + lateFee,
+      lateFee,
     });
   };
 
@@ -417,13 +498,16 @@ export default function App() {
     if (type === 'PAYMENT' && typeof installmentNo === 'number') {
       const targetRow = loan.schedule.find((r) => r.installmentNo === installmentNo);
       if (!targetRow) return;
+      const lateFee = pendingPinAction.lateFee ?? 0;
+      const totalCollected = targetRow.totalDue + lateFee;
 
       const updatedSchedule = loan.schedule.map((row) =>
         row.installmentNo === installmentNo
           ? {
               ...row,
               status: 'paid' as const,
-              paidAmount: row.totalDue,
+              paidAmount: totalCollected,
+              ...(lateFee > 0 ? { lateFeePaid: lateFee } : {}),
               paidAt: nowIso,
             }
           : row
@@ -433,6 +517,7 @@ export default function App() {
         schedule: updatedSchedule,
         totalPrincipalPaid: loan.totalPrincipalPaid + targetRow.principalDue,
         totalInterestPaid: loan.totalInterestPaid + targetRow.interestDue,
+        totalLateFeePaid: (loan.totalLateFeePaid ?? 0) + lateFee,
         status: deriveLoanStatus(updatedSchedule, todayIso),
       };
       const remainingPrincipalAfter = getRemainingPrincipal(updatedLoan);
@@ -450,13 +535,16 @@ export default function App() {
         installmentLabel: `ຊຳລະຄ່າງວດທີ ${installmentNo}/${loan.termCount}`,
         principalPaid: targetRow.principalDue,
         interestPaid: targetRow.interestDue,
-        totalPaid: targetRow.totalDue,
+        ...(lateFee > 0 ? { lateFeePaid: lateFee } : {}),
+        totalPaid: totalCollected,
         remainingPrincipalAfter,
         channel,
         officerName: currentOfficer.name,
         isEarlyPayoff: false,
         isOfflinePending: isOfflineMode,
       };
+
+      const lateFeeNote = lateFee > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatLAK(lateFee)})` : '';
 
       const auditEntry: AuditEntry = {
         id: `AUD-${Date.now()}`,
@@ -467,8 +555,8 @@ export default function App() {
         actionType: 'COLLECT_PAYMENT',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `ຮັບຊຳລະງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}`,
-        amount: targetRow.totalDue,
+        summary: `ຮັບຊຳລະງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}`,
+        amount: totalCollected,
         verifiedMethod: method,
       };
 
@@ -480,8 +568,8 @@ export default function App() {
             type: 'PAYMENT',
             loanId: loan.id,
             customerName: loan.customerName,
-            amount: targetRow.totalDue,
-            description: `ຮັບຊຳລະງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})`,
+            amount: totalCollected,
+            description: `ຮັບຊຳລະງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}`,
             payload: { installmentNo, channel, receipt, verifiedMethod: method },
           },
           ...prev,
@@ -656,8 +744,9 @@ export default function App() {
     { key: 'dashboard', label: 'ພາບລວມ', shortLabel: 'ພາບລວມ', icon: LayoutDashboard },
     { key: 'contracts', label: 'ສັນຍາສິນເຊື່ອ', shortLabel: 'ສັນຍາ', icon: FileText },
     { key: 'simulator', label: 'ສ້າງ ແລະ ຈຳລອງ', shortLabel: 'ຈຳລອງ', icon: Calculator },
-    { key: 'notifications', label: 'ແຈ້ງເຕືອນ', shortLabel: 'ແຈ້ງເຕືອນ', icon: Bell },
-    { key: 'audit', label: 'Cloud & ກວດທານ', shortLabel: 'Cloud/ຊິ້ງ', icon: ShieldCheck },
+    { key: 'reports', label: 'ລາຍງານ & ວິເຄາະ', shortLabel: 'ລາຍງານ', icon: BarChart3 },
+    { key: 'notifications', label: 'ແຈ້ງເຕືອນ', shortLabel: 'ເຕືອນ', icon: Bell },
+    { key: 'audit', label: 'Cloud & ກວດທານ', shortLabel: 'Cloud', icon: ShieldCheck },
   ];
 
   const activeTitle = navItems.find((n) => n.key === activeTab)?.label ?? 'ພາບລວມ';
@@ -765,6 +854,8 @@ export default function App() {
             <p className="text-[11px] text-zinc-500 mt-1 truncate">{currentOfficer.role}</p>
           </div>
 
+          <PWAInstallButton />
+
           <button
             type="button"
             onClick={() => setIsScreenLocked(true)}
@@ -779,7 +870,7 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar (Compact 52px on Mobile, 64px on Desktop) */}
-        <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-xs border-b border-zinc-200/90 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-xs border-b border-zinc-200/90 px-4 sm:px-6 flex items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <ChampaLogo size={30} className="lg:hidden shrink-0" />
             <span className="lg:hidden font-bold text-sm text-zinc-900 whitespace-nowrap tracking-tight">
@@ -790,6 +881,8 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
+
             {/* Cloud Sync Status / Connect Button */}
             {cloudUser ? (
               <button
@@ -926,12 +1019,13 @@ export default function App() {
 
           {activeTab === 'simulator' && (
             <LoanSimulatorView
-              currentOfficerName={currentOfficer.name}
-              currentOfficerId={currentOfficer.id}
+              currentOfficer={currentOfficer}
               isOfflineMode={isOfflineMode}
               onCreateLoan={handleCreateLoan}
             />
           )}
+
+          {activeTab === 'reports' && <ReportsView loans={loans} />}
 
           {activeTab === 'notifications' && (
             <NotificationsView
@@ -973,7 +1067,7 @@ export default function App() {
       {/* Mobile Bottom Thumb Tab Bar (58px height; combined mobile sticky = 110px <= 15% cap) */}
       <nav
         aria-label="ເມນູມືຖື"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-6 items-center print:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -987,8 +1081,8 @@ export default function App() {
                 isActive ? 'text-amber-700 font-semibold' : 'text-zinc-500'
               }`}
             >
-              <Icon className="w-5 h-5" aria-hidden="true" />
-              <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+              <Icon className="w-4.5 h-4.5" aria-hidden="true" />
+              <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
             </button>
           );
         })}
@@ -997,9 +1091,18 @@ export default function App() {
       {/* Loan Detail / Amortization Schedule Drawer */}
       <LoanDetailDrawer
         loan={inspectedLoan}
+        currentOfficer={currentOfficer}
         onClose={() => setInspectedLoanId(null)}
         onCollectPayment={(loan) => setCollectLoan(loan)}
         onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
+        onPrintContract={(loan) => setPrintContractLoan(loan)}
+        onUpdateApproval={handleUpdateApproval}
+      />
+
+      {/* Printable Official Loan Contract Modal */}
+      <LoanContractPrintModal
+        loan={printContractLoan}
+        onClose={() => setPrintContractLoan(null)}
       />
 
       {/* Collect Payment Modal */}

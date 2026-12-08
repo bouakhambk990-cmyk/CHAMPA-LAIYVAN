@@ -1,4 +1,4 @@
-import { Banknote, Building2, Lock, Sparkles, WifiOff, X } from 'lucide-react';
+import { Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
 import { useState } from 'react';
 import { LoanContract, PaymentChannel } from '../types/loan';
 import { calculateEarlyPayoff, formatLAK, getTodayIso } from '../utils/loanMath';
@@ -28,7 +28,7 @@ export function EarlyPayoffModal({
       aria-modal="true"
       aria-labelledby="payoff-modal-title"
     >
-      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5">
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="payoff-modal-title" className="text-lg font-bold text-zinc-900">
@@ -122,10 +122,27 @@ export function EarlyPayoffModal({
               }`}
             >
               <Building2 className={`w-4 h-4 shrink-0 ${channel === 'transfer' ? 'text-amber-700' : ''}`} aria-hidden="true" />
-              <span>ໂອນຜ່ານທະນາຄານ</span>
+              <span>Mobile Banking / QR</span>
             </button>
           </div>
         </div>
+
+        {channel === 'transfer' && (
+          <div className="bg-[#FAF9F5] border border-amber-200 rounded-xl p-3.5 flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-xl bg-white border border-zinc-200 flex items-center justify-center shrink-0">
+              <QrCode className="w-11 h-11 text-zinc-900" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1 text-xs space-y-1">
+              <div className="font-bold text-zinc-900">LAO QR — BCEL One / LDB Trust</div>
+              <div className="text-zinc-600">
+                ບັນຊີ: <span className="font-semibold text-zinc-900">ຈຳປາ ລາຍວັນ</span>
+              </div>
+              <div className="font-num text-amber-800 font-semibold">
+                ອ້າງອີງ: CLOSE-{loan.id} · {formatLAK(calc.netPayoffAmount)}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex gap-2.5 pt-1">
           <button

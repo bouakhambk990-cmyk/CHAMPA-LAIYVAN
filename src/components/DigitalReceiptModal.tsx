@@ -24,6 +24,9 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     `ລາຍການ: ${receipt.installmentLabel}`,
     `ຕົ້ນທຶນ: ${formatLAK(receipt.principalPaid)}`,
     `ດອກເບ້ຍ: ${formatLAK(receipt.interestPaid)}`,
+    receipt.lateFeePaid && receipt.lateFeePaid > 0
+      ? `ຄ່າປັບໃໝຊັກຊ້າ: ${formatLAK(receipt.lateFeePaid)}`
+      : null,
     receipt.rebateGiven ? `ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ: -${formatLAK(receipt.rebateGiven)}` : null,
     `ຍອດຊຳລະທັງໝົດ: ${formatLAK(receipt.totalPaid)}`,
     `ຕົ້ນທຶນຄົງເຫຼືອ: ${formatLAK(receipt.remainingPrincipalAfter)}`,
@@ -140,6 +143,12 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
               <span className="text-zinc-500">ຊຳລະດອກເບ້ຍ</span>
               <span className="font-num text-zinc-900">{formatLAK(receipt.interestPaid)}</span>
             </div>
+            {typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0 && (
+              <div className="flex justify-between gap-2 text-red-700">
+                <span>ຄ່າປັບໃໝຊັກຊ້າ</span>
+                <span className="font-num">+{formatLAK(receipt.lateFeePaid)}</span>
+              </div>
+            )}
             {typeof receipt.rebateGiven === 'number' && receipt.rebateGiven > 0 && (
               <div className="flex justify-between gap-2 text-emerald-700">
                 <span>ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ</span>

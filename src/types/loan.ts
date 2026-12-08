@@ -2,13 +2,34 @@ export type InterestMethod = 'flat' | 'reducing';
 export type PaymentFrequency = 'monthly' | 'daily';
 export type LoanStatus = 'active' | 'due_soon' | 'overdue' | 'npl' | 'closed';
 export type PaymentChannel = 'cash' | 'transfer';
+export type CollateralType = 'land_title' | 'vehicle_reg' | 'savings_asset' | 'guarantor' | 'none';
+export type RiskGrade = 'A' | 'B' | 'C' | 'D';
+export type ApprovalStatus = 'pending_review' | 'reviewed' | 'approved' | 'rejected';
 
 export interface StaffOfficer {
   id: string;
   name: string;
-  role: 'ຜູ້ຈັດການສາຂາ' | 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ' | 'ພະນັກງານການເງິນ';
+  roleCode: 'officer' | 'reviewer' | 'manager';
+  role: 'ຜູ້ຈັດການສາຂາ' | 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ' | 'ຜູ້ກວດກາ ແລະ ການເງິນ';
   branch: string;
   pin: string;
+}
+
+export interface CollateralInfo {
+  type: CollateralType;
+  description: string;
+  estimatedValue: number;
+  ltvRatio: number; // % Loan-to-Value
+  verified: boolean;
+}
+
+export interface CreditAnalysis {
+  monthlyIncome: number;
+  monthlyExpenses: number;
+  dtiRatio: number; // % Debt-to-Income
+  creditScore: number; // 0 - 100
+  riskGrade: RiskGrade;
+  recommendation: string;
 }
 
 export interface InstallmentRow {
@@ -21,6 +42,7 @@ export interface InstallmentRow {
   endingBalance: number;
   status: 'paid' | 'pending' | 'overdue';
   paidAmount?: number;
+  lateFeePaid?: number;
   paidAt?: string;
 }
 
@@ -43,8 +65,16 @@ export interface LoanContract {
   status: LoanStatus;
   totalInterestPaid: number;
   totalPrincipalPaid: number;
+  totalLateFeePaid?: number;
+  dailyPenaltyRate?: number; // % per overdue day, default 0.15
   earlyPayoffClosed?: boolean;
   earlyPayoffRebate?: number;
+  creditAnalysis?: CreditAnalysis;
+  collateral?: CollateralInfo;
+  approvalStatus?: ApprovalStatus;
+  reviewedBy?: string;
+  approvedBy?: string;
+  approvedAt?: string;
 }
 
 export interface EarlyPayoffCalculation {
@@ -58,6 +88,9 @@ export interface EarlyPayoffCalculation {
 
 export type AuditActionType =
   | 'CREATE_LOAN'
+  | 'REVIEW_LOAN'
+  | 'APPROVE_LOAN'
+  | 'REJECT_LOAN'
   | 'COLLECT_PAYMENT'
   | 'EARLY_PAYOFF'
   | 'EDIT_LOAN'
@@ -87,6 +120,7 @@ export interface PaymentReceipt {
   installmentLabel: string;
   principalPaid: number;
   interestPaid: number;
+  lateFeePaid?: number;
   rebateGiven?: number;
   totalPaid: number;
   remainingPrincipalAfter: number;
@@ -111,4 +145,31 @@ export interface OfflineQueueItem {
     newLoan?: LoanContract;
     verifiedMethod: 'PIN' | 'BIOMETRIC';
   };
+}
+
+export interface AgingBucketSummary {
+  key: 'current' | 'dpd_1_7' | 'dpd_8_30' | 'dpd_31_90' | 'dpd_90_plus';
+  label: string;
+  classification: string;
+  provisionRate: number; // %
+  loanCount: number;
+  outstandingPrincipal: number;
+  provisionRequired: number;
+  sharePct: number;
+}
+
+export interface PortfolioAnalytics {
+  totalActivePrincipal: number;
+  par1Amount: number;
+  par1Pct: number;
+  par30Amount: number;
+  par30Pct: number;
+  totalProvisionRequired: number;
+  totalCollateralValue: number;
+  collateralCoveragePct: number;
+  avgCreditScore: number;
+  avgDtiRatio: number;
+  onTimeInstallmentPct: number;
+  totalLateFeesAccrued: number;
+  agingBuckets: AgingBucketSummary[];
 }
