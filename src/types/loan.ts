@@ -5,14 +5,33 @@ export type PaymentChannel = 'cash' | 'transfer';
 export type CollateralType = 'land_title' | 'vehicle_reg' | 'savings_asset' | 'guarantor' | 'none';
 export type RiskGrade = 'A' | 'B' | 'C' | 'D';
 export type ApprovalStatus = 'pending_review' | 'reviewed' | 'approved' | 'rejected';
+export type WorkspaceMemberRole = 'owner' | 'manager' | 'reviewer' | 'officer';
+
+export interface WorkspaceMember {
+  id: string;
+  uid?: string;
+  email?: string;
+  displayName: string;
+  role: WorkspaceMemberRole;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface WorkspaceMeta {
+  id: string;
+  name: string;
+  ownerId: string;
+}
 
 export interface StaffOfficer {
   id: string;
   name: string;
+  email?: string;
   roleCode: 'officer' | 'reviewer' | 'manager';
   role: 'ຜູ້ຈັດການສາຂາ' | 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ' | 'ຜູ້ກວດກາ ແລະ ການເງິນ';
   branch: string;
   pin: string;
+  isAuthenticated: boolean;
 }
 
 export interface CollateralInfo {
@@ -136,7 +155,15 @@ export interface PaymentReceipt {
 export interface OfflineQueueItem {
   id: string;
   queuedAt: string;
-  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'NEW_LOAN' | 'RESET_DATA';
+  type:
+    | 'PAYMENT'
+    | 'EARLY_PAYOFF'
+    | 'NEW_LOAN'
+    | 'RESET_DATA'
+    | 'EDIT_LOAN'
+    | 'DELETE_LOAN'
+    | 'EDIT_AUDIT'
+    | 'DELETE_AUDIT';
   loanId: string;
   customerName: string;
   amount: number;
@@ -146,6 +173,7 @@ export interface OfflineQueueItem {
     channel?: PaymentChannel;
     receipt?: PaymentReceipt;
     newLoan?: LoanContract;
+    auditEntry?: AuditEntry;
     resetScope?: ResetDataScope;
     verifiedMethod: 'PIN' | 'BIOMETRIC';
   };

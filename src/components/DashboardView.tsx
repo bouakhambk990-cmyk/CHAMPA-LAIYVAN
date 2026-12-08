@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   Eye,
   Landmark,
+  Pencil,
   Search,
   ShieldAlert,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -26,9 +28,12 @@ import { StatusText } from './StatusText';
 
 interface DashboardViewProps {
   loans: LoanContract[];
+  isAdminManager?: boolean;
   onCollectPayment: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
   onInspectLoan: (loan: LoanContract) => void;
+  onEditLoan?: (loan: LoanContract) => void;
+  onDeleteLoan?: (loan: LoanContract) => void;
   onNavigateTab: (tab: 'dashboard' | 'contracts' | 'simulator' | 'notifications' | 'reports' | 'audit') => void;
   showPortfolioHeader?: boolean;
 }
@@ -37,9 +42,12 @@ type StatusFilter = 'all' | LoanStatus;
 
 export function DashboardView({
   loans,
+  isAdminManager = false,
   onCollectPayment,
   onEarlyPayoff,
   onInspectLoan,
+  onEditLoan,
+  onDeleteLoan,
   onNavigateTab,
   showPortfolioHeader = false,
 }: DashboardViewProps) {
@@ -428,7 +436,7 @@ export function DashboardView({
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => onInspectLoan(loan)}
@@ -461,6 +469,28 @@ export function DashboardView({
                                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>ຄົບຖ້ວນ</span>
                               </span>
+                            )}
+                            {isAdminManager && onEditLoan && (
+                              <button
+                                type="button"
+                                onClick={() => onEditLoan(loan)}
+                                title="ແກ້ໄຂຂໍ້ມູນສັນຍາ ແລະ ລູກຄ້າ"
+                                className="btn-tactile px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>ແກ້ໄຂ</span>
+                              </button>
+                            )}
+                            {isAdminManager && onDeleteLoan && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteLoan(loan)}
+                                title="ລຶບສັນຍານີ້"
+                                className="btn-tactile px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>ລຶບ</span>
+                              </button>
                             )}
                           </div>
                         </td>
@@ -541,6 +571,26 @@ export function DashboardView({
                             ຊຳລະປິດບັນຊີກ່ອນກຳນົດ
                           </button>
                         </>
+                      )}
+                      {isAdminManager && onEditLoan && (
+                        <button
+                          type="button"
+                          onClick={() => onEditLoan(loan)}
+                          className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>ແກ້ໄຂ</span>
+                        </button>
+                      )}
+                      {isAdminManager && onDeleteLoan && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteLoan(loan)}
+                          className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>ລຶບ</span>
+                        </button>
                       )}
                     </div>
                   </div>

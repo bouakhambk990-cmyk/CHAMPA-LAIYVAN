@@ -3,13 +3,15 @@ import {
   CheckCircle2,
   Clock,
   Landmark,
+  Pencil,
   Printer,
   ShieldCheck,
+  Trash2,
   UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
-import { ApprovalStatus, LoanContract, StaffOfficer } from '../types/loan';
+import { ApprovalStatus, InstallmentRow, LoanContract, StaffOfficer } from '../types/loan';
 import {
   calculateInstallmentLateFee,
   COLLATERAL_LABELS,
@@ -30,6 +32,10 @@ interface LoanDetailDrawerProps {
   onEarlyPayoff: (loan: LoanContract) => void;
   onPrintContract: (loan: LoanContract) => void;
   onUpdateApproval: (loan: LoanContract, nextStatus: ApprovalStatus) => void;
+  onEditLoan?: (loan: LoanContract) => void;
+  onDeleteLoan?: (loan: LoanContract) => void;
+  onEditInstallment?: (loan: LoanContract, row: InstallmentRow) => void;
+  onDeleteInstallmentPayment?: (loan: LoanContract, row: InstallmentRow) => void;
 }
 
 const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
@@ -47,9 +53,14 @@ export function LoanDetailDrawer({
   onEarlyPayoff,
   onPrintContract,
   onUpdateApproval,
+  onEditLoan,
+  onDeleteLoan,
+  onEditInstallment,
+  onDeleteInstallmentPayment,
 }: LoanDetailDrawerProps) {
   if (!loan) return null;
 
+  const isAdminManager = currentOfficer.roleCode === 'manager';
   const todayIso = getTodayIso();
   const next = getNextUnpaidInstallment(loan);
   const daysDelta = next ? daysBetweenIso(todayIso, next.dueDate) : undefined;
@@ -91,7 +102,27 @@ export function LoanDetailDrawer({
               <StatusText status={loan.status} daysDelta={daysDelta} />
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            {isAdminManager && onEditLoan && (
+              <button
+                type="button"
+                onClick={() => onEditLoan(loan)}
+                className="btn-tactile px-3 py-2 min-h-[40px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>ແກ້ໄຂ</span>
+              </button>
+            )}
+            {isAdminManager && onDeleteLoan && (
+              <button
+                type="button"
+                onClick={() => onDeleteLoan(loan)}
+                className="btn-tactile px-3 py-2 min-h-[40px] bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>ລຶບ</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onPrintContract(loan)}
@@ -258,6 +289,7 @@ export function LoanDetailDrawer({
                 <th className="py-2.5 px-3 text-right">ດອກເບ້ຍ</th>
                 <th className="py-2.5 px-3 text-right">ລວມ / ປັບໃໝ</th>
                 <th className="py-2.5 px-4">ສະຖານະ</th>
+                {isAdminManager && <th className="py-2.5 px-3 text-right">ຈັດການ</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 text-xs">
@@ -304,6 +336,34 @@ export function LoanDetailDrawer({
                         <span className="text-zinc-500">ລໍຖ້າຊຳລະ</span>
                       )}
                     </td>
+                    {isAdminManager && (
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {onEditInstallment && (
+                            <button
+                              type="button"
+                              onClick={() => onEditInstallment(loan, row)}
+                              title="ແກ້ໄຂງວດຊຳລະ"
+                              className="btn-tactile px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <span>ແກ້ໄຂ</span>
+                            </button>
+                          )}
+                          {row.status === 'paid' && onDeleteInstallmentPayment && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteInstallmentPayment(loan, row)}
+                              title="ລຶບປະຫວັດການຊຳລະງວດນີ້"
+                              className="btn-tactile px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>ລຶບ</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

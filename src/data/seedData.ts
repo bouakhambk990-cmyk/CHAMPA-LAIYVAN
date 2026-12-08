@@ -1,4 +1,4 @@
-import { AuditEntry, CollateralType, LoanContract, StaffOfficer } from '../types/loan';
+import { AuditEntry, CollateralType, LoanContract } from '../types/loan';
 import {
   calculateCreditAnalysis,
   deriveLoanStatus,
@@ -23,33 +23,6 @@ export const SEED_AUDIT_IDS: readonly string[] = [
   'AUD-9014',
   'AUD-9013',
   'AUD-9012',
-];
-
-export const STAFF_OFFICERS: StaffOfficer[] = [
-  {
-    id: 'STF-001',
-    name: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-    roleCode: 'officer',
-    role: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
-    branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
-    pin: '1234',
-  },
-  {
-    id: 'STF-003',
-    name: 'ນາງ ວັນດີ ແສງມະນີ',
-    roleCode: 'reviewer',
-    role: 'ຜູ້ກວດກາ ແລະ ການເງິນ',
-    branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
-    pin: '1234',
-  },
-  {
-    id: 'STF-002',
-    name: 'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
-    roleCode: 'manager',
-    role: 'ຜູ້ຈັດການສາຂາ',
-    branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
-    pin: '1234',
-  },
 ];
 
 interface SeedExtra {
@@ -136,7 +109,7 @@ function buildSeedContract(
     frequency,
     startDate,
     createdAt: `${startDate}T09:00:00`,
-    createdBy: 'STF-001',
+    createdBy: 'SYSTEM-OWNER',
     officerName,
     schedule,
     status: deriveLoanStatus(schedule, todayIso),
@@ -153,8 +126,8 @@ function buildSeedContract(
       verified: true,
     },
     approvalStatus: extra.approvalStatus ?? 'approved',
-    reviewedBy: 'ນາງ ວັນດີ ແສງມະນີ',
-    approvedBy: extra.approvalStatus === 'pending_review' ? undefined : 'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+    reviewedBy: 'ຜູ້ດູແລລະບົບ',
+    approvedBy: extra.approvalStatus === 'pending_review' ? undefined : 'ຜູ້ດູແລລະບົບ',
     approvedAt: extra.approvalStatus === 'pending_review' ? undefined : `${startDate}T11:30:00`,
   };
 }
@@ -176,7 +149,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -88),
       2,
-      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 11500000,
@@ -199,7 +172,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -55),
       1,
-      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 9000000,
@@ -222,7 +195,7 @@ export function createInitialLoans(): LoanContract[] {
       'daily',
       shiftDaysIso(today, -14),
       14,
-      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 12000000,
@@ -245,7 +218,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -96),
       2,
-      'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 8200000,
@@ -268,7 +241,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -160),
       3,
-      'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 9500000,
@@ -291,7 +264,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -12),
       0,
-      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 11000000,
@@ -314,7 +287,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       today,
       0,
-      'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 10500000,
@@ -338,7 +311,7 @@ export function createInitialLoans(): LoanContract[] {
       'monthly',
       shiftDaysIso(today, -190),
       6,
-      'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+      'ຜູ້ດູແລລະບົບ',
       today,
       {
         monthlyIncome: 10000000,
@@ -357,9 +330,9 @@ export function createInitialAuditLog(): AuditEntry[] {
     {
       id: 'AUD-9015',
       timestamp: `${today}T09:10:00`,
-      officerId: 'STF-001',
-      officerName: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      officerRole: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
+      officerId: 'SYSTEM-OWNER',
+      officerName: 'ຜູ້ດູແລລະບົບ',
+      officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'CREATE_LOAN',
       loanId: 'LN-2026-0129',
       customerName: 'ທ້າວ ປະເສີດ ບຸນມາ',
@@ -370,9 +343,9 @@ export function createInitialAuditLog(): AuditEntry[] {
     {
       id: 'AUD-9014',
       timestamp: `${shiftDaysIso(today, -1)}T15:42:00`,
-      officerId: 'STF-001',
-      officerName: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      officerRole: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
+      officerId: 'SYSTEM-OWNER',
+      officerName: 'ຜູ້ດູແລລະບົບ',
+      officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'COLLECT_PAYMENT',
       loanId: 'LN-2026-0115',
       customerName: 'ນາງ ບົວຄຳ ສີປະເສີດ',
@@ -383,8 +356,8 @@ export function createInitialAuditLog(): AuditEntry[] {
     {
       id: 'AUD-9013',
       timestamp: `${shiftDaysIso(today, -3)}T11:20:00`,
-      officerId: 'STF-002',
-      officerName: 'ນາງ ຄຳຫຼ້າ ພົມມະຈັນ',
+      officerId: 'SYSTEM-OWNER',
+      officerName: 'ຜູ້ດູແລລະບົບ',
       officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'COLLECT_PAYMENT',
       loanId: 'LN-2025-0048',
@@ -396,9 +369,9 @@ export function createInitialAuditLog(): AuditEntry[] {
     {
       id: 'AUD-9012',
       timestamp: `${shiftDaysIso(today, -12)}T09:15:00`,
-      officerId: 'STF-001',
-      officerName: 'ທ້າວ ບຸນມີ ໄຊຍະວົງ',
-      officerRole: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
+      officerId: 'SYSTEM-OWNER',
+      officerName: 'ຜູ້ດູແລລະບົບ',
+      officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'CREATE_LOAN',
       loanId: 'LN-2026-0122',
       customerName: 'ນາງ ມະນີວັນ ຈັນທະລາ',

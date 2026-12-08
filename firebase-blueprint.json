@@ -29,18 +29,26 @@
     },
     "WorkspaceMember": {
       "title": "WorkspaceMember",
-      "description": "Authorized staff member linked to a workspace",
+      "description": "Authorized staff member or admin linked to a workspace",
       "type": "object",
       "properties": {
-        "uid": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
         "role": {
           "type": "string",
-          "enum": ["owner", "officer", "manager"]
+          "enum": ["owner", "manager", "reviewer", "officer"]
         },
         "displayName": {
           "type": "string",
@@ -50,9 +58,49 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
-      "required": ["uid", "role", "displayName", "createdAt"]
+      "required": ["id", "role", "displayName", "createdAt", "updatedAt"]
+    },
+    "EmailInvite": {
+      "title": "EmailInvite",
+      "description": "Email-keyed access lookup so staff added by email receive real Firestore RBAC immediately on Google sign-in",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager", "reviewer", "officer"]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "memberId", "role", "displayName", "createdAt", "updatedAt"]
     },
     "LoanContract": {
       "title": "LoanContract",
@@ -78,7 +126,7 @@
         },
         "customerPhone": {
           "type": "string",
-          "minLength": 4,
+          "minLength": 1,
           "maxLength": 40
         },
         "villageDistrict": {
@@ -204,7 +252,7 @@
     },
     "AuditEntry": {
       "title": "AuditEntry",
-      "description": "Immutable audit trail record for contract creation, payments, early payoff, and sync events",
+      "description": "Audit trail record for contract creation, payments, early payoff, edits, resets, and sync events",
       "type": "object",
       "properties": {
         "id": {
@@ -222,7 +270,7 @@
         "officerId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 64
+          "maxLength": 128
         },
         "officerName": {
           "type": "string",
@@ -299,7 +347,11 @@
     },
     "/workspaces/{workspaceId}/members/{memberId}": {
       "schema": { "$ref": "#/entities/WorkspaceMember" },
-      "description": "Authorized staff members of a workspace"
+      "description": "Authorized staff members and admins of a workspace"
+    },
+    "/workspaces/{workspaceId}/emailInvites/{emailKey}": {
+      "schema": { "$ref": "#/entities/EmailInvite" },
+      "description": "Email-keyed RBAC role lookup for staff invited via Google email"
     },
     "/workspaces/{workspaceId}/loans/{loanId}": {
       "schema": { "$ref": "#/entities/LoanContract" },
@@ -307,7 +359,7 @@
     },
     "/workspaces/{workspaceId}/auditLogs/{auditId}": {
       "schema": { "$ref": "#/entities/AuditEntry" },
-      "description": "Immutable financial audit log entries"
+      "description": "Financial audit log entries"
     }
   }
 }
