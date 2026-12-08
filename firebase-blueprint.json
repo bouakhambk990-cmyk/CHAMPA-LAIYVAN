@@ -244,7 +244,8 @@
             "COLLECT_PAYMENT",
             "EARLY_PAYOFF",
             "EDIT_LOAN",
-            "OFFLINE_SYNC"
+            "OFFLINE_SYNC",
+            "RESET_DATA"
           ]
         },
         "loanId": {

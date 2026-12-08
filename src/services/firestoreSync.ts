@@ -1,7 +1,9 @@
 import {
   collection,
   doc,
+  DocumentReference,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -13,7 +15,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { AuditEntry, LoanContract } from '../types/loan';
+import { AuditEntry, LoanContract, ResetDataScope } from '../types/loan';
 
 function clampString(val: string, maxLen: number): string {
   return String(val ?? '').trim().slice(0, maxLen);
@@ -259,6 +261,55 @@ export async function uploadLocalPortfolioToCloud(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function resetCloudWorkspaceData(
+  workspaceId: string,
+  scope: ResetDataScope,
+  seedLoanIds: readonly string[],
+  seedAuditIds: readonly string[]
+): Promise<{ deletedLoans: number; deletedAudits: number }> {
+  const path = `workspaces/${workspaceId}`;
+  try {
+    const [loansSnap, auditsSnap] = await Promise.all([
+      getDocs(collection(db, 'workspaces', workspaceId, 'loans')),
+      getDocs(collection(db, 'workspaces', workspaceId, 'auditLogs')),
+    ]);
+
+    const seedLoanSet = new Set(seedLoanIds);
+    const seedAuditSet = new Set(seedAuditIds);
+
+    const loanRefsToDelete: DocumentReference[] = [];
+    loansSnap.forEach((docSnap) => {
+      if (scope === 'all' || seedLoanSet.has(docSnap.id)) {
+        loanRefsToDelete.push(docSnap.ref);
+      }
+    });
+
+    const auditRefsToDelete: DocumentReference[] = [];
+    auditsSnap.forEach((docSnap) => {
+      if (scope === 'all' || seedAuditSet.has(docSnap.id)) {
+        auditRefsToDelete.push(docSnap.ref);
+      }
+    });
+
+    const allRefs = [...loanRefsToDelete, ...auditRefsToDelete];
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const ref of allRefs.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    return {
+      deletedLoans: loanRefsToDelete.length,
+      deletedAudits: auditRefsToDelete.length,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

@@ -45,6 +45,17 @@ service cloud.firestore {
       );
     }
 
+    function isWorkspaceManagerOrOwner(workspaceId) {
+      return isSignedIn() && (
+        isWorkspaceOwner(workspaceId) ||
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role in ['owner', 'manager']
+        )
+      );
+    }
+
     // Entity Validators
     function isValidWorkspace(data) {
       return data.keys().hasAll(['name', 'ownerId', 'createdAt', 'updatedAt'])
@@ -129,7 +140,7 @@ service cloud.firestore {
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
         && data.actionType in [
           'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
-          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC'
+          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC', 'RESET_DATA'
         ]
         && data.loanId is string && data.loanId.size() >= 1 && data.loanId.size() <= 64
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
@@ -221,10 +232,10 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if false;
+        allow delete: if isValidId(loanId) && isWorkspaceManagerOrOwner(workspaceId);
       }
 
-      // Audit logs subcollection (append-only)
+      // Audit logs subcollection (append-only except Manager/Owner/Admin data reset)
       match /auditLogs/{auditId} {
         allow get: if isValidId(auditId) && (isWorkspaceMember(workspaceId) || isAdmin());
         allow list: if isWorkspaceMember(workspaceId) || isAdmin();
@@ -238,7 +249,7 @@ service cloud.firestore {
           && isWorkspaceMember(workspaceId);
 
         allow update: if false;
-        allow delete: if false;
+        allow delete: if isValidId(auditId) && isWorkspaceManagerOrOwner(workspaceId);
       }
     }
   }

@@ -7,6 +7,8 @@ interface PinVerificationModalProps {
   title: string;
   subtitle: string;
   amount: number;
+  actionSummary?: string;
+  securityNote?: string;
   expectedPin: string;
   officerName: string;
   onCancel: () => void;
@@ -18,6 +20,8 @@ export function PinVerificationModal({
   title,
   subtitle,
   amount,
+  actionSummary,
+  securityNote,
   expectedPin,
   officerName,
   onCancel,
@@ -101,7 +105,11 @@ export function PinVerificationModal({
 
         <div className="bg-[#FAF9F5] border border-amber-200/70 rounded-xl p-3.5 text-center space-y-1">
           <div className="text-xs text-zinc-500">ພະນັກງານຜູ້ຢືນຢັນ: {officerName}</div>
-          <div className="text-xl font-bold text-zinc-900 font-num">{formatLAK(amount)}</div>
+          {actionSummary ? (
+            <div className="text-sm font-bold text-red-700">{actionSummary}</div>
+          ) : (
+            <div className="text-xl font-bold text-zinc-900 font-num">{formatLAK(amount)}</div>
+          )}
         </div>
 
         {/* 4-dot PIN display */}
@@ -167,7 +175,7 @@ export function PinVerificationModal({
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500 pt-1">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>ປ້ອງກັນການກົດຮັບເງິນຜິດພາດສຳລັບພະນັກງານພາກສະໜາມ</span>
+          <span>{securityNote || 'ປ້ອງກັນການກົດຮັບເງິນຜິດພາດສຳລັບພະນັກງານພາກສະໜາມ'}</span>
         </div>
       </div>
     </div>

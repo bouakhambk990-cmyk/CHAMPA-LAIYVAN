@@ -7,6 +7,24 @@ import {
   shiftDaysIso,
 } from '../utils/loanMath';
 
+export const SEED_LOAN_IDS: readonly string[] = [
+  'LN-2026-0104',
+  'LN-2026-0109',
+  'LN-2026-0115',
+  'LN-2026-0092',
+  'LN-2026-0061',
+  'LN-2026-0122',
+  'LN-2026-0129',
+  'LN-2025-0048',
+];
+
+export const SEED_AUDIT_IDS: readonly string[] = [
+  'AUD-9015',
+  'AUD-9014',
+  'AUD-9013',
+  'AUD-9012',
+];
+
 export const STAFF_OFFICERS: StaffOfficer[] = [
   {
     id: 'STF-001',

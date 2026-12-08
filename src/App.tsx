@@ -28,18 +28,26 @@ import { NotificationsView } from './components/NotificationsView';
 import { PinVerificationModal } from './components/PinVerificationModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsView } from './components/ReportsView';
-import { createInitialAuditLog, createInitialLoans, STAFF_OFFICERS } from './data/seedData';
+import {
+  createInitialAuditLog,
+  createInitialLoans,
+  SEED_AUDIT_IDS,
+  SEED_LOAN_IDS,
+  STAFF_OFFICERS,
+} from './data/seedData';
 import { auth, googleProvider } from './firebase';
 import {
   addWorkspaceMember,
   createCloudAuditEntry,
   createCloudLoan,
   ensureWorkspace,
+  resetCloudWorkspaceData,
   subscribeWorkspaceAuditLogs,
   subscribeWorkspaceLoans,
   updateCloudLoan,
   uploadLocalPortfolioToCloud,
 } from './services/firestoreSync';
+import { ResetDataModal } from './components/ResetDataModal';
 import {
   ApprovalStatus,
   AuditEntry,
@@ -47,10 +55,12 @@ import {
   OfflineQueueItem,
   PaymentChannel,
   PaymentReceipt,
+  ResetDataScope,
 } from './types/loan';
 import {
   calculateEarlyPayoff,
   deriveLoanStatus,
+  formatDateTimeLao,
   formatLAK,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
@@ -60,12 +70,13 @@ import {
 type ActiveTab = 'dashboard' | 'contracts' | 'simulator' | 'reports' | 'notifications' | 'audit';
 
 interface PendingPinAction {
-  type: 'PAYMENT' | 'EARLY_PAYOFF';
-  loan: LoanContract;
+  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'RESET_DATA';
+  loan?: LoanContract;
   installmentNo?: number;
-  channel: PaymentChannel;
+  channel?: PaymentChannel;
   amount: number;
   lateFee?: number;
+  resetScope?: ResetDataScope;
 }
 
 const STORAGE_KEYS = {
@@ -143,6 +154,7 @@ export default function App() {
   const [printContractLoan, setPrintContractLoan] = useState<LoanContract | null>(null);
   const [collectLoan, setCollectLoan] = useState<LoanContract | null>(null);
   const [earlyPayoffLoan, setEarlyPayoffLoan] = useState<LoanContract | null>(null);
+  const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
   const [pendingPinAction, setPendingPinAction] = useState<PendingPinAction | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -231,6 +243,19 @@ export default function App() {
       if (unsubAudit) unsubAudit();
     };
   }, [authReady, cloudUser, activeWorkspaceId]);
+
+  useEffect(() => {
+    if (
+      cloudUser &&
+      !isOfflineMode &&
+      cloudLoans !== null &&
+      cloudLoans.length === 0 &&
+      cloudAuditLogs &&
+      cloudAuditLogs.length > 0
+    ) {
+      setLocalLoans([]);
+    }
+  }, [cloudUser, isOfflineMode, cloudLoans, cloudAuditLogs]);
 
   useEffect(() => {
     try {
@@ -488,6 +513,16 @@ export default function App() {
     });
   };
 
+  const handleRequestResetPin = (scope: ResetDataScope) => {
+    if (currentOfficer.roleCode !== 'manager') return;
+    setIsResetModalOpen(false);
+    setPendingPinAction({
+      type: 'RESET_DATA',
+      amount: 0,
+      resetScope: scope,
+    });
+  };
+
   const handlePinVerified = async (method: 'PIN' | 'BIOMETRIC') => {
     if (!pendingPinAction) return;
     const { type, loan, installmentNo, channel } = pendingPinAction;
@@ -495,7 +530,7 @@ export default function App() {
     const todayIso = getTodayIso();
     const receiptNo = `RCP-${new Date().getFullYear()}-${String(Math.floor(10000 + Math.random() * 90000))}`;
 
-    if (type === 'PAYMENT' && typeof installmentNo === 'number') {
+    if (type === 'PAYMENT' && loan && typeof installmentNo === 'number' && channel) {
       const targetRow = loan.schedule.find((r) => r.installmentNo === installmentNo);
       if (!targetRow) return;
       const lateFee = pendingPinAction.lateFee ?? 0;
@@ -588,7 +623,7 @@ export default function App() {
 
       setPendingPinAction(null);
       setActiveReceipt(receipt);
-    } else if (type === 'EARLY_PAYOFF') {
+    } else if (type === 'EARLY_PAYOFF' && loan && channel) {
       const calc = calculateEarlyPayoff(loan, todayIso);
       const updatedSchedule = loan.schedule.map((row) =>
         row.status === 'paid'
@@ -674,6 +709,97 @@ export default function App() {
 
       setPendingPinAction(null);
       setActiveReceipt(receipt);
+    } else if (type === 'RESET_DATA' && pendingPinAction.resetScope) {
+      if (currentOfficer.roleCode !== 'manager') {
+        setPendingPinAction(null);
+        return;
+      }
+      const scope = pendingPinAction.resetScope;
+      const seedLoanSet = new Set(SEED_LOAN_IDS);
+      const seedAuditSet = new Set(SEED_AUDIT_IDS);
+
+      const nextLocalLoans =
+        scope === 'all' ? [] : localLoans.filter((l) => !seedLoanSet.has(l.id));
+
+      const resetLabel =
+        scope === 'all'
+          ? 'ລ້າງຂໍ້ມູນສັນຍາ ແລະ ປະຫວັດການຊຳລະທັງໝົດ'
+          : 'ລ້າງສະເພາະຂໍ້ມູນທົດລອງ/ຕົວຢ່າງ';
+
+      const auditEntry: AuditEntry = {
+        id: `AUD-${Date.now()}`,
+        timestamp: nowIso,
+        officerId: currentOfficer.id,
+        officerName: currentOfficer.name,
+        officerRole: currentOfficer.role,
+        actionType: 'RESET_DATA',
+        loanId: scope === 'all' ? 'SYSTEM-RESET-ALL' : 'SYSTEM-RESET-SAMPLE',
+        customerName: 'ລະບົບທັງໝົດ',
+        summary: `${resetLabel} · ດຳເນີນການໂດຍ ${currentOfficer.name} (${formatDateTimeLao(nowIso)})`,
+        verifiedMethod: method,
+      };
+
+      const nextLocalAudits =
+        scope === 'all'
+          ? [auditEntry]
+          : [auditEntry, ...localAuditLogs.filter((entry) => !seedAuditSet.has(entry.id))];
+
+      setLocalLoans(nextLocalLoans);
+      setLocalAuditLogs(nextLocalAudits);
+
+      if (scope === 'all') {
+        setInspectedLoanId(null);
+        setCollectLoan(null);
+        setEarlyPayoffLoan(null);
+        setPrintContractLoan(null);
+        setActiveReceipt(null);
+      } else if (inspectedLoanId && seedLoanSet.has(inspectedLoanId)) {
+        setInspectedLoanId(null);
+      }
+
+      if (isOfflineMode) {
+        if (cloudUser && activeWorkspaceId) {
+          setOfflineQueue([
+            {
+              id: `OFF-${Date.now()}`,
+              queuedAt: nowIso,
+              type: 'RESET_DATA',
+              loanId: auditEntry.loanId,
+              customerName: 'ລະບົບທັງໝົດ',
+              amount: 0,
+              description: resetLabel,
+              payload: { resetScope: scope, verifiedMethod: method },
+            },
+          ]);
+        } else {
+          setOfflineQueue((prev) =>
+            scope === 'all' ? [] : prev.filter((item) => !seedLoanSet.has(item.loanId))
+          );
+        }
+      } else {
+        setOfflineQueue((prev) =>
+          scope === 'all' ? [] : prev.filter((item) => !seedLoanSet.has(item.loanId))
+        );
+        if (cloudUser && activeWorkspaceId) {
+          setIsCloudBusy(true);
+          try {
+            await resetCloudWorkspaceData(
+              activeWorkspaceId,
+              scope,
+              SEED_LOAN_IDS,
+              SEED_AUDIT_IDS
+            );
+            await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+          } catch (err) {
+            setCloudError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setIsCloudBusy(false);
+          }
+        }
+      }
+
+      setPendingPinAction(null);
+      showToast(`${resetLabel} ສຳເລັດແລ້ວ · ບັນທຶກປະຫວັດໂດຍ ${currentOfficer.name}`);
     }
   };
 
@@ -687,10 +813,13 @@ export default function App() {
       officerId: currentOfficer.id,
       officerName: currentOfficer.name,
       officerRole: currentOfficer.role,
-      actionType: 'OFFLINE_SYNC',
+      actionType: item.type === 'RESET_DATA' ? 'RESET_DATA' : 'OFFLINE_SYNC',
       loanId: item.loanId,
       customerName: item.customerName,
-      summary: `ຊິ້ງຂໍ້ມູນຈາກໂໝດອອບລາຍ: ${item.description}`,
+      summary:
+        item.type === 'RESET_DATA'
+          ? `${item.description} (ຊິ້ງຈາກໂໝດອອບລາຍ · ${formatDateTimeLao(nowIso)})`
+          : `ຊິ້ງຂໍ້ມູນຈາກໂໝດອອບລາຍ: ${item.description}`,
       amount: item.amount,
       verifiedMethod: item.payload.verifiedMethod,
       syncedFromOffline: true,
@@ -703,7 +832,14 @@ export default function App() {
       try {
         for (const item of offlineQueue) {
           const matchingLoan = localLoans.find((l) => l.id === item.loanId);
-          if (item.type === 'NEW_LOAN' && item.payload.newLoan) {
+          if (item.type === 'RESET_DATA' && item.payload.resetScope) {
+            await resetCloudWorkspaceData(
+              activeWorkspaceId,
+              item.payload.resetScope,
+              SEED_LOAN_IDS,
+              SEED_AUDIT_IDS
+            );
+          } else if (item.type === 'NEW_LOAN' && item.payload.newLoan) {
             await createCloudLoan(activeWorkspaceId, cloudUser.uid, item.payload.newLoan);
           } else if (matchingLoan) {
             await updateCloudLoan(activeWorkspaceId, matchingLoan);
@@ -977,7 +1113,7 @@ export default function App() {
         )}
 
         {/* Prompt to upload local data if Cloud workspace is signed in & empty */}
-        {cloudUser && cloudLoans !== null && cloudLoans.length === 0 && !isOfflineMode && (
+        {cloudUser && cloudLoans !== null && cloudLoans.length === 0 && localLoans.length > 0 && !isOfflineMode && (
           <div className="mx-4 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-zinc-950">
               <span className="font-semibold">ຖານຂໍ້ມູນ Cloud ຂອງທ່ານຍັງວ່າງຢູ່:</span>{' '}
@@ -1059,6 +1195,12 @@ export default function App() {
               onAddMember={handleAddMember}
               cloudLoansCount={cloudLoans?.length ?? 0}
               isCloudBusy={isCloudBusy}
+              currentOfficer={currentOfficer}
+              onOpenResetModal={() => {
+                if (currentOfficer.roleCode === 'manager') {
+                  setIsResetModalOpen(true);
+                }
+              }}
             />
           )}
         </main>
@@ -1121,20 +1263,49 @@ export default function App() {
         onProceedToPin={handleProceedEarlyPayoffPin}
       />
 
+      {/* Manager-Only System Data Reset Modal */}
+      <ResetDataModal
+        isOpen={isResetModalOpen}
+        officer={currentOfficer}
+        sampleLoansCount={loans.filter((l) => SEED_LOAN_IDS.includes(l.id)).length}
+        totalLoansCount={loans.length}
+        totalAuditCount={auditLogs.length}
+        isCloudConnected={Boolean(cloudUser)}
+        isOfflineMode={isOfflineMode}
+        onClose={() => setIsResetModalOpen(false)}
+        onProceedToPin={handleRequestResetPin}
+      />
+
       {/* PIN / Biometric Verification Modal */}
       <PinVerificationModal
         isOpen={pendingPinAction !== null}
         title={
-          pendingPinAction?.type === 'EARLY_PAYOFF'
-            ? 'ຢືນຢັນປິດບັນຊີກ່ອນກຳນົດ'
-            : 'ຢືນຢັນການຮັບຊຳລະເງິນ'
+          pendingPinAction?.type === 'RESET_DATA'
+            ? 'ຢືນຢັນການລ້າງຂໍ້ມູນລະບົບ'
+            : pendingPinAction?.type === 'EARLY_PAYOFF'
+              ? 'ຢືນຢັນປິດບັນຊີກ່ອນກຳນົດ'
+              : 'ຢືນຢັນການຮັບຊຳລະເງິນ'
         }
         subtitle={
-          pendingPinAction
-            ? `${pendingPinAction.loan.customerName} · ${pendingPinAction.loan.id}`
-            : ''
+          pendingPinAction?.type === 'RESET_DATA'
+            ? 'ການດຳເນີນການສະເພາະຜູ້ຈັດການສາຂາ'
+            : pendingPinAction?.loan
+              ? `${pendingPinAction.loan.customerName} · ${pendingPinAction.loan.id}`
+              : ''
         }
         amount={pendingPinAction?.amount ?? 0}
+        actionSummary={
+          pendingPinAction?.type === 'RESET_DATA'
+            ? pendingPinAction.resetScope === 'all'
+              ? 'ລ້າງສັນຍາ ແລະ ປະຫວັດທັງໝົດ (Local + Cloud)'
+              : 'ລ້າງສະເພາະຂໍ້ມູນທົດລອງ/ຕົວຢ່າງ'
+            : undefined
+        }
+        securityNote={
+          pendingPinAction?.type === 'RESET_DATA'
+            ? 'ຢືນຢັນສິດຜູ້ຈັດການສາຂາເພື່ອປ້ອງກັນການລ້າງຂໍ້ມູນຜິດພາດ'
+            : undefined
+        }
         expectedPin={currentOfficer.pin}
         officerName={currentOfficer.name}
         onCancel={() => setPendingPinAction(null)}

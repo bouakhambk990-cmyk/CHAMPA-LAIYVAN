@@ -86,6 +86,8 @@ export interface EarlyPayoffCalculation {
   remainingInstallmentsCount: number;
 }
 
+export type ResetDataScope = 'sample' | 'all';
+
 export type AuditActionType =
   | 'CREATE_LOAN'
   | 'REVIEW_LOAN'
@@ -94,7 +96,8 @@ export type AuditActionType =
   | 'COLLECT_PAYMENT'
   | 'EARLY_PAYOFF'
   | 'EDIT_LOAN'
-  | 'OFFLINE_SYNC';
+  | 'OFFLINE_SYNC'
+  | 'RESET_DATA';
 
 export interface AuditEntry {
   id: string;
@@ -133,7 +136,7 @@ export interface PaymentReceipt {
 export interface OfflineQueueItem {
   id: string;
   queuedAt: string;
-  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'NEW_LOAN';
+  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'NEW_LOAN' | 'RESET_DATA';
   loanId: string;
   customerName: string;
   amount: number;
@@ -143,6 +146,7 @@ export interface OfflineQueueItem {
     channel?: PaymentChannel;
     receipt?: PaymentReceipt;
     newLoan?: LoanContract;
+    resetScope?: ResetDataScope;
     verifiedMethod: 'PIN' | 'BIOMETRIC';
   };
 }

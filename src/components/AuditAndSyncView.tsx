@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   UploadCloud,
   UserCheck,
   UserPlus,
@@ -16,7 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
-import { AuditActionType, AuditEntry, OfflineQueueItem } from '../types/loan';
+import { AuditActionType, AuditEntry, OfflineQueueItem, StaffOfficer } from '../types/loan';
 import { formatDateTimeLao, formatLAK } from '../utils/loanMath';
 
 interface AuditAndSyncViewProps {
@@ -38,6 +39,8 @@ interface AuditAndSyncViewProps {
   onAddMember: (memberUid: string, displayName: string, role: 'officer' | 'manager') => Promise<void>;
   cloudLoansCount: number;
   isCloudBusy: boolean;
+  currentOfficer: StaffOfficer;
+  onOpenResetModal: () => void;
 }
 
 const ACTION_LABELS: Record<AuditActionType, string> = {
@@ -49,6 +52,7 @@ const ACTION_LABELS: Record<AuditActionType, string> = {
   EARLY_PAYOFF: 'ປິດບັນຊີກ່ອນກຳນົດ',
   EDIT_LOAN: 'ແກ້ໄຂຂໍ້ມູນສັນຍາ',
   OFFLINE_SYNC: 'ຊິ້ງຂໍ້ມູນອອບລາຍ',
+  RESET_DATA: 'ລ້າງຂໍ້ມູນລະບົບ',
 };
 
 export function AuditAndSyncView({
@@ -66,6 +70,8 @@ export function AuditAndSyncView({
   onAddMember,
   cloudLoansCount,
   isCloudBusy,
+  currentOfficer,
+  onOpenResetModal,
 }: AuditAndSyncViewProps) {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<'ALL' | AuditActionType>('ALL');
@@ -385,6 +391,34 @@ export function AuditAndSyncView({
         )}
       </section>
 
+      {/* Admin / Branch Manager Only: Clear / Reset System Data */}
+      {currentOfficer.roleCode === 'manager' && (
+        <section className="bg-white border border-red-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 border border-red-200/80 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900">
+                ການຈັດການ ແລະ ລ້າງຂໍ້ມູນລະບົບ (ຜູ້ຈັດການສາຂາ / Admin)
+              </h2>
+              <p className="text-xs text-zinc-600 mt-0.5">
+                ລ້າງສະເພາະຂໍ້ມູນຕົວຢ່າງ ຫຼື ລ້າງສັນຍາ ແລະ ປະຫວັດທັງໝົດ ພ້ອມກັນທັງໃນເຄື່ອງ ແລະ ຖານຂໍ້ມູນ Cloud (ຕ້ອງຢືນຢັນຄຳ ແລະ PIN)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenResetModal}
+            disabled={isCloudBusy}
+            className="btn-tactile min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>ລ້າງຂໍ້ມູນ</span>
+          </button>
+        </section>
+      )}
+
       {/* Audit Log Table */}
       <section className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -411,6 +445,7 @@ export function AuditAndSyncView({
                 ['CREATE_LOAN', 'ສ້າງສັນຍາ'],
                 ['APPROVE_LOAN', 'ອະນຸມັດ'],
                 ['OFFLINE_SYNC', 'ຊິ້ງອອບລາຍ'],
+                ['RESET_DATA', 'ລ້າງຂໍ້ມູນ'],
               ] as const
             ).map(([key, label]) => (
               <button
