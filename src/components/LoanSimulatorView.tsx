@@ -123,7 +123,7 @@ export function LoanSimulatorView({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const allowDecimals = currency === 'USD';
+  const allowDecimals = false;
   const currencyMeta = CURRENCY_CONFIG[currency];
   const unitName = currencyMeta.unitName;
 
@@ -139,12 +139,11 @@ export function LoanSimulatorView({
 
   const handleCurrencyChange = (nextCur: CurrencyCode) => {
     setCurrency(nextCur);
-    const nextAllowDecimals = nextCur === 'USD';
-    setPrincipalInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setPenaltyAmountInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setCollateralValueInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
+    setPrincipalInput((prev) => formatMoneyInputText(prev, false));
+    setPenaltyAmountInput((prev) => formatMoneyInputText(prev, false));
+    setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, false));
+    setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, false));
+    setCollateralValueInput((prev) => formatMoneyInputText(prev, false));
   };
 
   const simulatedSchedule = useMemo(() => {

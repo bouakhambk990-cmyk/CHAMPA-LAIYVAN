@@ -321,21 +321,44 @@ export async function removeWorkspaceMember(
   }
 }
 
+function serializeScheduleRow(r: LoanContract['schedule'][number]) {
+  return {
+    installmentNo: r.installmentNo,
+    dueDate: r.dueDate,
+    beginningBalance: Math.round(r.beginningBalance),
+    principalDue: Math.round(r.principalDue),
+    interestDue: Math.round(r.interestDue),
+    totalDue: Math.round(r.totalDue),
+    endingBalance: Math.round(r.endingBalance),
+    status: r.status,
+    ...(typeof r.paidAmount === 'number' ? { paidAmount: Math.round(r.paidAmount) } : {}),
+    ...(typeof r.paidPrincipal === 'number' ? { paidPrincipal: Math.round(r.paidPrincipal) } : {}),
+    ...(typeof r.paidInterest === 'number' ? { paidInterest: Math.round(r.paidInterest) } : {}),
+    ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: Math.round(r.lateFeePaid) } : {}),
+    ...(r.paidAt ? { paidAt: clampString(r.paidAt, 64) } : {}),
+    ...(Array.isArray(r.partialPayments) && r.partialPayments.length > 0
+      ? {
+          partialPayments: r.partialPayments.slice(-50).map((p) => ({
+            id: clampString(p.id, 64),
+            timestamp: clampString(p.timestamp, 64),
+            amount: Math.round(p.amount),
+            principalPaid: Math.round(p.principalPaid),
+            interestPaid: Math.round(p.interestPaid),
+            ...(typeof p.lateFeePaid === 'number' && p.lateFeePaid > 0
+              ? { lateFeePaid: Math.round(p.lateFeePaid) }
+              : {}),
+            channel: p.channel,
+            ...(p.receiptNo ? { receiptNo: clampString(p.receiptNo, 64) } : {}),
+            ...(p.note ? { note: clampString(p.note, 200) } : {}),
+          })),
+        }
+      : {}),
+  };
+}
+
 function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   const updatePayload: Record<string, unknown> = {
-    schedule: loan.schedule.slice(0, 365).map((r) => ({
-      installmentNo: r.installmentNo,
-      dueDate: r.dueDate,
-      beginningBalance: r.beginningBalance,
-      principalDue: r.principalDue,
-      interestDue: r.interestDue,
-      totalDue: r.totalDue,
-      endingBalance: r.endingBalance,
-      status: r.status,
-      ...(typeof r.paidAmount === 'number' ? { paidAmount: r.paidAmount } : {}),
-      ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: r.lateFeePaid } : {}),
-      ...(r.paidAt ? { paidAt: r.paidAt } : {}),
-    })),
+    schedule: loan.schedule.slice(0, 365).map(serializeScheduleRow),
     status: loan.status,
     totalInterestPaid: Number(loan.totalInterestPaid),
     totalPrincipalPaid: Number(loan.totalPrincipalPaid),
@@ -420,19 +443,7 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     totalPrincipalPaid: Number(loan.totalPrincipalPaid ?? 0),
     totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
     dailyPenaltyRate: Number(loan.dailyPenaltyRate ?? 0),
-    schedule: loan.schedule.slice(0, 365).map((r) => ({
-      installmentNo: r.installmentNo,
-      dueDate: r.dueDate,
-      beginningBalance: r.beginningBalance,
-      principalDue: r.principalDue,
-      interestDue: r.interestDue,
-      totalDue: r.totalDue,
-      endingBalance: r.endingBalance,
-      status: r.status,
-      ...(typeof r.paidAmount === 'number' ? { paidAmount: r.paidAmount } : {}),
-      ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: r.lateFeePaid } : {}),
-      ...(r.paidAt ? { paidAt: r.paidAt } : {}),
-    })),
+    schedule: loan.schedule.slice(0, 365).map(serializeScheduleRow),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };

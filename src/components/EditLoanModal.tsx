@@ -102,7 +102,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     setMonthlyExpensesInput(formatNumberToInputText(loan.creditAnalysis?.monthlyExpenses, cur));
   }, [loan]);
 
-  const allowDecimals = currency === 'USD';
+  const allowDecimals = false;
   const unitName = CURRENCY_CONFIG[currency].unitName;
   const parsedPrincipal = parseMoneyInputText(principalInput, allowDecimals);
   const parsedRate =
@@ -136,12 +136,11 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
 
   const handleCurrencyChange = (nextCur: CurrencyCode) => {
     setCurrency(nextCur);
-    const nextAllowDecimals = nextCur === 'USD';
-    setPrincipalInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setPenaltyAmountInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setCollateralValueInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
-    setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, nextAllowDecimals));
+    setPrincipalInput((prev) => formatMoneyInputText(prev, false));
+    setPenaltyAmountInput((prev) => formatMoneyInputText(prev, false));
+    setCollateralValueInput((prev) => formatMoneyInputText(prev, false));
+    setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, false));
+    setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, false));
   };
 
   const handleSubmit = (e: FormEvent) => {

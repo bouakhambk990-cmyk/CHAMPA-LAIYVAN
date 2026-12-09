@@ -181,7 +181,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
 
   const cur = resolveCurrency(loan.currency);
   const unitName = CURRENCY_CONFIG[cur].unitName;
-  const allowDecimals = cur === 'USD';
+  const allowDecimals = false;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -202,6 +202,20 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
       cur
     );
     const totalDue = roundForCurrency(cleanPrincipal + cleanInterest, cur);
+    const paidBase = Math.max(0, cleanPaid - cleanLateFee);
+    const paidInterest =
+      status === 'paid'
+        ? cleanInterest
+        : status === 'partial'
+          ? Math.min(cleanInterest, paidBase)
+          : 0;
+    const paidPrincipal =
+      status === 'paid'
+        ? cleanPrincipal
+        : status === 'partial'
+          ? Math.min(cleanPrincipal, Math.max(0, paidBase - paidInterest))
+          : 0;
+
     const updatedRow: InstallmentRow = {
       ...row,
       dueDate: dueDate || row.dueDate,
@@ -209,16 +223,21 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
       interestDue: cleanInterest,
       totalDue,
       status,
-      ...(status === 'paid'
+      ...(status === 'paid' || status === 'partial'
         ? {
-            paidAmount: cleanPaid > 0 ? cleanPaid : totalDue,
-            ...(cleanLateFee > 0 ? { lateFeePaid: cleanLateFee } : {}),
+            paidAmount: status === 'paid' && cleanPaid <= 0 ? totalDue : cleanPaid,
+            paidPrincipal,
+            paidInterest,
+            ...(cleanLateFee > 0 ? { lateFeePaid: cleanLateFee } : { lateFeePaid: undefined }),
             paidAt: row.paidAt || new Date().toISOString(),
           }
         : {
             paidAmount: undefined,
+            paidPrincipal: undefined,
+            paidInterest: undefined,
             lateFeePaid: undefined,
             paidAt: undefined,
+            partialPayments: undefined,
           }),
     };
     onSave(loan, updatedRow);
@@ -274,6 +293,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
               className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             >
               <option value="pending">ລໍຖ້າຊຳລະ</option>
+              <option value="partial">ຈ່າຍບາງສ່ວນ</option>
               <option value="overdue">ກາຍກຳນົດ</option>
               <option value="paid">ຈ່າຍແລ້ວ</option>
             </select>
@@ -308,7 +328,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
               className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
-          {status === 'paid' && (
+          {(status === 'paid' || status === 'partial') && (
             <>
               <div>
                 <label className="block text-xs font-medium text-zinc-700 mb-1">

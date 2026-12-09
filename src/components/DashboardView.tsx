@@ -24,6 +24,8 @@ import {
   getActiveCurrenciesFromLoans,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
+  getRowPaidBaseTotal,
+  getRowRemainingDue,
   getTodayIso,
   resolveCurrency,
   roundForCurrency,
@@ -127,7 +129,7 @@ export function DashboardView({
         dueSoonCount += 1;
         if (nextRow) {
           dueSoonByCurrency[cur] = roundForCurrency(
-            dueSoonByCurrency[cur] + nextRow.totalDue,
+            dueSoonByCurrency[cur] + getRowRemainingDue(nextRow),
             cur
           );
         }
@@ -335,7 +337,9 @@ export function DashboardView({
                           <>
                             <span className="text-zinc-300" aria-hidden="true">·</span>
                             <span className="text-xs text-zinc-600 font-num tabular-nums">
-                              ງວດ {next.installmentNo}: {formatCurrency(next.totalDue, resolveCurrency(loan.currency))}
+                              ງວດ {next.installmentNo}:{' '}
+                              {formatCurrency(getRowRemainingDue(next), resolveCurrency(loan.currency))}
+                              {next.status === 'partial' && ' (ຄ້າງຈ່າຍ)'}
                             </span>
                           </>
                         )}
@@ -483,7 +487,16 @@ export function DashboardView({
                           {formatCurrency(remPrincipal, cur)}
                         </td>
                         <td className="py-3 px-4 text-right font-num text-zinc-800">
-                          <div>{next ? formatCurrency(next.totalDue, cur) : formatCurrency(0, cur)}</div>
+                          <div>
+                            {next
+                              ? formatCurrency(getRowRemainingDue(next), cur)
+                              : formatCurrency(0, cur)}
+                          </div>
+                          {next && next.status === 'partial' && (
+                            <div className="text-[11px] text-amber-800 font-medium">
+                              ຈ່າຍແລ້ວ {formatCurrency(getRowPaidBaseTotal(next), cur)}
+                            </div>
+                          )}
                           {lateFee > 0 && (
                             <div className="text-[11px] text-red-700">
                               +ປັບໃໝ {formatCurrency(lateFee, cur)}
@@ -603,12 +616,19 @@ export function DashboardView({
                         </div>
                       </div>
                       <div className="min-w-0">
-                        <div className="text-zinc-50 truncate">
-                          {next ? `ງວດທີ ${next.installmentNo} (${formatDateLao(next.dueDate)})` : 'ສະຖານະ'}
+                        <div className="text-zinc-500 truncate">
+                          {next
+                            ? `ງວດທີ ${next.installmentNo} (${formatDateLao(next.dueDate)})`
+                            : 'ສະຖານະ'}
                         </div>
                         <div className="font-num tabular-nums font-bold text-sm text-zinc-900 mt-0.5 break-words">
-                          {next ? formatCurrency(next.totalDue, cur) : 'ປິດບັນຊີແລ້ວ'}
+                          {next ? formatCurrency(getRowRemainingDue(next), cur) : 'ປິດບັນຊີແລ້ວ'}
                         </div>
+                        {next && next.status === 'partial' && (
+                          <div className="text-[11px] text-amber-800 font-medium">
+                            ຈ່າຍແລ້ວ {formatCurrency(getRowPaidBaseTotal(next), cur)}
+                          </div>
+                        )}
                       </div>
                     </div>
 

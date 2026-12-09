@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { PaymentReceipt } from '../types/loan';
 import { formatCurrency, formatDateTimeLao, resolveCurrency } from '../utils/loanMath';
 
-import { ChampaLogo } from './ChampaLogo';
+import { ChampaLogo, drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
 
 interface DigitalReceiptModalProps {
   receipt: PaymentReceipt | null;
@@ -32,6 +32,10 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
       : null,
     receipt.rebateGiven ? `ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ: -${formatCurrency(receipt.rebateGiven, cur)}` : null,
     `ຍອດຊຳລະທັງໝົດ: ${formatCurrency(receipt.totalPaid, cur)}`,
+    receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number'
+      ? `ຍອດຄ້າງງວດນີ້ຫຼັງຊຳລະ: ${formatCurrency(receipt.remainingInstallmentBalanceAfter, cur)}`
+      : null,
+    receipt.excessAppliedNote ? `ໝາຍເຫດ: ${receipt.excessAppliedNote}` : null,
     `ຕົ້ນທຶນຄົງເຫຼືອ: ${formatCurrency(receipt.remainingPrincipalAfter, cur)}`,
     `ຊ່ອງທາງ: ${receipt.channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນຜ່ານທະນາຄານ'}`,
     `ພະນັກງານຮັບເງິນ: ${receipt.officerName}`,
@@ -67,7 +71,8 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     window.print();
   };
 
-  const handleSaveImage = () => {
+  const handleSaveImage = async () => {
+    const logoImg = await loadChampaLogoImage();
     const canvas = document.createElement('canvas');
     const width = 760;
     const rows: Array<{ label: string; value: string; accent?: string }> = [
@@ -92,6 +97,13 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
         accent: '#047857',
       });
     }
+    if (receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number') {
+      rows.push({
+        label: 'ຍອດຄ້າງງວດນີ້ຫຼັງຊຳລະ',
+        value: formatCurrency(receipt.remainingInstallmentBalanceAfter, cur),
+        accent: '#B45309',
+      });
+    }
 
     const rowHeight = 46;
     const height = 390 + rows.length * rowHeight + 170;
@@ -108,15 +120,9 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     ctx.lineWidth = 4;
     ctx.strokeRect(24, 24, width - 48, height - 48);
 
-    // Header
+    // Real App Logo + Header
+    drawChampaLogoOnCanvas(ctx, logoImg, width / 2 - 36, 48, 72);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#B45309';
-    ctx.beginPath();
-    ctx.arc(width / 2, 92, 30, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 28px Phetsarath, sans-serif';
-    ctx.fillText('ຈ', width / 2, 102);
 
     ctx.fillStyle = '#18181B';
     ctx.font = 'bold 30px Phetsarath, sans-serif';
@@ -316,6 +322,18 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           </div>
 
           <div className="border-t border-zinc-200 pt-2.5 space-y-1 text-[11px] text-zinc-500">
+            {receipt.isPartialPayment &&
+              typeof receipt.remainingInstallmentBalanceAfter === 'number' && (
+                <div className="flex justify-between gap-2 text-amber-800 font-semibold">
+                  <span>ຍອດຄ້າງງວດນີ້ຫຼັງຊຳລະ</span>
+                  <span className="font-num tabular-nums">
+                    {formatCurrency(receipt.remainingInstallmentBalanceAfter, cur)}
+                  </span>
+                </div>
+              )}
+            {receipt.excessAppliedNote && (
+              <div className="text-blue-800 font-medium">{receipt.excessAppliedNote}</div>
+            )}
             <div className="flex justify-between gap-2">
               <span>ຕົ້ນທຶນຄົງເຫຼືອຫຼັງຊຳລະ</span>
               <span className="font-num font-semibold text-zinc-800 tabular-nums">

@@ -72,6 +72,7 @@ import {
   InstallmentRow,
   LoanContract,
   OfflineQueueItem,
+  OverpaymentRule,
   PaymentChannel,
   PaymentReceipt,
   ResetDataScope,
@@ -81,13 +82,18 @@ import {
   WorkspaceMeta,
 } from './types/loan';
 import {
+  applyLoanPayment,
   calculateEarlyPayoff,
   computeTrashExpiryIso,
   deriveLoanStatus,
   formatCurrency,
   formatDateTimeLao,
+  getLoanTotalPaidInterest,
+  getLoanTotalPaidLateFee,
+  getLoanTotalPaidPrincipal,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
+  getRowRemainingPrincipal,
   getTodayIso,
   hasLegacyLoanPrefix,
   isTrashItemExpired,
@@ -112,6 +118,7 @@ interface PendingPinAction {
   amount: number;
   currency?: CurrencyCode;
   lateFee?: number;
+  overpaymentRule?: OverpaymentRule;
   resetScope?: ResetDataScope;
   deleteTitle?: string;
   deleteSubtitle?: string;
@@ -823,7 +830,9 @@ export default function App() {
     loan: LoanContract,
     installmentNo: number,
     channel: PaymentChannel,
-    lateFee: number
+    lateFee: number,
+    paymentAmount: number,
+    overpaymentRule: OverpaymentRule
   ) => {
     const row = loan.schedule.find((r) => r.installmentNo === installmentNo);
     if (!row) return;
@@ -833,8 +842,9 @@ export default function App() {
       loan,
       installmentNo,
       channel,
-      amount: row.totalDue + lateFee,
+      amount: Math.max(1, Math.round(paymentAmount)),
       lateFee,
+      overpaymentRule,
     });
   };
 
@@ -1213,18 +1223,9 @@ export default function App() {
     const updatedSchedule = loan.schedule.map((r) =>
       r.installmentNo === updatedRow.installmentNo ? updatedRow : r
     );
-    const totalPrincipalPaid = updatedSchedule.reduce(
-      (s, r) => s + (r.status === 'paid' ? r.principalDue : 0),
-      0
-    );
-    const totalInterestPaid = updatedSchedule.reduce(
-      (s, r) => s + (r.status === 'paid' ? r.interestDue : 0),
-      0
-    );
-    const totalLateFeePaid = updatedSchedule.reduce(
-      (s, r) => s + (r.status === 'paid' ? r.lateFeePaid ?? 0 : 0),
-      0
-    );
+    const totalPrincipalPaid = getLoanTotalPaidPrincipal(updatedSchedule);
+    const totalInterestPaid = getLoanTotalPaidInterest(updatedSchedule);
+    const totalLateFeePaid = getLoanTotalPaidLateFee(updatedSchedule);
 
     const updatedLoan: LoanContract = {
       ...loan,
@@ -1316,8 +1317,11 @@ export default function App() {
           ...row,
           status: row.dueDate < todayIso ? 'overdue' : 'pending',
           paidAmount: undefined,
+          paidPrincipal: undefined,
+          paidInterest: undefined,
           lateFeePaid: undefined,
           paidAt: undefined,
+          partialPayments: undefined,
         };
         await applyInstallmentChange(loan, revertedRow, 'ລຶບປະຫວັດການຊຳລະ', verifiedMethod);
       },
@@ -1435,34 +1439,45 @@ export default function App() {
       const targetRow = loan.schedule.find((r) => r.installmentNo === installmentNo);
       if (!targetRow) return;
       const lateFee = pendingPinAction.lateFee ?? 0;
-      const totalCollected = targetRow.totalDue + lateFee;
+      const paymentAmount = pendingPinAction.amount;
+      const overpaymentRule = pendingPinAction.overpaymentRule ?? 'next_installment';
+      const loanCurrency = resolveCurrency(loan.currency);
 
-      const updatedSchedule = loan.schedule.map((row) =>
-        row.installmentNo === installmentNo
-          ? {
-              ...row,
-              status: 'paid' as const,
-              paidAmount: totalCollected,
-              ...(lateFee > 0 ? { lateFeePaid: lateFee } : {}),
-              paidAt: nowIso,
-            }
-          : row
-      );
-      const updatedLoan: LoanContract = {
-        ...loan,
-        schedule: updatedSchedule,
-        totalPrincipalPaid: loan.totalPrincipalPaid + targetRow.principalDue,
-        totalInterestPaid: loan.totalInterestPaid + targetRow.interestDue,
-        totalLateFeePaid: (loan.totalLateFeePaid ?? 0) + lateFee,
-        status: deriveLoanStatus(updatedSchedule, todayIso),
-      };
+      const paymentResult = applyLoanPayment({
+        loan,
+        installmentNo,
+        paymentAmount,
+        lateFee,
+        channel,
+        overpaymentRule,
+        receiptNo,
+        nowIso,
+        todayIso,
+      });
+
+      const {
+        updatedLoan,
+        principalPaid,
+        interestPaid,
+        lateFeePaid,
+        totalApplied,
+        remainingInstallmentBalanceAfter,
+        isPartialPayment,
+        affectedInstallments,
+        excessAppliedNote,
+      } = paymentResult;
+
       const remainingPrincipalAfter = getRemainingPrincipal(updatedLoan);
 
       setLocalLoans((prev) =>
         prev.map((item) => (item.id === loan.id ? updatedLoan : item))
       );
 
-      const loanCurrency = resolveCurrency(loan.currency);
+      const installmentLabel = isPartialPayment
+        ? `ຈ່າຍບາງສ່ວນ ງວດທີ ${installmentNo}/${loan.termCount}`
+        : affectedInstallments.length > 1
+          ? `ຊຳລະງວດທີ ${affectedInstallments.join(', ')}/${loan.termCount}`
+          : `ຊຳລະຄ່າງວດທີ ${installmentNo}/${loan.termCount}`;
 
       const receipt: PaymentReceipt = {
         receiptNo,
@@ -1471,19 +1486,27 @@ export default function App() {
         customerName: loan.customerName,
         customerPhone: loan.customerPhone,
         currency: loanCurrency,
-        installmentLabel: `ຊຳລະຄ່າງວດທີ ${installmentNo}/${loan.termCount}`,
-        principalPaid: targetRow.principalDue,
-        interestPaid: targetRow.interestDue,
-        ...(lateFee > 0 ? { lateFeePaid: lateFee } : {}),
-        totalPaid: totalCollected,
+        installmentLabel,
+        principalPaid,
+        interestPaid,
+        ...(lateFeePaid > 0 ? { lateFeePaid } : {}),
+        totalPaid: totalApplied,
         remainingPrincipalAfter,
+        ...(isPartialPayment ? { remainingInstallmentBalanceAfter, isPartialPayment: true } : {}),
+        ...(excessAppliedNote ? { excessAppliedNote } : {}),
         channel,
         officerName: currentOfficer.name,
         isEarlyPayoff: false,
         isOfflinePending: isOfflineMode,
       };
 
-      const lateFeeNote = lateFee > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatCurrency(lateFee, loanCurrency)})` : '';
+      const lateFeeNote =
+        lateFeePaid > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatCurrency(lateFeePaid, loanCurrency)})` : '';
+      const partialNote = isPartialPayment
+        ? ` · ຄ້າງງວດ ${formatCurrency(remainingInstallmentBalanceAfter, loanCurrency)}`
+        : excessAppliedNote
+          ? ` · ${excessAppliedNote}`
+          : '';
 
       const auditEntry: AuditEntry = {
         id: `AUD-${Date.now()}`,
@@ -1494,8 +1517,8 @@ export default function App() {
         actionType: 'COLLECT_PAYMENT',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `ຮັບຊຳລະງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}`,
-        amount: totalCollected,
+        summary: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}${partialNote}`,
+        amount: totalApplied,
         currency: loanCurrency,
         verifiedMethod: method,
       };
@@ -1508,10 +1531,17 @@ export default function App() {
             type: 'PAYMENT',
             loanId: loan.id,
             customerName: loan.customerName,
-            amount: totalCollected,
+            amount: totalApplied,
             currency: loanCurrency,
-            description: `ຮັບຊຳລະງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}`,
-            payload: { installmentNo, channel, receipt, verifiedMethod: method },
+            description: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}${partialNote}`,
+            payload: {
+              installmentNo,
+              channel,
+              paymentAmount: totalApplied,
+              overpaymentRule,
+              receipt,
+              verifiedMethod: method,
+            },
           },
           ...prev,
         ]);
@@ -1538,7 +1568,8 @@ export default function App() {
           : {
               ...row,
               status: 'paid' as const,
-              paidAmount: row.principalDue,
+              paidPrincipal: row.principalDue,
+              paidAmount: (row.paidAmount ?? 0) + getRowRemainingPrincipal(row),
               paidAt: nowIso,
             }
       );

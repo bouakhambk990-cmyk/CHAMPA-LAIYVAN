@@ -7,6 +7,7 @@ import {
   formatCurrency,
   formatDateLao,
   getNextUnpaidInstallment,
+  getRowRemainingDue,
   getTodayIso,
   resolveCurrency,
 } from '../utils/loanMath';
@@ -154,8 +155,11 @@ export function NotificationsView({
                     <span>
                       ຍອດຕ້ອງຊຳລະ:{' '}
                       <span className="font-num font-semibold text-zinc-900">
-                        {formatCurrency(next.totalDue + lateFee, cur)}
+                        {formatCurrency(getRowRemainingDue(next) + lateFee, cur)}
                       </span>
+                      {next.status === 'partial' && (
+                        <span className="text-amber-800 font-medium ml-1">(ຄ້າງຈ່າຍບາງສ່ວນ)</span>
+                      )}
                       {lateFee > 0 && (
                         <span className="text-red-700 font-num ml-1">
                           (ລວມປັບໃໝ {formatCurrency(lateFee, cur)})
@@ -168,7 +172,9 @@ export function NotificationsView({
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleSendReminder(loan, next.totalDue, next.dueDate, lateFee)}
+                    onClick={() =>
+                      handleSendReminder(loan, getRowRemainingDue(next), next.dueDate, lateFee)
+                    }
                     className={`btn-tactile flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
                       reminderSent
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'

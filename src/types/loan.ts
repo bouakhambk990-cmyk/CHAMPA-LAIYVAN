@@ -57,6 +57,20 @@ export interface CreditAnalysis {
   recommendation: string;
 }
 
+export type OverpaymentRule = 'next_installment' | 'reduce_principal';
+
+export interface PartialPaymentRecord {
+  id: string;
+  timestamp: string;
+  amount: number;
+  principalPaid: number;
+  interestPaid: number;
+  lateFeePaid?: number;
+  channel: PaymentChannel;
+  receiptNo?: string;
+  note?: string;
+}
+
 export interface InstallmentRow {
   installmentNo: number;
   dueDate: string; // YYYY-MM-DD
@@ -65,10 +79,13 @@ export interface InstallmentRow {
   interestDue: number;
   totalDue: number;
   endingBalance: number;
-  status: 'paid' | 'pending' | 'overdue';
+  status: 'paid' | 'partial' | 'pending' | 'overdue';
   paidAmount?: number;
+  paidPrincipal?: number;
+  paidInterest?: number;
   lateFeePaid?: number;
   paidAt?: string;
+  partialPayments?: PartialPaymentRecord[];
 }
 
 export interface LoanContract {
@@ -167,6 +184,9 @@ export interface PaymentReceipt {
   rebateGiven?: number;
   totalPaid: number;
   remainingPrincipalAfter: number;
+  remainingInstallmentBalanceAfter?: number;
+  isPartialPayment?: boolean;
+  excessAppliedNote?: string;
   channel: PaymentChannel;
   officerName: string;
   isEarlyPayoff: boolean;
@@ -196,6 +216,8 @@ export interface OfflineQueueItem {
   payload: {
     installmentNo?: number;
     channel?: PaymentChannel;
+    paymentAmount?: number;
+    overpaymentRule?: OverpaymentRule;
     receipt?: PaymentReceipt;
     newLoan?: LoanContract;
     auditEntry?: AuditEntry;

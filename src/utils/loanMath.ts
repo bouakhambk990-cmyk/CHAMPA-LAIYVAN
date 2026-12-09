@@ -10,6 +10,9 @@ import {
   LoanContract,
   LoanStatus,
   OfflineQueueItem,
+  OverpaymentRule,
+  PartialPaymentRecord,
+  PaymentChannel,
   PaymentFrequency,
   PortfolioAnalytics,
   RiskGrade,
@@ -51,7 +54,7 @@ export const CURRENCY_CONFIG: Record<
     label: 'ໂດລາ (USD)',
     unitName: 'ໂດລາ',
     symbol: '$',
-    decimals: 2,
+    decimals: 0,
     cushionThreshold: 300,
   },
 };
@@ -61,11 +64,8 @@ export function resolveCurrency(currency?: CurrencyCode): CurrencyCode {
   return 'LAK';
 }
 
-export function roundForCurrency(amount: number, currency: CurrencyCode = 'LAK'): number {
+export function roundForCurrency(amount: number, _currency: CurrencyCode = 'LAK'): number {
   if (!Number.isFinite(amount)) return 0;
-  if (currency === 'USD') {
-    return Math.round(amount * 100) / 100;
-  }
   return Math.round(amount);
 }
 
@@ -73,14 +73,6 @@ export function formatCurrency(amount: number, currency: CurrencyCode = 'LAK'): 
   const cur = resolveCurrency(currency);
   const cfg = CURRENCY_CONFIG[cur];
   const safe = Number.isFinite(amount) ? amount : 0;
-  if (cur === 'USD') {
-    const rounded = Math.round(safe * 100) / 100;
-    const isWhole = Math.abs(rounded - Math.round(rounded)) < 0.005;
-    const formatted = isWhole
-      ? Math.round(rounded).toLocaleString('en-US')
-      : rounded.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `${formatted} ${cfg.symbol}`;
-  }
   return `${Math.round(safe).toLocaleString('en-US')} ${cfg.symbol}`;
 }
 
@@ -104,12 +96,12 @@ export function formatMoneyInputText(raw: string, allowDecimals = false): string
   if (!digits) return '';
   const num = Number(digits);
   if (!Number.isFinite(num)) return '';
-  return num.toLocaleString('en-US');
+  return Math.round(num).toLocaleString('en-US');
 }
 
-export function formatNumberToInputText(value: number | undefined, currency: CurrencyCode = 'LAK'): string {
+export function formatNumberToInputText(value: number | undefined, _currency: CurrencyCode = 'LAK'): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value === 0) return '';
-  return formatMoneyInputText(String(value), currency === 'USD');
+  return formatMoneyInputText(String(Math.round(value)), false);
 }
 
 export function parseMoneyInputText(formatted: string, allowDecimals = false): number {
@@ -245,19 +237,19 @@ export interface SimulationParams {
 
 export function generateAmortizationSchedule(params: SimulationParams): InstallmentRow[] {
   const { principalAmount, monthlyInterestRate, termCount, interestMethod, frequency, startDate } = params;
-  const currency = resolveCurrency(params.currency);
-  if (principalAmount <= 0 || termCount <= 0) return [];
+  const cleanPrincipal = Math.max(0, Math.round(principalAmount));
+  if (cleanPrincipal <= 0 || termCount <= 0) return [];
 
   const periodsPerMonth = PERIODS_PER_MONTH[frequency] ?? 1;
   const periodRate = monthlyInterestRate / 100 / periodsPerMonth;
 
   const rows: InstallmentRow[] = [];
-  let balance = principalAmount;
+  let balance = cleanPrincipal;
 
   if (interestMethod === 'flat') {
-    const basePrincipal = roundForCurrency(principalAmount / termCount, currency);
-    const totalInterest = roundForCurrency(principalAmount * periodRate * termCount, currency);
-    const baseInterest = roundForCurrency(totalInterest / termCount, currency);
+    const basePrincipal = Math.floor(cleanPrincipal / termCount);
+    const totalInterest = Math.round(cleanPrincipal * periodRate * termCount);
+    const baseInterest = Math.floor(totalInterest / termCount);
 
     let accumulatedPrincipal = 0;
     let accumulatedInterest = 0;
@@ -265,13 +257,13 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
     for (let k = 1; k <= termCount; k++) {
       const isLast = k === termCount;
       const principalDue = isLast
-        ? Math.max(0, roundForCurrency(principalAmount - accumulatedPrincipal, currency))
+        ? Math.max(0, cleanPrincipal - accumulatedPrincipal)
         : basePrincipal;
       const interestDue = isLast
-        ? Math.max(0, roundForCurrency(totalInterest - accumulatedInterest, currency))
+        ? Math.max(0, totalInterest - accumulatedInterest)
         : baseInterest;
-      const totalDue = roundForCurrency(principalDue + interestDue, currency);
-      const endingBalance = Math.max(0, roundForCurrency(balance - principalDue, currency));
+      const totalDue = principalDue + interestDue;
+      const endingBalance = isLast ? 0 : Math.max(0, balance - principalDue);
 
       rows.push({
         installmentNo: k,
@@ -284,28 +276,28 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
         status: 'pending',
       });
 
-      accumulatedPrincipal = roundForCurrency(accumulatedPrincipal + principalDue, currency);
-      accumulatedInterest = roundForCurrency(accumulatedInterest + interestDue, currency);
+      accumulatedPrincipal += principalDue;
+      accumulatedInterest += interestDue;
       balance = endingBalance;
     }
   } else {
     let pmt = 0;
     if (periodRate === 0) {
-      pmt = principalAmount / termCount;
+      pmt = cleanPrincipal / termCount;
     } else {
       const factor = Math.pow(1 + periodRate, -termCount);
-      pmt = (principalAmount * periodRate) / (1 - factor);
+      pmt = (cleanPrincipal * periodRate) / (1 - factor);
     }
 
     for (let k = 1; k <= termCount; k++) {
       const isLast = k === termCount;
-      const interestDue = roundForCurrency(balance * periodRate, currency);
-      let principalDue = isLast ? balance : roundForCurrency(pmt - interestDue, currency);
+      const interestDue = Math.round(balance * periodRate);
+      let principalDue = isLast ? balance : Math.max(0, Math.round(pmt - interestDue));
       if (principalDue > balance) {
         principalDue = balance;
       }
-      const totalDue = roundForCurrency(principalDue + interestDue, currency);
-      const endingBalance = Math.max(0, roundForCurrency(balance - principalDue, currency));
+      const totalDue = principalDue + interestDue;
+      const endingBalance = isLast ? 0 : Math.max(0, balance - principalDue);
 
       rows.push({
         installmentNo: k,
@@ -323,6 +315,58 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
   }
 
   return rows;
+}
+
+export function getRowPaidInterest(row: InstallmentRow): number {
+  const due = Math.max(0, Math.round(row.interestDue));
+  if (typeof row.paidInterest === 'number' && Number.isFinite(row.paidInterest)) {
+    return Math.min(due, Math.max(0, Math.round(row.paidInterest)));
+  }
+  if (row.status === 'paid') return due;
+  const basePaid = Math.max(0, Math.round((row.paidAmount ?? 0) - (row.lateFeePaid ?? 0)));
+  return Math.min(due, basePaid);
+}
+
+export function getRowPaidPrincipal(row: InstallmentRow): number {
+  const due = Math.max(0, Math.round(row.principalDue));
+  if (typeof row.paidPrincipal === 'number' && Number.isFinite(row.paidPrincipal)) {
+    return Math.min(due, Math.max(0, Math.round(row.paidPrincipal)));
+  }
+  if (row.status === 'paid') return due;
+  const basePaid = Math.max(0, Math.round((row.paidAmount ?? 0) - (row.lateFeePaid ?? 0)));
+  const paidInt = getRowPaidInterest(row);
+  return Math.min(due, Math.max(0, basePaid - paidInt));
+}
+
+export function getRowPaidBaseTotal(row: InstallmentRow): number {
+  return getRowPaidPrincipal(row) + getRowPaidInterest(row);
+}
+
+export function getRowRemainingPrincipal(row: InstallmentRow): number {
+  if (row.status === 'paid') return 0;
+  return Math.max(0, Math.round(row.principalDue) - getRowPaidPrincipal(row));
+}
+
+export function getRowRemainingInterest(row: InstallmentRow): number {
+  if (row.status === 'paid') return 0;
+  return Math.max(0, Math.round(row.interestDue) - getRowPaidInterest(row));
+}
+
+export function getRowRemainingDue(row: InstallmentRow): number {
+  if (row.status === 'paid') return 0;
+  return Math.max(0, getRowRemainingPrincipal(row) + getRowRemainingInterest(row));
+}
+
+export function getLoanTotalPaidPrincipal(schedule: InstallmentRow[]): number {
+  return schedule.reduce((sum, r) => sum + getRowPaidPrincipal(r), 0);
+}
+
+export function getLoanTotalPaidInterest(schedule: InstallmentRow[]): number {
+  return schedule.reduce((sum, r) => sum + getRowPaidInterest(r), 0);
+}
+
+export function getLoanTotalPaidLateFee(schedule: InstallmentRow[]): number {
+  return schedule.reduce((sum, r) => sum + Math.max(0, Math.round(r.lateFeePaid ?? 0)), 0);
 }
 
 export function deriveLoanStatus(schedule: InstallmentRow[], todayIso: string): LoanStatus {
@@ -352,17 +396,20 @@ export function calculateInstallmentLateFee(
   if (overdueDays <= 0) {
     return { overdueDays: 0, lateFee: 0 };
   }
+  const alreadyPaidFee = Math.max(0, Math.round(row.lateFeePaid ?? 0));
   if (typeof dailyPenaltyAmount === 'number') {
     if (dailyPenaltyAmount <= 0) {
       return { overdueDays, lateFee: 0 };
     }
+    const accrued = roundForCurrency(dailyPenaltyAmount * overdueDays, currency);
     return {
       overdueDays,
-      lateFee: roundForCurrency(dailyPenaltyAmount * overdueDays, currency),
+      lateFee: Math.max(0, accrued - alreadyPaidFee),
     };
   }
-  const lateFee = roundForCurrency(row.totalDue * (dailyPenaltyRate / 100) * overdueDays, currency);
-  return { overdueDays, lateFee };
+  const unpaidBase = getRowRemainingDue(row);
+  const accrued = roundForCurrency(unpaidBase * (dailyPenaltyRate / 100) * overdueDays, currency);
+  return { overdueDays, lateFee: Math.max(0, accrued - alreadyPaidFee) };
 }
 
 export function calculatePenaltyPercent(penaltyAmount: number, referenceAmount: number): number {
@@ -393,20 +440,21 @@ export function calculateEarlyPayoff(loan: LoanContract, todayIso: string): Earl
   }
 
   const remainingPrincipal = roundForCurrency(
-    unpaid.reduce((sum, r) => sum + r.principalDue, 0),
+    unpaid.reduce((sum, r) => sum + getRowRemainingPrincipal(r), 0),
     currency
   );
   const totalScheduledRemainingInterest = roundForCurrency(
-    unpaid.reduce((sum, r) => sum + r.interestDue, 0),
+    unpaid.reduce((sum, r) => sum + getRowRemainingInterest(r), 0),
     currency
   );
 
   const firstUnpaid = unpaid[0];
+  const firstRemInterest = getRowRemainingInterest(firstUnpaid);
   const daysUntilFirst = daysBetweenIso(todayIso, firstUnpaid.dueDate);
   const currentPeriodInterest =
     daysUntilFirst <= 0
-      ? firstUnpaid.interestDue
-      : roundForCurrency(firstUnpaid.interestDue * 0.25, currency);
+      ? firstRemInterest
+      : roundForCurrency(firstRemInterest * 0.25, currency);
 
   const interestRebate = Math.max(
     0,
@@ -433,9 +481,305 @@ export function getRemainingPrincipal(loan: LoanContract): number {
   return roundForCurrency(
     loan.schedule
       .filter((r) => r.status !== 'paid')
-      .reduce((sum, r) => sum + r.principalDue, 0),
+      .reduce((sum, r) => sum + getRowRemainingPrincipal(r), 0),
     currency
   );
+}
+
+export function getTotalRemainingContractPayable(loan: LoanContract, todayIso: string): number {
+  const cur = resolveCurrency(loan.currency);
+  return loan.schedule
+    .filter((r) => r.status !== 'paid')
+    .reduce((sum, r) => {
+      const { lateFee } = calculateInstallmentLateFee(
+        r,
+        todayIso,
+        loan.dailyPenaltyRate,
+        loan.dailyPenaltyAmount,
+        cur
+      );
+      return sum + getRowRemainingDue(r) + lateFee;
+    }, 0);
+}
+
+export interface ApplyLoanPaymentParams {
+  loan: LoanContract;
+  installmentNo: number;
+  paymentAmount: number;
+  lateFee: number;
+  channel: PaymentChannel;
+  overpaymentRule: OverpaymentRule;
+  receiptNo: string;
+  nowIso: string;
+  todayIso: string;
+}
+
+export interface ApplyLoanPaymentResult {
+  updatedLoan: LoanContract;
+  principalPaid: number;
+  interestPaid: number;
+  lateFeePaid: number;
+  totalApplied: number;
+  changeReturned: number;
+  remainingInstallmentBalanceAfter: number;
+  isPartialPayment: boolean;
+  affectedInstallments: number[];
+  excessAppliedNote?: string;
+}
+
+export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPaymentResult {
+  const {
+    loan,
+    installmentNo,
+    paymentAmount,
+    lateFee,
+    channel,
+    overpaymentRule,
+    receiptNo,
+    nowIso,
+    todayIso,
+  } = params;
+  const cur = resolveCurrency(loan.currency);
+  const cleanPayment = Math.max(0, Math.round(paymentAmount));
+  let remainingCash = cleanPayment;
+
+  const schedule: InstallmentRow[] = loan.schedule.map((r) => ({
+    ...r,
+    partialPayments: r.partialPayments ? [...r.partialPayments] : undefined,
+  }));
+
+  const targetIdx = schedule.findIndex((r) => r.installmentNo === installmentNo);
+  if (targetIdx === -1 || remainingCash <= 0) {
+    return {
+      updatedLoan: loan,
+      principalPaid: 0,
+      interestPaid: 0,
+      lateFeePaid: 0,
+      totalApplied: 0,
+      changeReturned: cleanPayment,
+      remainingInstallmentBalanceAfter: 0,
+      isPartialPayment: false,
+      affectedInstallments: [],
+    };
+  }
+
+  let txPrincipalPaid = 0;
+  let txInterestPaid = 0;
+  let txLateFeePaid = 0;
+  const affectedInstallments: number[] = [];
+
+  const allocateToRow = (idx: number, rowLateFee: number, note?: string) => {
+    if (remainingCash <= 0) return;
+    const row = schedule[idx];
+    const cleanLateFee = Math.max(0, Math.round(rowLateFee));
+    const payLateFee = Math.min(remainingCash, cleanLateFee);
+    remainingCash -= payLateFee;
+
+    const remInterest = getRowRemainingInterest(row);
+    const payInterest = Math.min(remainingCash, remInterest);
+    remainingCash -= payInterest;
+
+    const remPrincipal = getRowRemainingPrincipal(row);
+    const payPrincipal = Math.min(remainingCash, remPrincipal);
+    remainingCash -= payPrincipal;
+
+    const appliedOnRow = payLateFee + payInterest + payPrincipal;
+    if (appliedOnRow <= 0) return;
+
+    const nextPaidPrincipal = getRowPaidPrincipal(row) + payPrincipal;
+    const nextPaidInterest = getRowPaidInterest(row) + payInterest;
+    const nextLateFeePaid = Math.max(0, Math.round(row.lateFeePaid ?? 0)) + payLateFee;
+    const nextPaidAmount = Math.max(0, Math.round(row.paidAmount ?? 0)) + appliedOnRow;
+    const remAfter = Math.max(
+      0,
+      Math.round(row.principalDue) - nextPaidPrincipal + (Math.round(row.interestDue) - nextPaidInterest)
+    );
+
+    const nextStatus: InstallmentRow['status'] =
+      remAfter <= 0
+        ? 'paid'
+        : nextPaidPrincipal + nextPaidInterest + nextLateFeePaid > 0
+          ? 'partial'
+          : row.dueDate < todayIso
+            ? 'overdue'
+            : 'pending';
+
+    const txRecord: PartialPaymentRecord = {
+      id: `PMT-${Date.now()}-${row.installmentNo}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: nowIso,
+      amount: appliedOnRow,
+      principalPaid: payPrincipal,
+      interestPaid: payInterest,
+      ...(payLateFee > 0 ? { lateFeePaid: payLateFee } : {}),
+      channel,
+      receiptNo,
+      ...(note ? { note } : {}),
+    };
+
+    const existingRecords = row.partialPayments ? [...row.partialPayments] : [];
+    existingRecords.push(txRecord);
+
+    schedule[idx] = {
+      ...row,
+      status: nextStatus,
+      paidAmount: nextPaidAmount,
+      paidPrincipal: nextPaidPrincipal,
+      paidInterest: nextPaidInterest,
+      ...(nextLateFeePaid > 0 ? { lateFeePaid: nextLateFeePaid } : {}),
+      paidAt: nowIso,
+      partialPayments: existingRecords,
+    };
+
+    txPrincipalPaid += payPrincipal;
+    txInterestPaid += payInterest;
+    txLateFeePaid += payLateFee;
+    affectedInstallments.push(row.installmentNo);
+  };
+
+  // 1. Apply to target installment
+  allocateToRow(targetIdx, lateFee);
+
+  const targetAfter = schedule[targetIdx];
+  const remainingInstallmentBalanceAfter = getRowRemainingDue(targetAfter);
+  const isPartialPayment = targetAfter.status === 'partial' && remainingInstallmentBalanceAfter > 0;
+
+  let excessAppliedNote: string | undefined;
+
+  // 2. Apply excess if customer paid more than target installment
+  if (remainingCash > 0) {
+    if (overpaymentRule === 'reduce_principal') {
+      const totalFutureRemPrincipal = schedule
+        .slice(targetIdx + 1)
+        .filter((r) => r.status !== 'paid')
+        .reduce((sum, r) => sum + getRowRemainingPrincipal(r), 0);
+
+      const principalCut = Math.min(remainingCash, totalFutureRemPrincipal);
+      if (principalCut > 0) {
+        remainingCash -= principalCut;
+        let toCut = principalCut;
+
+        // Cut principal from last unpaid installments backward
+        for (let i = schedule.length - 1; i > targetIdx && toCut > 0; i--) {
+          const row = schedule[i];
+          if (row.status === 'paid') continue;
+          const rowRemPrin = getRowRemainingPrincipal(row);
+          if (rowRemPrin <= 0) continue;
+
+          const cutHere = Math.min(toCut, rowRemPrin);
+          toCut -= cutHere;
+
+          const newPrincipalDue = Math.max(0, Math.round(row.principalDue) - cutHere);
+          const alreadyPaidPrin = getRowPaidPrincipal(row);
+          const alreadyPaidInt = getRowPaidInterest(row);
+
+          let newInterestDue = Math.round(row.interestDue);
+          if (loan.interestMethod === 'reducing' && newPrincipalDue === 0) {
+            newInterestDue = alreadyPaidInt;
+          }
+          const newTotalDue = newPrincipalDue + newInterestDue;
+          const newStatus: InstallmentRow['status'] =
+            newPrincipalDue - alreadyPaidPrin + (newInterestDue - alreadyPaidInt) <= 0
+              ? 'paid'
+              : row.status;
+
+          schedule[i] = {
+            ...row,
+            principalDue: newPrincipalDue,
+            interestDue: newInterestDue,
+            totalDue: newTotalDue,
+            status: newStatus,
+            ...(newStatus === 'paid' && !row.paidAt ? { paidAt: nowIso } : {}),
+          };
+        }
+
+        // Reflect curtailed principal on the target installment so sum(principalDue) === loan.principalAmount 100%
+        const updatedTarget = schedule[targetIdx];
+        const updatedRecords = updatedTarget.partialPayments
+          ? [...updatedTarget.partialPayments]
+          : [];
+        if (updatedRecords.length > 0) {
+          const lastIdx = updatedRecords.length - 1;
+          updatedRecords[lastIdx] = {
+            ...updatedRecords[lastIdx],
+            amount: updatedRecords[lastIdx].amount + principalCut,
+            principalPaid: updatedRecords[lastIdx].principalPaid + principalCut,
+            note: `ຕັດຕົ້ນທຶນຄົງຄ້າງ +${formatCurrency(principalCut, cur)}`,
+          };
+        }
+
+        schedule[targetIdx] = {
+          ...updatedTarget,
+          principalDue: Math.round(updatedTarget.principalDue) + principalCut,
+          totalDue: Math.round(updatedTarget.totalDue) + principalCut,
+          paidPrincipal: getRowPaidPrincipal(updatedTarget) + principalCut,
+          paidAmount: Math.round(updatedTarget.paidAmount ?? 0) + principalCut,
+          partialPayments: updatedRecords,
+        };
+
+        // Recompute running beginning/ending balances smoothly across schedule
+        let runningBalance = Math.round(loan.principalAmount);
+        for (let i = 0; i < schedule.length; i++) {
+          const r = schedule[i];
+          const ending = Math.max(0, runningBalance - Math.round(r.principalDue));
+          schedule[i] = {
+            ...r,
+            beginningBalance: runningBalance,
+            endingBalance: ending,
+          };
+          runningBalance = ending;
+        }
+
+        txPrincipalPaid += principalCut;
+        excessAppliedNote = `ສ່ວນເກີນ ${formatCurrency(principalCut, cur)} ຖືກນຳໄປຕັດຕົ້ນທຶນຄົງຄ້າງ`;
+      }
+    } else {
+      // 'next_installment': cascade excess through subsequent unpaid installments
+      const excessStartTotal = remainingCash;
+      for (let i = targetIdx + 1; i < schedule.length && remainingCash > 0; i++) {
+        const row = schedule[i];
+        if (row.status === 'paid') continue;
+        const { lateFee: nextLateFee } = calculateInstallmentLateFee(
+          row,
+          todayIso,
+          loan.dailyPenaltyRate,
+          loan.dailyPenaltyAmount,
+          cur
+        );
+        allocateToRow(i, nextLateFee, `ຫັກຍອດເກີນຈາກງວດທີ #${installmentNo}`);
+      }
+      const appliedExcess = excessStartTotal - remainingCash;
+      if (appliedExcess > 0) {
+        const nextList = affectedInstallments
+          .filter((n) => n !== installmentNo)
+          .map((n) => `#${n}`)
+          .join(', ');
+        excessAppliedNote = `ສ່ວນເກີນ ${formatCurrency(appliedExcess, cur)} ຖືກຫັກເຂົ້າງວດ ${nextList}`;
+      }
+    }
+  }
+
+  const totalApplied = txPrincipalPaid + txInterestPaid + txLateFeePaid;
+  const updatedLoan: LoanContract = {
+    ...loan,
+    schedule,
+    totalPrincipalPaid: getLoanTotalPaidPrincipal(schedule),
+    totalInterestPaid: getLoanTotalPaidInterest(schedule),
+    totalLateFeePaid: getLoanTotalPaidLateFee(schedule),
+    status: deriveLoanStatus(schedule, todayIso),
+  };
+
+  return {
+    updatedLoan,
+    principalPaid: txPrincipalPaid,
+    interestPaid: txInterestPaid,
+    lateFeePaid: txLateFeePaid,
+    totalApplied,
+    changeReturned: Math.max(0, remainingCash),
+    remainingInstallmentBalanceAfter,
+    isPartialPayment,
+    affectedInstallments,
+    excessAppliedNote,
+  };
 }
 
 export function calculateCreditAnalysis(params: {
