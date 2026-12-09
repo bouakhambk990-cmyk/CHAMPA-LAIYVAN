@@ -1,6 +1,14 @@
 import { Save, X } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { AuditEntry, InstallmentRow, LoanContract } from '../types/loan';
+import {
+  CURRENCY_CONFIG,
+  formatMoneyInputText,
+  formatNumberToInputText,
+  parseMoneyInputText,
+  resolveCurrency,
+  roundForCurrency,
+} from '../utils/loanMath';
 
 interface EditAuditModalProps {
   entry: AuditEntry | null;
@@ -11,22 +19,32 @@ interface EditAuditModalProps {
 export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) {
   const [customerName, setCustomerName] = useState('');
   const [summary, setSummary] = useState('');
-  const [amount, setAmount] = useState<string>('');
+  const [amountInput, setAmountInput] = useState<string>('');
   const [officerName, setOfficerName] = useState('');
 
   useEffect(() => {
     if (!entry) return;
+    const cur = resolveCurrency(entry.currency);
     setCustomerName(entry.customerName);
     setSummary(entry.summary);
-    setAmount(typeof entry.amount === 'number' ? String(entry.amount) : '');
+    setAmountInput(
+      typeof entry.amount === 'number' ? formatNumberToInputText(entry.amount, cur) : ''
+    );
     setOfficerName(entry.officerName);
   }, [entry]);
 
   if (!entry) return null;
 
+  const cur = resolveCurrency(entry.currency);
+  const unitName = CURRENCY_CONFIG[cur].unitName;
+  const allowDecimals = cur === 'USD';
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const parsedAmount = amount.trim() === '' ? undefined : Math.max(0, Number(amount) || 0);
+    const parsedAmount =
+      amountInput.trim() === ''
+        ? undefined
+        : Math.max(0, parseMoneyInputText(amountInput, allowDecimals));
     onSave({
       ...entry,
       customerName: customerName.trim() || entry.customerName,
@@ -52,7 +70,9 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
             <h2 id="edit-audit-title" className="text-base font-bold text-zinc-900">
               ແກ້ໄຂປະຫວັດລາຍການ
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5 font-num">{entry.loanId}</p>
+            <p className="text-xs text-zinc-500 mt-0.5 font-num">
+              {entry.loanId} · {CURRENCY_CONFIG[cur].label}
+            </p>
           </div>
           <button
             type="button"
@@ -76,13 +96,15 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">ຈຳນວນເງິນ (ກີບ)</label>
+            <label className="block text-xs font-medium text-zinc-700 mb-1">
+              ຈຳນວນເງິນ ({unitName})
+            </label>
             <input
-              type="number"
-              min={0}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="ປ່ອຍວ່າງຖ້າບໍ່ມີຍອດເງິນ"
+              type="text"
+              inputMode={allowDecimals ? 'decimal' : 'numeric'}
+              value={amountInput}
+              onChange={(e) => setAmountInput(formatMoneyInputText(e.target.value, allowDecimals))}
+              placeholder={`ປ້ອນຈຳນວນເງິນ (${unitName})`}
               className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
@@ -138,29 +160,48 @@ interface EditInstallmentModalProps {
 
 export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstallmentModalProps) {
   const [dueDate, setDueDate] = useState('');
-  const [principalDue, setPrincipalDue] = useState(0);
-  const [interestDue, setInterestDue] = useState(0);
+  const [principalInput, setPrincipalInput] = useState('');
+  const [interestInput, setInterestInput] = useState('');
   const [status, setStatus] = useState<InstallmentRow['status']>('pending');
-  const [paidAmount, setPaidAmount] = useState(0);
-  const [lateFeePaid, setLateFeePaid] = useState(0);
+  const [paidInput, setPaidInput] = useState('');
+  const [lateFeeInput, setLateFeeInput] = useState('');
 
   useEffect(() => {
-    if (!row) return;
+    if (!loan || !row) return;
+    const cur = resolveCurrency(loan.currency);
     setDueDate(row.dueDate);
-    setPrincipalDue(row.principalDue);
-    setInterestDue(row.interestDue);
+    setPrincipalInput(formatNumberToInputText(row.principalDue, cur));
+    setInterestInput(formatNumberToInputText(row.interestDue, cur));
     setStatus(row.status);
-    setPaidAmount(row.paidAmount ?? row.totalDue);
-    setLateFeePaid(row.lateFeePaid ?? 0);
-  }, [row]);
+    setPaidInput(formatNumberToInputText(row.paidAmount ?? row.totalDue, cur));
+    setLateFeeInput(formatNumberToInputText(row.lateFeePaid ?? 0, cur));
+  }, [loan, row]);
 
   if (!loan || !row) return null;
 
+  const cur = resolveCurrency(loan.currency);
+  const unitName = CURRENCY_CONFIG[cur].unitName;
+  const allowDecimals = cur === 'USD';
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleanPrincipal = Math.max(0, Number(principalDue) || 0);
-    const cleanInterest = Math.max(0, Number(interestDue) || 0);
-    const totalDue = cleanPrincipal + cleanInterest;
+    const cleanPrincipal = roundForCurrency(
+      Math.max(0, parseMoneyInputText(principalInput, allowDecimals)),
+      cur
+    );
+    const cleanInterest = roundForCurrency(
+      Math.max(0, parseMoneyInputText(interestInput, allowDecimals)),
+      cur
+    );
+    const cleanPaid = roundForCurrency(
+      Math.max(0, parseMoneyInputText(paidInput, allowDecimals)),
+      cur
+    );
+    const cleanLateFee = roundForCurrency(
+      Math.max(0, parseMoneyInputText(lateFeeInput, allowDecimals)),
+      cur
+    );
+    const totalDue = roundForCurrency(cleanPrincipal + cleanInterest, cur);
     const updatedRow: InstallmentRow = {
       ...row,
       dueDate: dueDate || row.dueDate,
@@ -170,8 +211,8 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
       status,
       ...(status === 'paid'
         ? {
-            paidAmount: Math.max(0, Number(paidAmount) || totalDue),
-            ...(lateFeePaid > 0 ? { lateFeePaid: Math.max(0, Number(lateFeePaid) || 0) } : {}),
+            paidAmount: cleanPaid > 0 ? cleanPaid : totalDue,
+            ...(cleanLateFee > 0 ? { lateFeePaid: cleanLateFee } : {}),
             paidAt: row.paidAt || new Date().toISOString(),
           }
         : {
@@ -200,7 +241,8 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
               ແກ້ໄຂງວດຊຳລະ #{row.installmentNo}
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
-              {loan.customerName} · <span className="font-num">{loan.id}</span>
+              {loan.customerName} · <span className="font-num">{loan.id}</span> ·{' '}
+              <span>{CURRENCY_CONFIG[cur].label}</span>
             </p>
           </div>
           <button
@@ -237,44 +279,64 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">ຕົ້ນທຶນ (ກີບ)</label>
+            <label className="block text-xs font-medium text-zinc-700 mb-1">
+              ຕົ້ນທຶນ ({unitName})
+            </label>
             <input
-              type="number"
-              min={0}
-              value={principalDue}
-              onChange={(e) => setPrincipalDue(Number(e.target.value))}
+              type="text"
+              inputMode={allowDecimals ? 'decimal' : 'numeric'}
+              value={principalInput}
+              onChange={(e) =>
+                setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))
+              }
+              placeholder={`ປ້ອນຕົ້ນທຶນ (${unitName})`}
               className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">ດອກເບ້ຍ (ກີບ)</label>
+            <label className="block text-xs font-medium text-zinc-700 mb-1">
+              ດອກເບ້ຍ ({unitName})
+            </label>
             <input
-              type="number"
-              min={0}
-              value={interestDue}
-              onChange={(e) => setInterestDue(Number(e.target.value))}
+              type="text"
+              inputMode={allowDecimals ? 'decimal' : 'numeric'}
+              value={interestInput}
+              onChange={(e) =>
+                setInterestInput(formatMoneyInputText(e.target.value, allowDecimals))
+              }
+              placeholder={`ປ້ອນດອກເບ້ຍ (${unitName})`}
               className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
           {status === 'paid' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">ຍອດຮັບຊຳລະຈິງ (ກີບ)</label>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  ຍອດຮັບຊຳລະຈິງ ({unitName})
+                </label>
                 <input
-                  type="number"
-                  min={0}
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(Number(e.target.value))}
+                  type="text"
+                  inputMode={allowDecimals ? 'decimal' : 'numeric'}
+                  value={paidInput}
+                  onChange={(e) =>
+                    setPaidInput(formatMoneyInputText(e.target.value, allowDecimals))
+                  }
+                  placeholder={`ປ້ອນຍອດຊຳລະ (${unitName})`}
                   className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">ຄ່າປັບໃໝທີ່ຈ່າຍ (ກີບ)</label>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  ຄ່າປັບໃໝທີ່ຈ່າຍ ({unitName})
+                </label>
                 <input
-                  type="number"
-                  min={0}
-                  value={lateFeePaid}
-                  onChange={(e) => setLateFeePaid(Number(e.target.value))}
+                  type="text"
+                  inputMode={allowDecimals ? 'decimal' : 'numeric'}
+                  value={lateFeeInput}
+                  onChange={(e) =>
+                    setLateFeeInput(formatMoneyInputText(e.target.value, allowDecimals))
+                  }
+                  placeholder={`0`}
                   className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
                 />
               </div>

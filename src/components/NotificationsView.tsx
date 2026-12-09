@@ -4,10 +4,11 @@ import { LoanContract } from '../types/loan';
 import {
   calculateInstallmentLateFee,
   daysBetweenIso,
+  formatCurrency,
   formatDateLao,
-  formatLAK,
   getNextUnpaidInstallment,
   getTodayIso,
+  resolveCurrency,
 } from '../utils/loanMath';
 import { StatusText } from './StatusText';
 
@@ -57,10 +58,13 @@ export function NotificationsView({
     dueDate: string,
     lateFee: number
   ) => {
+    const cur = resolveCurrency(loan.currency);
     setSentReminderIds((prev) => ({ ...prev, [loan.id]: true }));
     const lateLine =
-      lateFee > 0 ? `\nຄ່າປັບໃໝຊັກຊ້າ: ${formatLAK(lateFee)}\nລວມທັງໝົດ: ${formatLAK(amount + lateFee)}` : '';
-    const text = `ແຈ້ງເຕືອນການຊຳລະສິນເຊື່ອ ຈຳປາ ລາຍວັນ\nລະຫັດສັນຍາ: ${loan.id}\nລູກຄ້າ: ${loan.customerName}\nວັນຄົບກຳນົດ: ${formatDateLao(dueDate)}\nຄ່າງວດ: ${formatLAK(amount)}${lateLine}`;
+      lateFee > 0
+        ? `\nຄ່າປັບໃໝຊັກຊ້າ: ${formatCurrency(lateFee, cur)}\nລວມທັງໝົດ: ${formatCurrency(amount + lateFee, cur)}`
+        : '';
+    const text = `ແຈ້ງເຕືອນການຊຳລະສິນເຊື່ອ ຈຳປາ ລາຍວັນ\nລະຫັດສັນຍາ: ${loan.id}\nລູກຄ້າ: ${loan.customerName}\nວັນຄົບກຳນົດ: ${formatDateLao(dueDate)}\nຄ່າງວດ: ${formatCurrency(amount, cur)}${lateLine}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
@@ -110,8 +114,15 @@ export function NotificationsView({
           </div>
         ) : (
           filteredAlerts.map(({ loan, next, daysDelta }) => {
+            const cur = resolveCurrency(loan.currency);
             const reminderSent = !!sentReminderIds[loan.id];
-            const { lateFee } = calculateInstallmentLateFee(next, todayIso, loan.dailyPenaltyRate);
+            const { lateFee } = calculateInstallmentLateFee(
+              next,
+              todayIso,
+              loan.dailyPenaltyRate,
+              loan.dailyPenaltyAmount,
+              cur
+            );
             return (
               <div
                 key={loan.id}
@@ -143,11 +154,11 @@ export function NotificationsView({
                     <span>
                       ຍອດຕ້ອງຊຳລະ:{' '}
                       <span className="font-num font-semibold text-zinc-900">
-                        {formatLAK(next.totalDue + lateFee)}
+                        {formatCurrency(next.totalDue + lateFee, cur)}
                       </span>
                       {lateFee > 0 && (
                         <span className="text-red-700 font-num ml-1">
-                          (ລວມປັບໃໝ {formatLAK(lateFee)})
+                          (ລວມປັບໃໝ {formatCurrency(lateFee, cur)})
                         </span>
                       )}
                     </span>

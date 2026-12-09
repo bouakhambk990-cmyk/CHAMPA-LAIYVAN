@@ -6,9 +6,16 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { useMemo } from 'react';
-import { LoanContract } from '../types/loan';
-import { calculatePortfolioAnalytics, formatLAK, getTodayIso } from '../utils/loanMath';
+import { useMemo, useState } from 'react';
+import { CurrencyCode, LoanContract } from '../types/loan';
+import {
+  calculatePortfolioAnalytics,
+  CURRENCY_CONFIG,
+  formatCurrency,
+  getActiveCurrenciesFromLoans,
+  getTodayIso,
+  resolveCurrency,
+} from '../utils/loanMath';
 
 interface ReportsViewProps {
   loans: LoanContract[];
@@ -16,36 +23,55 @@ interface ReportsViewProps {
 
 export function ReportsView({ loans }: ReportsViewProps) {
   const todayIso = getTodayIso();
-  const analytics = useMemo(() => calculatePortfolioAnalytics(loans, todayIso), [loans, todayIso]);
+  const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>('LAK');
+
+  const effectiveCurrency = activeCurrencies.includes(selectedCurrency)
+    ? selectedCurrency
+    : activeCurrencies[0];
+
+  const analytics = useMemo(
+    () => calculatePortfolioAnalytics(loans, todayIso, effectiveCurrency),
+    [loans, todayIso, effectiveCurrency]
+  );
+
+  const perCurrencyOverview = useMemo(() => {
+    return activeCurrencies.map((cur) => calculatePortfolioAnalytics(loans, todayIso, cur));
+  }, [activeCurrencies, loans, todayIso]);
 
   const handleExportCsv = () => {
     const header = [
       'ລະຫັດສັນຍາ',
       'ຊື່ລູກຄ້າ',
       'ເບີໂທ',
+      'ສະກຸນເງິນ',
       'ວົງເງິນກູ້',
       'ອັດຕາດອກເບ້ຍ',
+      'ຄ່າປັບໃໝ/ມື້',
       'ຄະແນນສິນເຊື່ອ',
       'DTI (%)',
       'ຫຼັກຊັບຄ້ຳປະກັນ',
-      'ສະຖານະອະນຸມັດ',
       'ສະຖານະໜີ້',
     ].join(',');
 
-    const rows = loans.map((l) =>
-      [
+    const rows = loans.map((l) => {
+      const cur = resolveCurrency(l.currency);
+      return [
         l.id,
         `"${l.customerName}"`,
         `"${l.customerPhone}"`,
+        cur,
         l.principalAmount,
         `${l.monthlyInterestRate}%`,
+        typeof l.dailyPenaltyAmount === 'number' && l.dailyPenaltyAmount > 0
+          ? `${l.dailyPenaltyAmount} ${cur}`
+          : `${l.dailyPenaltyRate ?? 0}%`,
         l.creditAnalysis?.creditScore ?? '-',
         l.creditAnalysis?.dtiRatio ?? '-',
         `"${l.collateral?.description ?? 'ບໍ່ມີ'}"`,
-        l.approvalStatus ?? 'approved',
         l.status,
-      ].join(',')
-    );
+      ].join(',');
+    });
 
     const csv = '\uFEFF' + [header, ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -65,7 +91,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
             ລາຍງານຂັ້ນສູງ, ອາຍຸໜີ້ (Aging) ແລະ ການສຳຮອງໜີ້ (Provisioning)
           </h1>
           <p className="text-sm text-zinc-600 mt-1">
-            ວິເຄາະຄຸນນະພາບພອດສິນເຊື່ອ (PAR 1+ / PAR 30+), ມູນຄ່າຫຼັກຊັບຄ້ຳປະກັນ ແລະ ເງິນສຳຮອງໜີ້ສົງໄສຈະສູນເສຍ
+            ວິເຄາະຄຸນນະພາບພອດສິນເຊື່ອ (PAR 1+ / PAR 30+), ມູນຄ່າຫຼັກຊັບຄ້ຳປະກັນ ແລະ ເງິນສຳຮອງໜີ້ແຍກຕາມສະກຸນເງິນ
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
@@ -88,31 +114,90 @@ export function ReportsView({ loans }: ReportsViewProps) {
         </div>
       </div>
 
+      {/* Multi-Currency Selector & Overview Strip */}
+      {activeCurrencies.length > 1 && (
+        <section className="bg-white border border-zinc-200 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xs font-semibold text-zinc-700">
+                ເລືອກສະກຸນເງິນເພື່ອວິເຄາະລາຍລະອຽດ (ແຍກຍອດຕາມສະກຸນເງິນຢ່າງຊັດເຈນ)
+              </h2>
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-xl overflow-x-auto">
+              {activeCurrencies.map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setSelectedCurrency(cur)}
+                  className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                    effectiveCurrency === cur
+                      ? 'bg-white text-zinc-900 shadow-xs'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  {CURRENCY_CONFIG[cur].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {perCurrencyOverview.map((item) => (
+              <button
+                key={item.currency}
+                type="button"
+                onClick={() => setSelectedCurrency(item.currency)}
+                className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                  effectiveCurrency === item.currency
+                    ? 'bg-amber-50/70 border-amber-300'
+                    : 'bg-zinc-50 border-zinc-200 hover:bg-zinc-100/70'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs text-zinc-600">
+                  <span className="font-semibold text-zinc-900">
+                    {CURRENCY_CONFIG[item.currency].label}
+                  </span>
+                  <span className="font-num text-red-700 font-medium">
+                    PAR30+: {item.par30Pct}%
+                  </span>
+                </div>
+                <div className="text-base font-bold font-num text-zinc-900 mt-1">
+                  {formatCurrency(item.totalActivePrincipal, item.currency)}
+                </div>
+                <div className="text-[11px] text-zinc-500 font-num mt-0.5">
+                  ສຳຮອງໜີ້: {formatCurrency(item.totalProvisionRequired, item.currency)}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Top Portfolio Quality KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
-            <span>ຄວາມສ່ຽງ PAR 1+ (ກາຍກຳນົດ)</span>
+            <span>ຄວາມສ່ຽງ PAR 1+ ({effectiveCurrency})</span>
             <BarChart3 className="w-4 h-4 text-orange-600" aria-hidden="true" />
           </div>
           <div className="text-2xl font-bold font-num text-orange-700">
             {analytics.par1Pct}%
           </div>
           <div className="text-xs text-zinc-500 font-num">
-            ຍອດສ່ຽງ {formatLAK(analytics.par1Amount)}
+            ຍອດສ່ຽງ {formatCurrency(analytics.par1Amount, effectiveCurrency)}
           </div>
         </div>
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-600 font-medium">
-            <span>ໜີ້ເສຍ PAR 30+ (NPL Ratio)</span>
+            <span>ໜີ້ເສຍ PAR 30+ ({effectiveCurrency})</span>
             <ShieldAlert className="w-4 h-4 text-red-600" aria-hidden="true" />
           </div>
           <div className="text-2xl font-bold font-num text-red-700">
             {analytics.par30Pct}%
           </div>
           <div className="text-xs text-zinc-500 font-num">
-            ຍອດໜີ້ເສຍ {formatLAK(analytics.par30Amount)}
+            ຍອດໜີ້ເສຍ {formatCurrency(analytics.par30Amount, effectiveCurrency)}
           </div>
         </div>
 
@@ -122,10 +207,10 @@ export function ReportsView({ loans }: ReportsViewProps) {
             <ShieldCheck className="w-4 h-4 text-amber-700" aria-hidden="true" />
           </div>
           <div className="text-2xl font-bold font-num text-zinc-900">
-            {formatLAK(analytics.totalProvisionRequired)}
+            {formatCurrency(analytics.totalProvisionRequired, effectiveCurrency)}
           </div>
           <div className="text-xs text-zinc-500">
-            ຄິດໄລ່ຕາມມາດຕະຖານ 5 ຊັ້ນໜີ້
+            ຄິດໄລ່ຕາມມາດຕະຖານ 5 ຊັ້ນໜີ້ ({CURRENCY_CONFIG[effectiveCurrency].label})
           </div>
         </div>
 
@@ -138,7 +223,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
             {analytics.collateralCoveragePct}%
           </div>
           <div className="text-xs text-zinc-500 font-num">
-            ມູນຄ່າຫຼັກຊັບ {formatLAK(analytics.totalCollateralValue)}
+            ມູນຄ່າຫຼັກຊັບ {formatCurrency(analytics.totalCollateralValue, effectiveCurrency)}
           </div>
         </div>
       </section>
@@ -171,10 +256,12 @@ export function ReportsView({ loans }: ReportsViewProps) {
           <div>
             <div className="text-xs text-zinc-600">ຄ່າປັບໃໝຊັກຊ້າຄ້າງຮັບສະສົມ</div>
             <div className="text-lg font-bold font-num text-red-700 mt-0.5">
-              {formatLAK(analytics.totalLateFeesAccrued)}
+              {formatCurrency(analytics.totalLateFeesAccrued, effectiveCurrency)}
             </div>
           </div>
-          <span className="text-xs text-zinc-500 font-num">0.15% / ມື້ຊັກຊ້າ</span>
+          <span className="text-xs text-zinc-500 font-num">
+            ສະກຸນເງິນ {CURRENCY_CONFIG[effectiveCurrency].unitName}
+          </span>
         </div>
       </section>
 
@@ -182,7 +269,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
       <section className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
         <div className="p-5 border-b border-zinc-200">
           <h2 className="text-base font-semibold text-zinc-900">
-            ບົດລາຍງານອາຍຸໜີ້ (Aging Report) ແລະ ການສຳຮອງໜີ້ສົງໄສຈະສູນເສຍ (Provisioning)
+            ບົດລາຍງານອາຍຸໜີ້ (Aging Report) ແລະ ການສຳຮອງໜີ້ ({CURRENCY_CONFIG[effectiveCurrency].label})
           </h2>
           <p className="text-xs text-zinc-500 mt-0.5">
             ຈຳແນກຍອດຕົ້ນທຶນຄົງຄ້າງຕາມຈຳນວນວັນຄ້າງຊຳລະ ແລະ ອັດຕາຕັ້ງສຳຮອງຕາມມາດຕະຖານການບັນຊີ
@@ -213,7 +300,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
                     {bucket.loanCount}
                   </td>
                   <td className="py-3 px-4 text-right font-num font-medium text-zinc-900 whitespace-nowrap">
-                    {formatLAK(bucket.outstandingPrincipal)}
+                    {formatCurrency(bucket.outstandingPrincipal, effectiveCurrency)}
                   </td>
                   <td className="py-3 px-4 text-right font-num text-zinc-600">
                     {bucket.sharePct}%
@@ -222,7 +309,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
                     {bucket.provisionRate}%
                   </td>
                   <td className="py-3 px-4 text-right font-num font-semibold text-zinc-900 whitespace-nowrap">
-                    {formatLAK(bucket.provisionRequired)}
+                    {formatCurrency(bucket.provisionRequired, effectiveCurrency)}
                   </td>
                 </tr>
               ))}
@@ -230,15 +317,15 @@ export function ReportsView({ loans }: ReportsViewProps) {
             <tfoot>
               <tr className="border-t-2 border-zinc-200 bg-zinc-50 text-sm font-bold text-zinc-900">
                 <td className="py-3 px-4" colSpan={3}>
-                  ລວມທັງໝົດພອດສິນເຊື່ອທີ່ເປີດຢູ່
+                  ລວມທັງໝົດພອດສິນເຊື່ອ ({CURRENCY_CONFIG[effectiveCurrency].label})
                 </td>
                 <td className="py-3 px-4 text-right font-num whitespace-nowrap">
-                  {formatLAK(analytics.totalActivePrincipal)}
+                  {formatCurrency(analytics.totalActivePrincipal, effectiveCurrency)}
                 </td>
                 <td className="py-3 px-4 text-right font-num">100%</td>
                 <td className="py-3 px-4 text-right font-num text-zinc-500">—</td>
                 <td className="py-3 px-4 text-right font-num text-amber-800 whitespace-nowrap">
-                  {formatLAK(analytics.totalProvisionRequired)}
+                  {formatCurrency(analytics.totalProvisionRequired, effectiveCurrency)}
                 </td>
               </tr>
             </tfoot>

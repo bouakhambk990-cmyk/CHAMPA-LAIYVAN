@@ -139,6 +139,10 @@
           "minLength": 1,
           "maxLength": 250
         },
+        "currency": {
+          "type": "string",
+          "enum": ["LAK", "THB", "USD"]
+        },
         "principalAmount": {
           "type": "number"
         },
@@ -154,7 +158,7 @@
         },
         "frequency": {
           "type": "string",
-          "enum": ["monthly", "daily"]
+          "enum": ["daily", "weekly", "every_10_days", "every_15_days", "monthly"]
         },
         "startDate": {
           "type": "string",
@@ -187,6 +191,9 @@
         "dailyPenaltyRate": {
           "type": "number"
         },
+        "dailyPenaltyAmount": {
+          "type": "number"
+        },
         "earlyPayoffClosed": {
           "type": "boolean"
         },
@@ -212,6 +219,21 @@
           "maxLength": 120
         },
         "approvedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "deletedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "expiresAt": {
           "type": "string",
           "maxLength": 64
         },
@@ -292,6 +314,13 @@
             "COLLECT_PAYMENT",
             "EARLY_PAYOFF",
             "EDIT_LOAN",
+            "SOFT_DELETE_LOAN",
+            "RESTORE_LOAN",
+            "PERMANENT_DELETE_LOAN",
+            "AUTO_PURGE_LOAN",
+            "DELETE_AUDIT",
+            "DELETE_MEMBER",
+            "MIGRATE_CONTRACT_IDS",
             "OFFLINE_SYNC",
             "RESET_DATA"
           ]
@@ -313,6 +342,10 @@
         },
         "amount": {
           "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["LAK", "THB", "USD"]
         },
         "verifiedMethod": {
           "type": "string",

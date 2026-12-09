@@ -29,7 +29,7 @@ import {
   StaffOfficer,
   WorkspaceMember,
 } from '../types/loan';
-import { formatDateTimeLao, formatLAK } from '../utils/loanMath';
+import { formatCurrency, formatDateTimeLao, resolveCurrency } from '../utils/loanMath';
 
 interface AuditAndSyncViewProps {
   auditLogs: AuditEntry[];
@@ -65,6 +65,8 @@ interface AuditAndSyncViewProps {
   onOpenResetModal: () => void;
   onEditAuditEntry?: (entry: AuditEntry) => void;
   onDeleteAuditEntry?: (entry: AuditEntry) => void;
+  hasLegacyContractIds?: boolean;
+  onMigrateLegacyContractIds?: () => void;
 }
 
 const ACTION_LABELS: Record<AuditActionType, string> = {
@@ -75,6 +77,13 @@ const ACTION_LABELS: Record<AuditActionType, string> = {
   COLLECT_PAYMENT: 'ຮັບຊຳລະງວດ',
   EARLY_PAYOFF: 'ປິດບັນຊີກ່ອນກຳນົດ',
   EDIT_LOAN: 'ແກ້ໄຂຂໍ້ມູນສັນຍາ',
+  SOFT_DELETE_LOAN: 'ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອ',
+  RESTORE_LOAN: 'ກູ້ຄືນສັນຍາ',
+  PERMANENT_DELETE_LOAN: 'ລຶບສັນຍາຖາວອນ',
+  AUTO_PURGE_LOAN: 'ລຶບຖາວອນ (ຄົບ 30 ມື້)',
+  DELETE_AUDIT: 'ລຶບປະຫວັດກວດທານ',
+  DELETE_MEMBER: 'ລຶບບັນຊີຜູ້ໃຊ້',
+  MIGRATE_CONTRACT_IDS: 'ແປງລະຫັດ CP-',
   OFFLINE_SYNC: 'ຊິ້ງຂໍ້ມູນອອບລາຍ',
   RESET_DATA: 'ລ້າງຂໍ້ມູນລະບົບ',
 };
@@ -109,6 +118,8 @@ export function AuditAndSyncView({
   onOpenResetModal,
   onEditAuditEntry,
   onDeleteAuditEntry,
+  hasLegacyContractIds = false,
+  onMigrateLegacyContractIds,
 }: AuditAndSyncViewProps) {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<'ALL' | AuditActionType>('ALL');
@@ -198,15 +209,28 @@ export function AuditAndSyncView({
         </div>
 
         {isAdminManager && (
-          <button
-            type="button"
-            onClick={onOpenResetModal}
-            disabled={isCloudBusy}
-            className="btn-tactile min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
-          >
-            <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>ລ້າງຂໍ້ມູນທັງໝົດ</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasLegacyContractIds && onMigrateLegacyContractIds && (
+              <button
+                type="button"
+                onClick={onMigrateLegacyContractIds}
+                disabled={isCloudBusy}
+                className="btn-tactile min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>ແປງລະຫັດ LN- ເປັນ CP-</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenResetModal}
+              disabled={isCloudBusy}
+              className="btn-tactile min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>ລ້າງຂໍ້ມູນທັງໝົດ</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -611,7 +635,7 @@ export function AuditAndSyncView({
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   <span className="font-num font-semibold text-zinc-900">
-                    {formatLAK(item.amount)}
+                    {formatCurrency(item.amount, resolveCurrency(item.currency))}
                   </span>
                   <span className="text-amber-700 font-medium">ລໍຖ້າຊິ້ງ</span>
                 </div>
@@ -633,7 +657,7 @@ export function AuditAndSyncView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ຄົ້ນຫາຊື່ພະນັກງານ, ລູກຄ້າ, ລະຫັດສັນຍາ..."
+              placeholder="ຄົ້ນຫາຊື່ພະນັກງານ, ລູກຄ້າ, ລະຫັດ CP-..."
               className="w-full pl-9 pr-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
@@ -645,7 +669,10 @@ export function AuditAndSyncView({
                 ['COLLECT_PAYMENT', 'ຮັບຊຳລະ'],
                 ['EARLY_PAYOFF', 'ປິດບັນຊີ'],
                 ['CREATE_LOAN', 'ສ້າງສັນຍາ'],
-                ['APPROVE_LOAN', 'ອະນຸມັດ'],
+                ['EDIT_LOAN', 'ແກ້ໄຂ'],
+                ['SOFT_DELETE_LOAN', 'ຖັງຂີ້ເຫຍື້ອ'],
+                ['RESTORE_LOAN', 'ກູ້ຄືນ'],
+                ['PERMANENT_DELETE_LOAN', 'ລຶບຖາວອນ'],
                 ['OFFLINE_SYNC', 'ຊິ້ງອອບລາຍ'],
                 ['RESET_DATA', 'ລ້າງຂໍ້ມູນ'],
               ] as const
@@ -714,7 +741,7 @@ export function AuditAndSyncView({
                 <div className="sm:text-right">
                   {typeof entry.amount === 'number' && (
                     <div className="font-num font-semibold text-sm text-zinc-900">
-                      {formatLAK(entry.amount)}
+                      {formatCurrency(entry.amount, resolveCurrency(entry.currency))}
                     </div>
                   )}
                   <div className="font-num text-xs text-zinc-500 mt-0.5">

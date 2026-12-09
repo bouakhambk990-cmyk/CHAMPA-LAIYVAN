@@ -1,12 +1,14 @@
 import { Delete, Fingerprint, Lock, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { formatLAK } from '../utils/loanMath';
+import { CurrencyCode } from '../types/loan';
+import { formatCurrency } from '../utils/loanMath';
 
 interface PinVerificationModalProps {
   isOpen: boolean;
   title: string;
   subtitle: string;
   amount: number;
+  currency?: CurrencyCode;
   actionSummary?: string;
   securityNote?: string;
   expectedPin: string;
@@ -20,6 +22,7 @@ export function PinVerificationModal({
   title,
   subtitle,
   amount,
+  currency = 'LAK',
   actionSummary,
   securityNote,
   expectedPin,
@@ -108,7 +111,7 @@ export function PinVerificationModal({
           {actionSummary ? (
             <div className="text-sm font-bold text-red-700">{actionSummary}</div>
           ) : (
-            <div className="text-xl font-bold text-zinc-900 font-num">{formatLAK(amount)}</div>
+            <div className="text-xl font-bold text-zinc-900 font-num">{formatCurrency(amount, currency)}</div>
           )}
         </div>
 

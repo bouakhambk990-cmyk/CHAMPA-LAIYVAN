@@ -14,15 +14,19 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { LoanContract, LoanStatus } from '../types/loan';
+import { CurrencyCode, LoanContract, LoanStatus } from '../types/loan';
 import {
   calculateInstallmentLateFee,
   daysBetweenIso,
+  formatCurrency,
   formatDateLao,
-  formatLAK,
+  FREQUENCY_SHORT_LABELS,
+  getActiveCurrenciesFromLoans,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
   getTodayIso,
+  resolveCurrency,
+  roundForCurrency,
 } from '../utils/loanMath';
 import { StatusText } from './StatusText';
 
@@ -40,6 +44,43 @@ interface DashboardViewProps {
 
 type StatusFilter = 'all' | LoanStatus;
 
+function createEmptyCurrencyTotals(): Record<CurrencyCode, number> {
+  return { LAK: 0, THB: 0, USD: 0 };
+}
+
+function MultiCurrencyKpiValue({
+  totals,
+  activeCurrencies,
+  colorClass,
+}: {
+  totals: Record<CurrencyCode, number>;
+  activeCurrencies: CurrencyCode[];
+  colorClass: string;
+}) {
+  if (activeCurrencies.length <= 1) {
+    const cur = activeCurrencies[0] ?? 'LAK';
+    return (
+      <div className={`text-xl sm:text-2xl font-bold font-num ${colorClass}`}>
+        {formatCurrency(totals[cur], cur)}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      {activeCurrencies.map((cur) => (
+        <div key={cur} className="flex items-baseline justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+            {cur}
+          </span>
+          <span className={`text-base sm:text-lg font-bold font-num ${colorClass}`}>
+            {formatCurrency(totals[cur], cur)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function DashboardView({
   loans,
   isAdminManager = false,
@@ -55,20 +96,29 @@ export function DashboardView({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
+  const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
+
   const metrics = useMemo(() => {
-    let totalOutstandingPrincipal = 0;
-    let totalInterestReceived = 0;
-    let totalDueSoonAmount = 0;
+    const outstandingByCurrency = createEmptyCurrencyTotals();
+    const interestByCurrency = createEmptyCurrencyTotals();
+    const dueSoonByCurrency = createEmptyCurrencyTotals();
+    const nplByCurrency = createEmptyCurrencyTotals();
     let dueSoonCount = 0;
-    let totalNplAmount = 0;
     let nplCount = 0;
     let activeCount = 0;
 
     for (const loan of loans) {
-      totalInterestReceived += loan.totalInterestPaid;
+      const cur = resolveCurrency(loan.currency);
+      interestByCurrency[cur] = roundForCurrency(
+        interestByCurrency[cur] + loan.totalInterestPaid,
+        cur
+      );
       const remPrincipal = getRemainingPrincipal(loan);
       if (loan.status !== 'closed') {
-        totalOutstandingPrincipal += remPrincipal;
+        outstandingByCurrency[cur] = roundForCurrency(
+          outstandingByCurrency[cur] + remPrincipal,
+          cur
+        );
         activeCount += 1;
       }
 
@@ -76,21 +126,24 @@ export function DashboardView({
       if (loan.status === 'due_soon' || loan.status === 'overdue') {
         dueSoonCount += 1;
         if (nextRow) {
-          totalDueSoonAmount += nextRow.totalDue;
+          dueSoonByCurrency[cur] = roundForCurrency(
+            dueSoonByCurrency[cur] + nextRow.totalDue,
+            cur
+          );
         }
       }
       if (loan.status === 'npl') {
         nplCount += 1;
-        totalNplAmount += remPrincipal;
+        nplByCurrency[cur] = roundForCurrency(nplByCurrency[cur] + remPrincipal, cur);
       }
     }
 
     return {
-      totalOutstandingPrincipal,
-      totalInterestReceived,
-      totalDueSoonAmount,
+      outstandingByCurrency,
+      interestByCurrency,
+      dueSoonByCurrency,
       dueSoonCount,
-      totalNplAmount,
+      nplByCurrency,
       nplCount,
       activeCount,
     };
@@ -166,9 +219,11 @@ export function DashboardView({
                 </div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-bold text-blue-950 font-num">
-                  {formatLAK(metrics.totalOutstandingPrincipal)}
-                </div>
+                <MultiCurrencyKpiValue
+                  totals={metrics.outstandingByCurrency}
+                  activeCurrencies={activeCurrencies}
+                  colorClass="text-blue-950"
+                />
                 <div className="text-xs text-zinc-500 mt-1.5 flex items-center gap-1.5">
                   <span className="text-blue-700 font-medium">ສີຟ້າ · ທຶນໝູນວຽນ</span>
                   <span aria-hidden="true">·</span>
@@ -186,9 +241,11 @@ export function DashboardView({
                 </div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-bold text-emerald-900 font-num">
-                  {formatLAK(metrics.totalInterestReceived)}
-                </div>
+                <MultiCurrencyKpiValue
+                  totals={metrics.interestByCurrency}
+                  activeCurrencies={activeCurrencies}
+                  colorClass="text-emerald-900"
+                />
                 <div className="text-xs text-zinc-500 mt-1.5 flex items-center gap-1.5">
                   <span className="text-emerald-700 font-medium">ສີຂຽວ · ລາຍຮັບຈິງ</span>
                   <span aria-hidden="true">·</span>
@@ -206,9 +263,11 @@ export function DashboardView({
                 </div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-bold text-amber-900 font-num">
-                  {formatLAK(metrics.totalDueSoonAmount)}
-                </div>
+                <MultiCurrencyKpiValue
+                  totals={metrics.dueSoonByCurrency}
+                  activeCurrencies={activeCurrencies}
+                  colorClass="text-amber-900"
+                />
                 <div className="text-xs text-zinc-500 mt-1.5 flex items-center gap-1.5">
                   <span className="text-amber-700 font-medium">ສີສົ້ມ · ຕ້ອງຕິດຕາມ</span>
                   <span aria-hidden="true">·</span>
@@ -226,9 +285,11 @@ export function DashboardView({
                 </div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-bold text-red-800 font-num">
-                  {formatLAK(metrics.totalNplAmount)}
-                </div>
+                <MultiCurrencyKpiValue
+                  totals={metrics.nplByCurrency}
+                  activeCurrencies={activeCurrencies}
+                  colorClass="text-red-800"
+                />
                 <div className="text-xs text-zinc-500 mt-1.5 flex items-center gap-1.5">
                   <span className="text-red-700 font-medium">ສີແດງ · ຄວາມສ່ຽງສູງ</span>
                   <span aria-hidden="true">·</span>
@@ -274,7 +335,7 @@ export function DashboardView({
                           <>
                             <span className="text-zinc-300" aria-hidden="true">·</span>
                             <span className="text-xs text-zinc-600 font-num">
-                              ງວດ {next.installmentNo}: {formatLAK(next.totalDue)}
+                              ງວດ {next.installmentNo}: {formatCurrency(next.totalDue, resolveCurrency(loan.currency))}
                             </span>
                           </>
                         )}
@@ -326,7 +387,7 @@ export function DashboardView({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ຄົ້ນຫາລະຫັດສັນຍາ, ຊື່ລູກຄ້າ, ເບີໂທ..."
+              placeholder="ຄົ້ນຫາລະຫັດສັນຍາ (CP-...), ຊື່ລູກຄ້າ, ເບີໂທ..."
               className="w-full pl-9 pr-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
@@ -375,12 +436,19 @@ export function DashboardView({
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-sm">
                   {filteredLoans.map((loan) => {
+                    const cur = resolveCurrency(loan.currency);
                     const next = getNextUnpaidInstallment(loan);
                     const remPrincipal = getRemainingPrincipal(loan);
                     const daysDelta = next ? daysBetweenIso(todayIso, next.dueDate) : undefined;
                     const paidCount = loan.schedule.filter((s) => s.status === 'paid').length;
                     const { lateFee } = next
-                      ? calculateInstallmentLateFee(next, todayIso, loan.dailyPenaltyRate)
+                      ? calculateInstallmentLateFee(
+                          next,
+                          todayIso,
+                          loan.dailyPenaltyRate,
+                          loan.dailyPenaltyAmount,
+                          cur
+                        )
                       : { lateFee: 0 };
 
                     return (
@@ -389,6 +457,8 @@ export function DashboardView({
                           <div className="font-medium text-zinc-900">{loan.customerName}</div>
                           <div className="text-xs text-zinc-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span className="font-num text-zinc-600">{loan.id}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-zinc-700">{cur}</span>
                             <span aria-hidden="true">·</span>
                             <span>{loan.customerPhone}</span>
                             {loan.creditAnalysis && (
@@ -406,17 +476,17 @@ export function DashboardView({
                             {loan.interestMethod === 'flat' ? 'ຄົງທີ່ (Flat)' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'}
                           </div>
                           <div className="text-xs text-zinc-500 font-num mt-0.5">
-                            {loan.monthlyInterestRate}% / {loan.frequency === 'daily' ? 'ລາຍວັນ' : 'ລາຍເດືອນ'} · {paidCount}/{loan.termCount}
+                            {loan.monthlyInterestRate}% / {FREQUENCY_SHORT_LABELS[loan.frequency] ?? 'ລາຍເດືອນ'} · {paidCount}/{loan.termCount}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right font-num font-semibold text-zinc-900">
-                          {formatLAK(remPrincipal)}
+                          {formatCurrency(remPrincipal, cur)}
                         </td>
                         <td className="py-3 px-4 text-right font-num text-zinc-800">
-                          <div>{next ? formatLAK(next.totalDue) : '0 ₭'}</div>
+                          <div>{next ? formatCurrency(next.totalDue, cur) : formatCurrency(0, cur)}</div>
                           {lateFee > 0 && (
                             <div className="text-[11px] text-red-700">
-                              +ປັບໃໝ {formatLAK(lateFee)}
+                              +ປັບໃໝ {formatCurrency(lateFee, cur)}
                             </div>
                           )}
                         </td>
@@ -425,15 +495,6 @@ export function DashboardView({
                         </td>
                         <td className="py-3 px-4">
                           <StatusText status={loan.status} daysDelta={daysDelta} />
-                          {loan.approvalStatus && loan.approvalStatus !== 'approved' && (
-                            <div className="text-[11px] font-medium text-amber-700 mt-0.5">
-                              {loan.approvalStatus === 'pending_review'
-                                ? 'ລໍຖ້າກວດກາ/ອະນຸມັດ'
-                                : loan.approvalStatus === 'reviewed'
-                                  ? 'ລໍຖ້າຜູ້ຈັດການອະນຸມັດ'
-                                  : 'ປະຕິເສດ'}
-                            </div>
-                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -504,6 +565,7 @@ export function DashboardView({
             {/* Mobile Single-Column Card List View */}
             <div className="lg:hidden divide-y divide-zinc-200">
               {filteredLoans.map((loan) => {
+                const cur = resolveCurrency(loan.currency);
                 const next = getNextUnpaidInstallment(loan);
                 const remPrincipal = getRemainingPrincipal(loan);
                 const daysDelta = next ? daysBetweenIso(todayIso, next.dueDate) : undefined;
@@ -519,6 +581,8 @@ export function DashboardView({
                         <div className="text-xs text-zinc-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span className="font-num">{loan.id}</span>
                           <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-zinc-700">{cur}</span>
+                          <span aria-hidden="true">·</span>
                           <span>{loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-num">
@@ -533,7 +597,7 @@ export function DashboardView({
                       <div>
                         <div className="text-zinc-500">ຕົ້ນທຶນຄົງຄ້າງ</div>
                         <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
-                          {formatLAK(remPrincipal)}
+                          {formatCurrency(remPrincipal, cur)}
                         </div>
                       </div>
                       <div>
@@ -541,7 +605,7 @@ export function DashboardView({
                           {next ? `ງວດທີ ${next.installmentNo} (${formatDateLao(next.dueDate)})` : 'ສະຖານະ'}
                         </div>
                         <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
-                          {next ? formatLAK(next.totalDue) : 'ປິດບັນຊີແລ້ວ'}
+                          {next ? formatCurrency(next.totalDue, cur) : 'ປິດບັນຊີແລ້ວ'}
                         </div>
                       </div>
                     </div>

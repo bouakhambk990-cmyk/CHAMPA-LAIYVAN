@@ -9,18 +9,19 @@ import {
   Trash2,
   UserCheck,
   X,
-  XCircle,
 } from 'lucide-react';
-import { ApprovalStatus, InstallmentRow, LoanContract, StaffOfficer } from '../types/loan';
+import { InstallmentRow, LoanContract, StaffOfficer } from '../types/loan';
 import {
   calculateInstallmentLateFee,
   COLLATERAL_LABELS,
+  CURRENCY_CONFIG,
   daysBetweenIso,
+  formatCurrency,
   formatDateLao,
-  formatLAK,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
   getTodayIso,
+  resolveCurrency,
 } from '../utils/loanMath';
 import { StatusText } from './StatusText';
 
@@ -31,19 +32,11 @@ interface LoanDetailDrawerProps {
   onCollectPayment: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
   onPrintContract: (loan: LoanContract) => void;
-  onUpdateApproval: (loan: LoanContract, nextStatus: ApprovalStatus) => void;
   onEditLoan?: (loan: LoanContract) => void;
   onDeleteLoan?: (loan: LoanContract) => void;
   onEditInstallment?: (loan: LoanContract, row: InstallmentRow) => void;
   onDeleteInstallmentPayment?: (loan: LoanContract, row: InstallmentRow) => void;
 }
-
-const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
-  pending_review: 'ລໍຖ້າຜູ້ກວດກາ',
-  reviewed: 'ຜ່ານການກວດກາ (ລໍຖ້າອະນຸມັດ)',
-  approved: 'ອະນຸມັດແລ້ວ',
-  rejected: 'ປະຕິເສດຄຳຮ້ອງ',
-};
 
 export function LoanDetailDrawer({
   loan,
@@ -52,7 +45,6 @@ export function LoanDetailDrawer({
   onCollectPayment,
   onEarlyPayoff,
   onPrintContract,
-  onUpdateApproval,
   onEditLoan,
   onDeleteLoan,
   onEditInstallment,
@@ -60,6 +52,7 @@ export function LoanDetailDrawer({
 }: LoanDetailDrawerProps) {
   if (!loan) return null;
 
+  const cur = resolveCurrency(loan.currency);
   const isAdminManager = currentOfficer.roleCode === 'manager';
   const todayIso = getTodayIso();
   const next = getNextUnpaidInstallment(loan);
@@ -67,14 +60,10 @@ export function LoanDetailDrawer({
   const remPrincipal = getRemainingPrincipal(loan);
   const paidCount = loan.schedule.filter((r) => r.status === 'paid').length;
   const progressPct = Math.round((paidCount / loan.termCount) * 100);
-  const approvalStatus: ApprovalStatus = loan.approvalStatus ?? 'approved';
-
-  const canReview =
-    approvalStatus === 'pending_review' &&
-    (currentOfficer.roleCode === 'reviewer' || currentOfficer.roleCode === 'manager');
-  const canApprove =
-    (approvalStatus === 'pending_review' || approvalStatus === 'reviewed') &&
-    currentOfficer.roleCode === 'manager';
+  const penaltyText =
+    typeof loan.dailyPenaltyAmount === 'number' && loan.dailyPenaltyAmount > 0
+      ? `${formatCurrency(loan.dailyPenaltyAmount, cur)}/ມື້ (${loan.dailyPenaltyRate ?? 0}%)`
+      : `${loan.dailyPenaltyRate ?? 0.15}%/ມື້`;
 
   return (
     <div
@@ -93,6 +82,8 @@ export function LoanDetailDrawer({
               </h2>
               <span className="text-zinc-300" aria-hidden="true">·</span>
               <span className="text-xs font-num text-zinc-600">{loan.id}</span>
+              <span className="text-zinc-300" aria-hidden="true">·</span>
+              <span className="text-xs font-semibold text-amber-800">{CURRENCY_CONFIG[cur].label}</span>
             </div>
             <div className="text-xs text-zinc-500 mt-1 flex flex-wrap items-center gap-2">
               <span>{loan.villageDistrict}</span>
@@ -142,25 +133,25 @@ export function LoanDetailDrawer({
           </div>
         </div>
 
-        {/* Summary, Risk, Collateral & Approval */}
+        {/* Summary, Risk & Collateral */}
         <div className="p-5 bg-zinc-50 border-b border-zinc-200 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
               <div className="text-zinc-500">ວົງເງິນກູ້ເລີ່ມຕົ້ນ</div>
               <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
-                {formatLAK(loan.principalAmount)}
+                {formatCurrency(loan.principalAmount, cur)}
               </div>
             </div>
             <div>
               <div className="text-zinc-500">ຕົ້ນທຶນຄົງຄ້າງ</div>
               <div className="font-num font-semibold text-sm text-blue-800 mt-0.5">
-                {formatLAK(remPrincipal)}
+                {formatCurrency(remPrincipal, cur)}
               </div>
             </div>
             <div>
               <div className="text-zinc-500">ດອກເບ້ຍຮັບແລ້ວ</div>
               <div className="font-num font-semibold text-sm text-emerald-700 mt-0.5">
-                {formatLAK(loan.totalInterestPaid)}
+                {formatCurrency(loan.totalInterestPaid, cur)}
               </div>
             </div>
             <div>
@@ -187,7 +178,7 @@ export function LoanDetailDrawer({
               </div>
               {loan.creditAnalysis ? (
                 <div className="text-zinc-600 font-num">
-                  DTI: {loan.creditAnalysis.dtiRatio}% · ລາຍຮັບ {formatLAK(loan.creditAnalysis.monthlyIncome)}/ເດືອນ
+                  DTI: {loan.creditAnalysis.dtiRatio}% · ລາຍຮັບ {formatCurrency(loan.creditAnalysis.monthlyIncome, cur)}/ເດືອນ
                 </div>
               ) : (
                 <div className="text-zinc-500">ຍັງບໍ່ໄດ້ບັນທຶກຄະແນນ DTI</div>
@@ -214,52 +205,15 @@ export function LoanDetailDrawer({
             </div>
           </div>
 
-          {/* Approval Workflow Banner */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
-                <UserCheck className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
-                <span>ຂັ້ນຕອນອະນຸມັດ: {APPROVAL_LABELS[approvalStatus]}</span>
-              </div>
-              <div className="text-zinc-500">
-                ຜູ້ສ້າງ: {loan.officerName}
-                {loan.reviewedBy ? ` · ຜູ້ກວດກາ: ${loan.reviewedBy}` : ''}
-                {loan.approvedBy ? ` · ຜູ້ອະນຸມັດ: ${loan.approvedBy}` : ''}
-              </div>
+          {/* Contract Metadata Strip */}
+          <div className="bg-white border border-zinc-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 font-medium text-zinc-800">
+              <UserCheck className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+              <span>ຜູ້ຮັບຜິດຊອບສັນຍາ: {loan.officerName}</span>
             </div>
-
-            {(canReview || canApprove) && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {canReview && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateApproval(loan, 'reviewed')}
-                    className="btn-tactile px-3 py-1.5 min-h-[36px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg font-medium cursor-pointer"
-                  >
-                    ຢືນຢັນການກວດກາ
-                  </button>
-                )}
-                {canApprove && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateApproval(loan, 'approved')}
-                      className="btn-tactile px-3 py-1.5 min-h-[36px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-medium cursor-pointer"
-                    >
-                      ອະນຸມັດສັນຍາ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateApproval(loan, 'rejected')}
-                      className="btn-tactile px-2.5 py-1.5 min-h-[36px] bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg font-medium inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>ປະຕິເສດ</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="text-zinc-600 font-num">
+              ຄ່າປັບໃໝຊັກຊ້າ: <span className="font-semibold text-zinc-900">{penaltyText}</span>
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -297,7 +251,9 @@ export function LoanDetailDrawer({
                 const { overdueDays, lateFee } = calculateInstallmentLateFee(
                   row,
                   todayIso,
-                  loan.dailyPenaltyRate
+                  loan.dailyPenaltyRate,
+                  loan.dailyPenaltyAmount,
+                  cur
                 );
                 return (
                   <tr key={row.installmentNo} className={row.status === 'paid' ? 'bg-zinc-50/60' : ''}>
@@ -308,16 +264,16 @@ export function LoanDetailDrawer({
                       {formatDateLao(row.dueDate)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-num text-zinc-800 whitespace-nowrap">
-                      {formatLAK(row.principalDue)}
+                      {formatCurrency(row.principalDue, cur)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-num text-emerald-700 whitespace-nowrap">
-                      {formatLAK(row.interestDue)}
+                      {formatCurrency(row.interestDue, cur)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-num whitespace-nowrap">
-                      <div className="font-semibold text-zinc-900">{formatLAK(row.totalDue)}</div>
+                      <div className="font-semibold text-zinc-900">{formatCurrency(row.totalDue, cur)}</div>
                       {lateFee > 0 && (
                         <div className="text-[11px] text-red-700">
-                          +{formatLAK(lateFee)} ({overdueDays} ວັນ)
+                          +{formatCurrency(lateFee, cur)} ({overdueDays} ວັນ)
                         </div>
                       )}
                     </td>
@@ -372,7 +328,7 @@ export function LoanDetailDrawer({
         </div>
 
         {/* Footer Actions */}
-        {loan.status !== 'closed' && approvalStatus !== 'rejected' && (
+        {loan.status !== 'closed' && (
           <div className="p-4 border-t border-zinc-200 bg-white flex flex-col sm:flex-row gap-2.5">
             <button
               type="button"

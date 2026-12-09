@@ -1,7 +1,7 @@
 import { Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
 import { useState } from 'react';
 import { LoanContract, PaymentChannel } from '../types/loan';
-import { calculateEarlyPayoff, formatLAK, getTodayIso } from '../utils/loanMath';
+import { calculateEarlyPayoff, formatCurrency, getTodayIso, resolveCurrency } from '../utils/loanMath';
 
 interface EarlyPayoffModalProps {
   loan: LoanContract | null;
@@ -19,6 +19,7 @@ export function EarlyPayoffModal({
   const [channel, setChannel] = useState<PaymentChannel>('cash');
 
   if (!loan) return null;
+  const cur = resolveCurrency(loan.currency);
   const calc = calculateEarlyPayoff(loan, getTodayIso());
 
   return (
@@ -67,13 +68,13 @@ export function EarlyPayoffModal({
           <div className="flex justify-between">
             <span className="text-zinc-600">ຕົ້ນທຶນຄົງຄ້າງທັງໝົດ</span>
             <span className="font-num font-semibold text-zinc-900">
-              {formatLAK(calc.remainingPrincipal)}
+              {formatCurrency(calc.remainingPrincipal, cur)}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-zinc-600">ດອກເບ້ຍຕາມສັນຍາສ່ວນທີ່ເຫຼືອ</span>
             <span className="font-num text-zinc-500 line-through">
-              {formatLAK(calc.unearnedInterestTotal)}
+              {formatCurrency(calc.unearnedInterestTotal, cur)}
             </span>
           </div>
           <div className="flex justify-between text-emerald-700">
@@ -81,16 +82,16 @@ export function EarlyPayoffModal({
               <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>ຫຼຸດດອກເບ້ຍສ່ວນທີ່ຍັງບໍ່ທອດຜົນ</span>
             </span>
-            <span className="font-num font-semibold">-{formatLAK(calc.interestRebate)}</span>
+            <span className="font-num font-semibold">-{formatCurrency(calc.interestRebate, cur)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-zinc-600">ດອກເບ້ຍງວດປັດຈຸບັນ</span>
-            <span className="font-num text-zinc-900">{formatLAK(calc.currentPeriodInterest)}</span>
+            <span className="font-num text-zinc-900">{formatCurrency(calc.currentPeriodInterest, cur)}</span>
           </div>
           <div className="pt-2.5 border-t border-zinc-200 flex justify-between items-baseline">
             <span className="font-semibold text-zinc-900">ຍອດຕ້ອງຊຳລະປິດບັນຊີສຸດທິ</span>
             <span className="text-xl font-bold font-num text-emerald-700">
-              {formatLAK(calc.netPayoffAmount)}
+              {formatCurrency(calc.netPayoffAmount, cur)}
             </span>
           </div>
         </div>
@@ -138,7 +139,7 @@ export function EarlyPayoffModal({
                 ບັນຊີ: <span className="font-semibold text-zinc-900">ຈຳປາ ລາຍວັນ</span>
               </div>
               <div className="font-num text-amber-800 font-semibold">
-                ອ້າງອີງ: CLOSE-{loan.id} · {formatLAK(calc.netPayoffAmount)}
+                ອ້າງອີງ: CLOSE-{loan.id} · {formatCurrency(calc.netPayoffAmount, cur)}
               </div>
             </div>
           </div>

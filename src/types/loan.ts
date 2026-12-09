@@ -1,5 +1,11 @@
 export type InterestMethod = 'flat' | 'reducing';
-export type PaymentFrequency = 'monthly' | 'daily';
+export type CurrencyCode = 'LAK' | 'THB' | 'USD';
+export type PaymentFrequency =
+  | 'daily'
+  | 'weekly'
+  | 'every_10_days'
+  | 'every_15_days'
+  | 'monthly';
 export type LoanStatus = 'active' | 'due_soon' | 'overdue' | 'npl' | 'closed';
 export type PaymentChannel = 'cash' | 'transfer';
 export type CollateralType = 'land_title' | 'vehicle_reg' | 'savings_asset' | 'guarantor' | 'none';
@@ -71,6 +77,7 @@ export interface LoanContract {
   customerPhone: string;
   villageDistrict: string;
   purpose: string;
+  currency?: CurrencyCode;
   principalAmount: number;
   monthlyInterestRate: number; // % per month
   termCount: number; // number of installments
@@ -85,7 +92,8 @@ export interface LoanContract {
   totalInterestPaid: number;
   totalPrincipalPaid: number;
   totalLateFeePaid?: number;
-  dailyPenaltyRate?: number; // % per overdue day, default 0.15
+  dailyPenaltyRate?: number; // % per overdue day
+  dailyPenaltyAmount?: number; // fixed penalty amount per overdue day in contract currency
   earlyPayoffClosed?: boolean;
   earlyPayoffRebate?: number;
   creditAnalysis?: CreditAnalysis;
@@ -94,6 +102,10 @@ export interface LoanContract {
   reviewedBy?: string;
   approvedBy?: string;
   approvedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
+  expiresAt?: string;
 }
 
 export interface EarlyPayoffCalculation {
@@ -115,6 +127,13 @@ export type AuditActionType =
   | 'COLLECT_PAYMENT'
   | 'EARLY_PAYOFF'
   | 'EDIT_LOAN'
+  | 'SOFT_DELETE_LOAN'
+  | 'RESTORE_LOAN'
+  | 'PERMANENT_DELETE_LOAN'
+  | 'AUTO_PURGE_LOAN'
+  | 'DELETE_AUDIT'
+  | 'DELETE_MEMBER'
+  | 'MIGRATE_CONTRACT_IDS'
   | 'OFFLINE_SYNC'
   | 'RESET_DATA';
 
@@ -129,6 +148,7 @@ export interface AuditEntry {
   customerName: string;
   summary: string;
   amount?: number;
+  currency?: CurrencyCode;
   verifiedMethod?: 'PIN' | 'BIOMETRIC' | 'SYSTEM';
   syncedFromOffline?: boolean;
 }
@@ -140,6 +160,7 @@ export interface PaymentReceipt {
   customerName: string;
   customerPhone: string;
   installmentLabel: string;
+  currency?: CurrencyCode;
   principalPaid: number;
   interestPaid: number;
   lateFeePaid?: number;
@@ -162,11 +183,15 @@ export interface OfflineQueueItem {
     | 'RESET_DATA'
     | 'EDIT_LOAN'
     | 'DELETE_LOAN'
+    | 'SOFT_DELETE_LOAN'
+    | 'RESTORE_LOAN'
+    | 'PERMANENT_DELETE_LOAN'
     | 'EDIT_AUDIT'
     | 'DELETE_AUDIT';
   loanId: string;
   customerName: string;
   amount: number;
+  currency?: CurrencyCode;
   description: string;
   payload: {
     installmentNo?: number;
@@ -191,6 +216,7 @@ export interface AgingBucketSummary {
 }
 
 export interface PortfolioAnalytics {
+  currency: CurrencyCode;
   totalActivePrincipal: number;
   par1Amount: number;
   par1Pct: number;

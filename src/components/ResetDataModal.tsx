@@ -1,4 +1,4 @@
-import { Database, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Database, Lock, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ResetDataScope, StaffOfficer } from '../types/loan';
 
@@ -13,7 +13,10 @@ interface ResetDataModalProps {
   isOfflineMode: boolean;
   onClose: () => void;
   onConfirmReset: (scope: ResetDataScope) => void;
+  onRequestPinReset?: (scope: ResetDataScope) => void;
 }
+
+const CONFIRM_KEYWORD = 'ຢືນຢັນ';
 
 export function ResetDataModal({
   isOpen,
@@ -26,16 +29,21 @@ export function ResetDataModal({
   isOfflineMode,
   onClose,
   onConfirmReset,
+  onRequestPinReset,
 }: ResetDataModalProps) {
   const [scope, setScope] = useState<ResetDataScope>(defaultScope);
+  const [confirmInput, setConfirmInput] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setScope(defaultScope);
+      setConfirmInput('');
     }
   }, [isOpen, defaultScope]);
 
   if (!isOpen || officer.roleCode !== 'manager') return null;
+
+  const isKeywordMatched = confirmInput.trim() === CONFIRM_KEYWORD;
 
   return (
     <div
@@ -94,7 +102,7 @@ export function ResetDataModal({
                   ລ້າງຂໍ້ມູນທັງໝົດ ແລະ ເລີ່ມຕົ້ນໃໝ່
                 </div>
                 <p className="text-xs text-red-700/90 leading-relaxed">
-                  ລຶບສັນຍາສິນເຊື່ອທັງໝົດ (<span className="font-num font-semibold">{totalLoansCount}</span> ສັນຍາ),
+                  ລຶບສັນຍາສິນເຊື່ອທັງໝົດ (<span className="font-num font-semibold">{totalLoansCount}</span> ສັນຍາ ລວມຖັງຂີ້ເຫຍື້ອ),
                   ຕາຕະລາງຜ່ອນຊຳລະ ແລະ ປະຫວັດການຊຳລະ (<span className="font-num font-semibold">{totalAuditCount}</span> ລາຍການ)
                 </p>
               </div>
@@ -129,7 +137,12 @@ export function ResetDataModal({
           </label>
         </div>
 
-        {/* Sync Info */}
+        {/* Warning + Sync Info */}
+        <div className="rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2 text-xs text-red-800 font-semibold">
+          <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້</span>
+        </div>
+
         <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3 flex items-center gap-2 text-xs text-zinc-700">
           <Database className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
           <span>
@@ -142,7 +155,32 @@ export function ResetDataModal({
           </span>
         </div>
 
-        {/* Simple OK / Cancel */}
+        {/* Keyword or PIN verification */}
+        <div className="space-y-2.5">
+          <label htmlFor="reset-confirm-input" className="block text-xs font-semibold text-zinc-800">
+            ພິມຄຳວ່າ <span className="text-red-700 font-bold">"{CONFIRM_KEYWORD}"</span> ເພື່ອຢືນຢັນການລ້າງຂໍ້ມູນ:
+          </label>
+          <input
+            id="reset-confirm-input"
+            type="text"
+            value={confirmInput}
+            onChange={(e) => setConfirmInput(e.target.value)}
+            placeholder={`ພິມຄຳວ່າ ${CONFIRM_KEYWORD} ທີ່ນີ້...`}
+            autoComplete="off"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm bg-zinc-50 border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-600 focus:bg-white"
+          />
+          {onRequestPinReset && (
+            <button
+              type="button"
+              onClick={() => onRequestPinReset(scope)}
+              className="btn-tactile w-full min-h-[42px] px-4 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+              <span>ຫຼື ຢືນຢັນດ້ວຍລະຫັດ PIN / ລາຍນິ້ວມື</span>
+            </button>
+          )}
+        </div>
+
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1">
           <button
             type="button"
@@ -154,10 +192,11 @@ export function ResetDataModal({
           <button
             type="button"
             onClick={() => onConfirmReset(scope)}
-            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            disabled={!isKeywordMatched}
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:bg-zinc-200 disabled:text-zinc-500 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
           >
             <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>ຕົກລົງລ້າງຂໍ້ມູນ</span>
+            <span>ຢືນຢັນການລຶບ</span>
           </button>
         </div>
       </div>

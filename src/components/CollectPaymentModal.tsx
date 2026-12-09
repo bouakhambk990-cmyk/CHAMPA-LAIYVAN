@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { LoanContract, PaymentChannel } from '../types/loan';
 import {
   calculateInstallmentLateFee,
+  formatCurrency,
   formatDateLao,
-  formatLAK,
   getNextUnpaidInstallment,
   getTodayIso,
+  resolveCurrency,
 } from '../utils/loanMath';
 
 interface CollectPaymentModalProps {
@@ -33,13 +34,20 @@ export function CollectPaymentModal({
   const next = getNextUnpaidInstallment(loan);
   if (!next) return null;
 
+  const cur = resolveCurrency(loan.currency);
   const todayIso = getTodayIso();
   const { overdueDays, lateFee } = calculateInstallmentLateFee(
     next,
     todayIso,
-    loan.dailyPenaltyRate
+    loan.dailyPenaltyRate,
+    loan.dailyPenaltyAmount,
+    cur
   );
   const grandTotal = next.totalDue + lateFee;
+  const penaltyRateLabel =
+    typeof loan.dailyPenaltyAmount === 'number' && loan.dailyPenaltyAmount > 0
+      ? `${formatCurrency(loan.dailyPenaltyAmount, cur)}/ມື້`
+      : `${loan.dailyPenaltyRate ?? 0.15}%/ມື້`;
 
   return (
     <div
@@ -90,25 +98,25 @@ export function CollectPaymentModal({
           </div>
           <div className="flex justify-between">
             <span className="text-zinc-600">ຊຳລະຕົ້ນທຶນ</span>
-            <span className="font-num text-zinc-900">{formatLAK(next.principalDue)}</span>
+            <span className="font-num text-zinc-900">{formatCurrency(next.principalDue, cur)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-zinc-600">ຊຳລະດອກເບ້ຍ</span>
-            <span className="font-num text-emerald-700">{formatLAK(next.interestDue)}</span>
+            <span className="font-num text-emerald-700">{formatCurrency(next.interestDue, cur)}</span>
           </div>
           {lateFee > 0 && (
             <div className="flex justify-between text-red-700">
               <span>
                 ຄ່າປັບໃໝຊັກຊ້າ (<span className="font-num">{overdueDays}</span> ວັນ ·{' '}
-                <span className="font-num">{loan.dailyPenaltyRate ?? 0.15}%</span>/ມື້)
+                <span className="font-num">{penaltyRateLabel}</span>)
               </span>
-              <span className="font-num font-semibold">+{formatLAK(lateFee)}</span>
+              <span className="font-num font-semibold">+{formatCurrency(lateFee, cur)}</span>
             </div>
           )}
           <div className="pt-2 border-t border-zinc-200 flex justify-between items-baseline">
             <span className="font-semibold text-zinc-900">ຍອດຮັບຊຳລະທັງໝົດ</span>
             <span className="text-lg font-bold font-num text-amber-800">
-              {formatLAK(grandTotal)}
+              {formatCurrency(grandTotal, cur)}
             </span>
           </div>
         </div>
@@ -156,7 +164,7 @@ export function CollectPaymentModal({
                 ບັນຊີ: <span className="font-semibold text-zinc-900">ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN)</span>
               </div>
               <div className="font-num text-amber-800 font-semibold">
-                ອ້າງອີງ: PAY-{loan.id}-{next.installmentNo} · {formatLAK(grandTotal)}
+                ອ້າງອີງ: PAY-{loan.id}-{next.installmentNo} · {formatCurrency(grandTotal, cur)}
               </div>
             </div>
           </div>

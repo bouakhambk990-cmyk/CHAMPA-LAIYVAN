@@ -11,14 +11,19 @@ import {
   Lock,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AuditAndSyncView } from './components/AuditAndSyncView';
 import { ChampaLogo } from './components/ChampaLogo';
 import { CollectPaymentModal } from './components/CollectPaymentModal';
 import { DashboardView } from './components/DashboardView';
+import {
+  DeleteConfirmationModal,
+  DeleteConfirmationTarget,
+} from './components/DeleteConfirmationModal';
 import { DigitalReceiptModal } from './components/DigitalReceiptModal';
 import { EarlyPayoffModal } from './components/EarlyPayoffModal';
 import { EditLoanModal } from './components/EditLoanModal';
@@ -31,7 +36,7 @@ import { PinVerificationModal } from './components/PinVerificationModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { ResetDataModal } from './components/ResetDataModal';
-import { SimpleConfirmModal } from './components/SimpleConfirmModal';
+import { TrashView } from './components/TrashView';
 import {
   createInitialAuditLog,
   createInitialLoans,
@@ -46,8 +51,11 @@ import {
   deleteCloudAuditEntry,
   deleteCloudLoan,
   ensureWorkspace,
+  migrateCloudLegacyLoanIds,
   removeWorkspaceMember,
   resetCloudWorkspaceData,
+  restoreCloudLoan,
+  softDeleteCloudLoan,
   subscribeMyMembershipRole,
   subscribeWorkspaceAuditLogs,
   subscribeWorkspaceLoans,
@@ -59,8 +67,8 @@ import {
   uploadLocalPortfolioToCloud,
 } from './services/firestoreSync';
 import {
-  ApprovalStatus,
   AuditEntry,
+  CurrencyCode,
   InstallmentRow,
   LoanContract,
   OfflineQueueItem,
@@ -74,24 +82,41 @@ import {
 } from './types/loan';
 import {
   calculateEarlyPayoff,
+  computeTrashExpiryIso,
   deriveLoanStatus,
+  formatCurrency,
   formatDateTimeLao,
-  formatLAK,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
   getTodayIso,
+  hasLegacyLoanPrefix,
+  isTrashItemExpired,
+  migrateLocalPortfolioIds,
+  resolveCurrency,
 } from './utils/loanMath';
 
-type ActiveTab = 'dashboard' | 'contracts' | 'simulator' | 'reports' | 'notifications' | 'audit';
+type ActiveTab =
+  | 'dashboard'
+  | 'contracts'
+  | 'simulator'
+  | 'reports'
+  | 'notifications'
+  | 'trash'
+  | 'audit';
 
 interface PendingPinAction {
-  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'RESET_DATA';
+  type: 'PAYMENT' | 'EARLY_PAYOFF' | 'RESET_DATA' | 'DELETE_CONFIRM';
   loan?: LoanContract;
   installmentNo?: number;
   channel?: PaymentChannel;
   amount: number;
+  currency?: CurrencyCode;
   lateFee?: number;
   resetScope?: ResetDataScope;
+  deleteTitle?: string;
+  deleteSubtitle?: string;
+  deleteSummary?: string;
+  onVerifiedDelete?: (method: 'PIN' | 'BIOMETRIC') => Promise<void> | void;
 }
 
 const STORAGE_KEYS = {
@@ -225,25 +250,27 @@ export default function App() {
     loan: LoanContract;
     row: InstallmentRow;
   } | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{
-    title: string;
-    message: string;
-    onConfirm: () => void;
-  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteConfirmationTarget | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
   const [pendingPinAction, setPendingPinAction] = useState<PendingPinAction | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
+  const migratedCloudWorkspacesRef = useRef<Set<string>>(new Set());
+  const purgedTrashIdsRef = useRef<Set<string>>(new Set());
+
   const isAdminManager = currentOfficer.roleCode === 'manager';
 
-  // Effective displayed data: use live Cloud snapshot when authenticated & synced (and non-empty or loaded), falling back seamlessly to local cache when offline/unauthenticated
-  const loans = useMemo(() => {
+  // Effective displayed data: use live Cloud snapshot when authenticated & synced
+  const allLoans = useMemo(() => {
     if (cloudUser && cloudLoans !== null && !isOfflineMode) {
       return cloudLoans;
     }
     return localLoans;
   }, [cloudUser, cloudLoans, isOfflineMode, localLoans]);
+
+  const loans = useMemo(() => allLoans.filter((l) => !l.isDeleted), [allLoans]);
+  const trashedLoans = useMemo(() => allLoans.filter((l) => l.isDeleted === true), [allLoans]);
 
   const auditLogs = useMemo(() => {
     if (cloudUser && cloudAuditLogs !== null && !isOfflineMode) {
@@ -251,6 +278,11 @@ export default function App() {
     }
     return localAuditLogs;
   }, [cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
+
+  const hasLegacyIds = useMemo(
+    () => hasLegacyLoanPrefix(allLoans, auditLogs, offlineQueue),
+    [allLoans, auditLogs, offlineQueue]
+  );
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -414,6 +446,159 @@ export default function App() {
     setTimeout(() => setSyncNotice(null), 4500);
   };
 
+  // Automatic local migration from legacy LN- prefix to CP- prefix (preserves all fields & links)
+  useEffect(() => {
+    if (!hasLegacyLoanPrefix(localLoans, localAuditLogs, offlineQueue)) return;
+    const result = migrateLocalPortfolioIds({
+      loans: localLoans,
+      auditLogs: localAuditLogs,
+      offlineQueue,
+    });
+    if (result.changed) {
+      setLocalLoans(result.loans);
+      setLocalAuditLogs(result.auditLogs);
+      setOfflineQueue(result.offlineQueue);
+      if (inspectedLoanId && result.idMap[inspectedLoanId]) {
+        setInspectedLoanId(result.idMap[inspectedLoanId]);
+      }
+    }
+  }, [localLoans, localAuditLogs, offlineQueue, inspectedLoanId]);
+
+  // Automatic Cloud Firestore migration from LN- to CP- when Admin/Manager connects
+  useEffect(() => {
+    if (!cloudUser || !activeWorkspaceId || isOfflineMode || !isAdminManager) return;
+    if (cloudLoans === null) return;
+    if (migratedCloudWorkspacesRef.current.has(activeWorkspaceId)) return;
+
+    const cloudHasLegacy = hasLegacyLoanPrefix(cloudLoans, cloudAuditLogs ?? [], []);
+    if (!cloudHasLegacy) {
+      migratedCloudWorkspacesRef.current.add(activeWorkspaceId);
+      return;
+    }
+
+    migratedCloudWorkspacesRef.current.add(activeWorkspaceId);
+    let cancelled = false;
+
+    const runCloudMigration = async () => {
+      try {
+        setIsCloudBusy(true);
+        const res = await migrateCloudLegacyLoanIds(activeWorkspaceId, cloudUser.uid);
+        if (!cancelled && (res.migratedLoans > 0 || res.migratedAudits > 0)) {
+          const nowIso = new Date().toISOString();
+          const auditEntry: AuditEntry = {
+            id: `AUD-${Date.now()}`,
+            timestamp: nowIso,
+            officerId: currentOfficer.id,
+            officerName: currentOfficer.name,
+            officerRole: currentOfficer.role,
+            actionType: 'MIGRATE_CONTRACT_IDS',
+            loanId: 'SYSTEM-MIGRATE-CP',
+            customerName: 'ລະບົບທັງໝົດ',
+            summary: `ແປງລະຫັດສັນຍາເກົ່າ LN- ເປັນ CP- ອັດຕະໂນມັດ (${res.migratedLoans} ສັນຍາ, ${res.migratedAudits} ປະຫວັດ)`,
+            verifiedMethod: 'SYSTEM',
+          };
+          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+          showToast(`ແປງລະຫັດສັນຍາ LN- ເປັນ CP- ໃນ Cloud ສຳເລັດ (${res.migratedLoans} ສັນຍາ)`);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCloudError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setIsCloudBusy(false);
+      }
+    };
+
+    runCloudMigration();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    cloudUser,
+    activeWorkspaceId,
+    isOfflineMode,
+    isAdminManager,
+    cloudLoans,
+    cloudAuditLogs,
+    currentOfficer.id,
+    currentOfficer.name,
+    currentOfficer.role,
+  ]);
+
+  // Automatic 30-day Trash expiration & purge (Local + Cloud + Audit Trail)
+  useEffect(() => {
+    const expiredLoans = trashedLoans.filter(
+      (loan) => isTrashItemExpired(loan) && !purgedTrashIdsRef.current.has(loan.id)
+    );
+    if (expiredLoans.length === 0) return;
+
+    const expiredSet = new Set(expiredLoans.map((l) => l.id));
+    expiredLoans.forEach((l) => purgedTrashIdsRef.current.add(l.id));
+
+    const nowIso = new Date().toISOString();
+    const purgeAudits: AuditEntry[] = expiredLoans.map((loan, idx) => ({
+      id: `AUD-${Date.now()}-PURGE-${idx}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType: 'AUTO_PURGE_LOAN',
+      loanId: loan.id,
+      customerName: loan.customerName,
+      summary: `ລຶບສັນຍາ ${loan.id} ຖາວອນອັດຕະໂນມັດຍ້ອນຄົບກຳນົດ 30 ມື້ໃນຖັງຂີ້ເຫຍື້ອ`,
+      amount: loan.principalAmount,
+      currency: resolveCurrency(loan.currency),
+      verifiedMethod: 'SYSTEM',
+    }));
+
+    setLocalLoans((prev) => prev.filter((l) => !expiredSet.has(l.id)));
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        ...expiredLoans.map((loan, idx) => ({
+          id: `OFF-${Date.now()}-PURGE-${idx}`,
+          queuedAt: nowIso,
+          type: 'PERMANENT_DELETE_LOAN' as const,
+          loanId: loan.id,
+          customerName: loan.customerName,
+          amount: loan.principalAmount,
+          currency: resolveCurrency(loan.currency),
+          description: `ລຶບຖາວອນອັດຕະໂນມັດຄົບ 30 ມື້ (${loan.id})`,
+          payload: { verifiedMethod: 'PIN' as const },
+        })),
+        ...prev.filter((q) => !expiredSet.has(q.loanId)),
+      ]);
+      setLocalAuditLogs((prev) => [...purgeAudits, ...prev]);
+    } else {
+      setLocalAuditLogs((prev) => [...purgeAudits, ...prev]);
+      if (cloudUser && activeWorkspaceId && isAdminManager) {
+        (async () => {
+          try {
+            for (const loan of expiredLoans) {
+              await deleteCloudLoan(activeWorkspaceId, loan.id);
+            }
+            for (const audit of purgeAudits) {
+              await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, audit);
+            }
+          } catch (err) {
+            setCloudError(err instanceof Error ? err.message : String(err));
+          }
+        })();
+      }
+    }
+
+    showToast(`ລຶບສັນຍາໝົດອາຍຸ 30 ມື້ໃນຖັງຂີ້ເຫຍື້ອຖາວອນ ${expiredLoans.length} ລາຍການແລ້ວ`);
+  }, [
+    trashedLoans,
+    isOfflineMode,
+    cloudUser,
+    activeWorkspaceId,
+    isAdminManager,
+    currentOfficer.id,
+    currentOfficer.name,
+    currentOfficer.role,
+  ]);
+
   const handleSignInGoogle = async () => {
     try {
       setCloudError(null);
@@ -483,19 +668,84 @@ export default function App() {
 
   const handleDeleteMember = (member: WorkspaceMember) => {
     if (!activeWorkspaceId || !isAdminManager || member.role === 'owner') return;
-    setConfirmAction({
-      title: 'ຢືນຢັນການລຶບຜູ້ໃຊ້ງານ',
-      message: `ທ່ານຕ້ອງການລຶບ "${member.displayName}" (${member.email || member.uid || member.id}) ອອກຈາກ Workspace ແທ້ບໍ່?`,
-      onConfirm: async () => {
-        setConfirmAction(null);
+    setDeleteTarget({
+      title: 'ຢືນຢັນການລຶບບັນຊີຜູ້ໃຊ້',
+      itemCode: member.email || member.uid || member.id,
+      itemName: member.displayName,
+      description: `ທ່ານຕ້ອງການລຶບບັນຊີຜູ້ໃຊ້ "${member.displayName}" ອອກຈາກ Workspace ນີ້ແທ້ບໍ່?`,
+      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
+      isSoftDelete: false,
+      onConfirm: async (verifiedMethod) => {
+        setDeleteTarget(null);
+        const nowIso = new Date().toISOString();
         try {
           await removeWorkspaceMember(activeWorkspaceId, member);
+          const auditEntry: AuditEntry = {
+            id: `AUD-${Date.now()}`,
+            timestamp: nowIso,
+            officerId: currentOfficer.id,
+            officerName: currentOfficer.name,
+            officerRole: currentOfficer.role,
+            actionType: 'DELETE_MEMBER',
+            loanId: member.id,
+            customerName: member.displayName,
+            summary: `ລຶບບັນຊີຜູ້ໃຊ້ "${member.displayName}" (${member.email || member.uid || member.id}) ອອກຈາກລະບົບ`,
+            verifiedMethod,
+          };
+          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+          if (cloudUser && activeWorkspaceId) {
+            await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+          }
           showToast(`ລຶບຜູ້ໃຊ້ "${member.displayName}" ແລ້ວ`);
         } catch (err) {
           setCloudError(err instanceof Error ? err.message : String(err));
         }
       },
     });
+  };
+
+  const handleMigrateLegacyIds = async () => {
+    if (!isAdminManager) return;
+    const localRes = migrateLocalPortfolioIds({
+      loans: localLoans,
+      auditLogs: localAuditLogs,
+      offlineQueue,
+    });
+    if (localRes.changed) {
+      setLocalLoans(localRes.loans);
+      setLocalAuditLogs(localRes.auditLogs);
+      setOfflineQueue(localRes.offlineQueue);
+    }
+
+    if (cloudUser && activeWorkspaceId && !isOfflineMode) {
+      setIsCloudBusy(true);
+      try {
+        const cloudRes = await migrateCloudLegacyLoanIds(activeWorkspaceId, cloudUser.uid);
+        const nowIso = new Date().toISOString();
+        const auditEntry: AuditEntry = {
+          id: `AUD-${Date.now()}`,
+          timestamp: nowIso,
+          officerId: currentOfficer.id,
+          officerName: currentOfficer.name,
+          officerRole: currentOfficer.role,
+          actionType: 'MIGRATE_CONTRACT_IDS',
+          loanId: 'SYSTEM-MIGRATE-CP',
+          customerName: 'ລະບົບທັງໝົດ',
+          summary: `ແປງລະຫັດສັນຍາເກົ່າ LN- ເປັນ CP- (${cloudRes.migratedLoans} ສັນຍາ, ${cloudRes.migratedAudits} ປະຫວັດ)`,
+          verifiedMethod: 'SYSTEM',
+        };
+        setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+        showToast(`ແປງລະຫັດ LN- ເປັນ CP- ສຳເລັດແລ້ວ (${cloudRes.migratedLoans} ສັນຍາ)`);
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsCloudBusy(false);
+      }
+    } else {
+      showToast('ແປງລະຫັດສັນຍາ LN- ເປັນ CP- ໃນເຄື່ອງສຳເລັດແລ້ວ');
+    }
   };
 
   const inspectedLoan = useMemo(
@@ -516,6 +766,7 @@ export default function App() {
 
   const handleCreateLoan = async (newLoan: LoanContract) => {
     const nowIso = new Date().toISOString();
+    const loanCurrency = resolveCurrency(newLoan.currency);
     setLocalLoans((prev) => [newLoan, ...prev]);
 
     const auditEntry: AuditEntry = {
@@ -529,6 +780,7 @@ export default function App() {
       customerName: newLoan.customerName,
       summary: `ສ້າງສັນຍາໃໝ່ (${newLoan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'} ${newLoan.termCount} ງວດ, ${newLoan.monthlyInterestRate}%/ເດືອນ)`,
       amount: newLoan.principalAmount,
+      currency: loanCurrency,
       verifiedMethod: 'SYSTEM',
     };
 
@@ -541,6 +793,7 @@ export default function App() {
           loanId: newLoan.id,
           customerName: newLoan.customerName,
           amount: newLoan.principalAmount,
+          currency: loanCurrency,
           description: `ສ້າງສັນຍາສິນເຊື່ອໃໝ່ ${newLoan.termCount} ງວດ`,
           payload: { newLoan, verifiedMethod: 'PIN' },
         },
@@ -557,78 +810,6 @@ export default function App() {
         }
       }
     }
-  };
-
-  const handleUpdateApproval = async (loan: LoanContract, nextStatus: ApprovalStatus) => {
-    const nowIso = new Date().toISOString();
-    const updatedLoan: LoanContract = {
-      ...loan,
-      approvalStatus: nextStatus,
-      reviewedBy:
-        nextStatus === 'reviewed' || (!loan.reviewedBy && nextStatus === 'approved')
-          ? currentOfficer.name
-          : loan.reviewedBy,
-      approvedBy: nextStatus === 'approved' ? currentOfficer.name : loan.approvedBy,
-      approvedAt: nextStatus === 'approved' ? nowIso : loan.approvedAt,
-    };
-
-    setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? updatedLoan : item)));
-
-    const actionType =
-      nextStatus === 'reviewed'
-        ? 'REVIEW_LOAN'
-        : nextStatus === 'approved'
-        ? 'APPROVE_LOAN'
-        : 'REJECT_LOAN';
-
-    const statusLabel =
-      nextStatus === 'reviewed'
-        ? 'ກວດກາເອກະສານ ແລະ ຫຼັກຊັບຜ່ານ'
-        : nextStatus === 'approved'
-        ? 'ອະນຸມັດປ່ອຍສິນເຊື່ອແລ້ວ'
-        : 'ປະຕິເສດຄຳຮ້ອງຂໍກູ້';
-
-    const auditEntry: AuditEntry = {
-      id: `AUD-${Date.now()}`,
-      timestamp: nowIso,
-      officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
-      officerRole: currentOfficer.role,
-      actionType,
-      loanId: loan.id,
-      customerName: loan.customerName,
-      summary: `${statusLabel} (${currentOfficer.name})`,
-      amount: loan.principalAmount,
-      verifiedMethod: 'SYSTEM',
-    };
-
-    if (isOfflineMode) {
-      setOfflineQueue((prev) => [
-        {
-          id: `OFF-${Date.now()}`,
-          queuedAt: nowIso,
-          type: 'PAYMENT',
-          loanId: loan.id,
-          customerName: loan.customerName,
-          amount: loan.principalAmount,
-          description: statusLabel,
-          payload: { verifiedMethod: 'PIN' },
-        },
-        ...prev,
-      ]);
-    } else {
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-      if (cloudUser && activeWorkspaceId) {
-        try {
-          await updateCloudLoan(activeWorkspaceId, updatedLoan);
-          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-        } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
-        }
-      }
-    }
-
-    showToast(`${statusLabel}: ${loan.customerName} (${loan.id})`);
   };
 
   const handleProceedPaymentPin = (
@@ -755,6 +936,7 @@ export default function App() {
     if (!isAdminManager) return;
     setEditingLoan(null);
     const nowIso = new Date().toISOString();
+    const loanCurrency = resolveCurrency(updatedLoan.currency);
     setLocalLoans((prev) => prev.map((l) => (l.id === updatedLoan.id ? updatedLoan : l)));
 
     const auditEntry: AuditEntry = {
@@ -766,8 +948,9 @@ export default function App() {
       actionType: 'EDIT_LOAN',
       loanId: updatedLoan.id,
       customerName: updatedLoan.customerName,
-      summary: `ແກ້ໄຂຂໍ້ມູນສັນຍາ/ລູກຄ້າ (${formatLAK(updatedLoan.principalAmount)}, ${updatedLoan.termCount} ງວດ)`,
+      summary: `ແກ້ໄຂຂໍ້ມູນສັນຍາ/ລູກຄ້າ (${formatCurrency(updatedLoan.principalAmount, loanCurrency)}, ${updatedLoan.termCount} ງວດ)`,
       amount: updatedLoan.principalAmount,
+      currency: loanCurrency,
       verifiedMethod: 'SYSTEM',
     };
 
@@ -780,6 +963,7 @@ export default function App() {
           loanId: updatedLoan.id,
           customerName: updatedLoan.customerName,
           amount: updatedLoan.principalAmount,
+          currency: loanCurrency,
           description: `ແກ້ໄຂຂໍ້ມູນສັນຍາ ${updatedLoan.id}`,
           payload: { newLoan: updatedLoan, verifiedMethod: 'PIN' },
         },
@@ -802,13 +986,31 @@ export default function App() {
 
   const handleRequestDeleteLoan = (loan: LoanContract) => {
     if (!isAdminManager) return;
-    setConfirmAction({
-      title: 'ຢືນຢັນການລຶບສັນຍາສິນເຊື່ອ',
-      message: `ທ່ານຕ້ອງການລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${formatLAK(loan.principalAmount)}) ອອກຈາກລະບົບແທ້ບໍ່?`,
-      onConfirm: async () => {
-        setConfirmAction(null);
+    const loanCurrency = resolveCurrency(loan.currency);
+    const amountText = formatCurrency(loan.principalAmount, loanCurrency);
+    setDeleteTarget({
+      title: 'ຢືນຢັນການລຶບສັນຍາສິນເຊື່ອ (ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອ)',
+      itemCode: loan.id,
+      itemName: loan.customerName,
+      itemAmountText: amountText,
+      description: `ທ່ານຕ້ອງການຍ້າຍສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ໄປໄວ້ໃນຖັງຂີ້ເຫຍື້ອບໍ່?`,
+      warningText:
+        'ສັນຍານີ້ຈະຖືກຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອເປັນເວລາ 30 ມື້ (ຫຼັງຄົບ 30 ມື້ຈະຖືກລຶບຖາວອນ ແລະ ການລຶບຖາວອນນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້)',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
+      isSoftDelete: true,
+      onConfirm: async (verifiedMethod) => {
+        setDeleteTarget(null);
         const nowIso = new Date().toISOString();
-        setLocalLoans((prev) => prev.filter((item) => item.id !== loan.id));
+        const expiresAt = computeTrashExpiryIso(nowIso);
+        const trashedLoan: LoanContract = {
+          ...loan,
+          isDeleted: true,
+          deletedAt: nowIso,
+          deletedBy: currentOfficer.name,
+          expiresAt,
+        };
+
+        setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? trashedLoan : item)));
         if (inspectedLoanId === loan.id) setInspectedLoanId(null);
 
         const auditEntry: AuditEntry = {
@@ -817,12 +1019,13 @@ export default function App() {
           officerId: currentOfficer.id,
           officerName: currentOfficer.name,
           officerRole: currentOfficer.role,
-          actionType: 'EDIT_LOAN',
+          actionType: 'SOFT_DELETE_LOAN',
           loanId: loan.id,
           customerName: loan.customerName,
-          summary: `ລຶບສັນຍາສິນເຊື່ອ ${loan.id} ອອກຈາກລະບົບໂດຍ ${currentOfficer.name}`,
+          summary: `ຍ້າຍສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ເຂົ້າຖັງຂີ້ເຫຍື້ອ 30 ມື້ ໂດຍ ${currentOfficer.name}`,
           amount: loan.principalAmount,
-          verifiedMethod: 'SYSTEM',
+          currency: loanCurrency,
+          verifiedMethod,
         };
 
         if (isOfflineMode) {
@@ -830,15 +1033,150 @@ export default function App() {
             {
               id: `OFF-${Date.now()}`,
               queuedAt: nowIso,
-              type: 'DELETE_LOAN',
+              type: 'SOFT_DELETE_LOAN',
               loanId: loan.id,
               customerName: loan.customerName,
               amount: loan.principalAmount,
-              description: `ລຶບສັນຍາ ${loan.id}`,
-              payload: { verifiedMethod: 'PIN' },
+              currency: loanCurrency,
+              description: `ຍ້າຍສັນຍາ ${loan.id} ເຂົ້າຖັງຂີ້ເຫຍື້ອ`,
+              payload: {
+                newLoan: trashedLoan,
+                verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
+              },
             },
             ...prev.filter((q) => q.loanId !== loan.id),
           ]);
+          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+        } else {
+          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+          if (cloudUser && activeWorkspaceId) {
+            try {
+              await softDeleteCloudLoan(activeWorkspaceId, loan.id, {
+                deletedAt: nowIso,
+                deletedBy: currentOfficer.name,
+                expiresAt,
+              });
+              await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+            } catch (err) {
+              setCloudError(err instanceof Error ? err.message : String(err));
+            }
+          }
+        }
+
+        showToast(`ຍ້າຍສັນຍາ ${loan.id} ໄປຖັງຂີ້ເຫຍື້ອ (ເກັບໄວ້ 30 ມື້) ແລ້ວ`);
+      },
+    });
+  };
+
+  const handleRestoreLoan = async (loan: LoanContract) => {
+    if (!isAdminManager) return;
+    const nowIso = new Date().toISOString();
+    const loanCurrency = resolveCurrency(loan.currency);
+    const restoredLoan: LoanContract = {
+      ...loan,
+      isDeleted: false,
+      deletedAt: undefined,
+      deletedBy: undefined,
+      expiresAt: undefined,
+    };
+
+    setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? restoredLoan : item)));
+
+    const auditEntry: AuditEntry = {
+      id: `AUD-${Date.now()}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType: 'RESTORE_LOAN',
+      loanId: loan.id,
+      customerName: loan.customerName,
+      summary: `ກູ້ຄືນສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${formatCurrency(loan.principalAmount, loanCurrency)}) ຈາກຖັງຂີ້ເຫຍື້ອ`,
+      amount: loan.principalAmount,
+      currency: loanCurrency,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'RESTORE_LOAN',
+          loanId: loan.id,
+          customerName: loan.customerName,
+          amount: loan.principalAmount,
+          currency: loanCurrency,
+          description: `ກູ້ຄືນສັນຍາ ${loan.id}`,
+          payload: { newLoan: restoredLoan, verifiedMethod: 'PIN' },
+        },
+        ...prev,
+      ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    } else {
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      if (cloudUser && activeWorkspaceId) {
+        try {
+          await restoreCloudLoan(activeWorkspaceId, loan.id);
+          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+        } catch (err) {
+          setCloudError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    showToast(`ກູ້ຄືນສັນຍາ ${loan.customerName} (${loan.id}) ແລ້ວ`);
+  };
+
+  const handleRequestPermanentDeleteLoan = (loan: LoanContract) => {
+    if (!isAdminManager) return;
+    const loanCurrency = resolveCurrency(loan.currency);
+    const amountText = formatCurrency(loan.principalAmount, loanCurrency);
+    setDeleteTarget({
+      title: 'ຢືນຢັນການລຶບສັນຍາຖາວອນ',
+      itemCode: loan.id,
+      itemName: loan.customerName,
+      itemAmountText: amountText,
+      description: `ທ່ານຕ້ອງການລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ອອກຈາກຖານຂໍ້ມູນຢ່າງຖາວອນແທ້ບໍ່?`,
+      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບຖາວອນ',
+      isSoftDelete: false,
+      onConfirm: async (verifiedMethod) => {
+        setDeleteTarget(null);
+        const nowIso = new Date().toISOString();
+        setLocalLoans((prev) => prev.filter((item) => item.id !== loan.id));
+
+        const auditEntry: AuditEntry = {
+          id: `AUD-${Date.now()}`,
+          timestamp: nowIso,
+          officerId: currentOfficer.id,
+          officerName: currentOfficer.name,
+          officerRole: currentOfficer.role,
+          actionType: 'PERMANENT_DELETE_LOAN',
+          loanId: loan.id,
+          customerName: loan.customerName,
+          summary: `ລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ຖາວອນໂດຍ ${currentOfficer.name}`,
+          amount: loan.principalAmount,
+          currency: loanCurrency,
+          verifiedMethod,
+        };
+
+        if (isOfflineMode) {
+          setOfflineQueue((prev) => [
+            {
+              id: `OFF-${Date.now()}`,
+              queuedAt: nowIso,
+              type: 'PERMANENT_DELETE_LOAN',
+              loanId: loan.id,
+              customerName: loan.customerName,
+              amount: loan.principalAmount,
+              currency: loanCurrency,
+              description: `ລຶບສັນຍາຖາວອນ ${loan.id}`,
+              payload: { verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN' },
+            },
+            ...prev.filter((q) => q.loanId !== loan.id),
+          ]);
+          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
         } else {
           setLocalAuditLogs((prev) => [auditEntry, ...prev]);
           if (cloudUser && activeWorkspaceId) {
@@ -851,7 +1189,7 @@ export default function App() {
           }
         }
 
-        showToast(`ລຶບສັນຍາ ${loan.customerName} (${loan.id}) ແລ້ວ`);
+        showToast(`ລຶບສັນຍາ ${loan.id} ຖາວອນແລ້ວ`);
       },
     });
   };
@@ -859,7 +1197,8 @@ export default function App() {
   const applyInstallmentChange = async (
     loan: LoanContract,
     updatedRow: InstallmentRow,
-    actionLabel: string
+    actionLabel: string,
+    verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM' = 'SYSTEM'
   ) => {
     const nowIso = new Date().toISOString();
     const todayIso = getTodayIso();
@@ -893,6 +1232,7 @@ export default function App() {
     };
 
     setLocalLoans((prev) => prev.map((l) => (l.id === loan.id ? updatedLoan : l)));
+    const loanCurrency = resolveCurrency(loan.currency);
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -905,7 +1245,8 @@ export default function App() {
       customerName: loan.customerName,
       summary: `${actionLabel} ງວດທີ #${updatedRow.installmentNo} (${loan.id})`,
       amount: updatedRow.paidAmount ?? updatedRow.totalDue,
-      verifiedMethod: 'SYSTEM',
+      currency: loanCurrency,
+      verifiedMethod,
     };
 
     if (isOfflineMode) {
@@ -917,11 +1258,16 @@ export default function App() {
           loanId: updatedLoan.id,
           customerName: updatedLoan.customerName,
           amount: updatedRow.paidAmount ?? updatedRow.totalDue,
+          currency: loanCurrency,
           description: `${actionLabel} ງວດ #${updatedRow.installmentNo}`,
-          payload: { newLoan: updatedLoan, verifiedMethod: 'PIN' },
+          payload: {
+            newLoan: updatedLoan,
+            verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
+          },
         },
         ...prev,
       ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
     } else {
       setLocalAuditLogs((prev) => [auditEntry, ...prev]);
       if (cloudUser && activeWorkspaceId) {
@@ -946,11 +1292,19 @@ export default function App() {
   const handleRequestDeleteInstallmentPayment = (loan: LoanContract, row: InstallmentRow) => {
     if (!isAdminManager) return;
     const todayIso = getTodayIso();
-    setConfirmAction({
+    const loanCurrency = resolveCurrency(loan.currency);
+    const paidText = formatCurrency(row.paidAmount ?? row.totalDue, loanCurrency);
+    setDeleteTarget({
       title: 'ຢືນຢັນລຶບປະຫວັດການຊຳລະງວດ',
-      message: `ຕ້ອງການລຶບປະຫວັດການຊຳລະງວດທີ #${row.installmentNo} (${formatLAK(row.paidAmount ?? row.totalDue)}) ຂອງ ${loan.customerName} ເພື່ອກັບເປັນສະຖານະລໍຖ້າຊຳລະບໍ່?`,
-      onConfirm: async () => {
-        setConfirmAction(null);
+      itemCode: `${loan.id} · ງວດ #${row.installmentNo}`,
+      itemName: loan.customerName,
+      itemAmountText: paidText,
+      description: `ຕ້ອງການລຶບປະຫວັດການຊຳລະງວດທີ #${row.installmentNo} (${paidText}) ຂອງ ${loan.customerName} ເພື່ອກັບເປັນສະຖານະລໍຖ້າຊຳລະບໍ່?`,
+      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
+      isSoftDelete: false,
+      onConfirm: async (verifiedMethod) => {
+        setDeleteTarget(null);
         const revertedRow: InstallmentRow = {
           ...row,
           status: row.dueDate < todayIso ? 'overdue' : 'pending',
@@ -958,7 +1312,7 @@ export default function App() {
           lateFeePaid: undefined,
           paidAt: undefined,
         };
-        await applyInstallmentChange(loan, revertedRow, 'ລຶບປະຫວັດການຊຳລະ');
+        await applyInstallmentChange(loan, revertedRow, 'ລຶບປະຫວັດການຊຳລະ', verifiedMethod);
       },
     });
   };
@@ -979,6 +1333,7 @@ export default function App() {
             loanId: updatedEntry.id,
             customerName: updatedEntry.customerName,
             amount: updatedEntry.amount ?? 0,
+            currency: resolveCurrency(updatedEntry.currency),
             description: `ແກ້ໄຂປະຫວັດ ${updatedEntry.id}`,
             payload: { auditEntry: updatedEntry, verifiedMethod: 'PIN' },
           },
@@ -998,13 +1353,36 @@ export default function App() {
 
   const handleRequestDeleteAudit = (entry: AuditEntry) => {
     if (!isAdminManager) return;
-    setConfirmAction({
-      title: 'ຢືນຢັນການລຶບປະຫວັດລາຍການ',
-      message: `ທ່ານຕ້ອງການລຶບປະຫວັດ "${entry.summary}" ຂອງ ${entry.customerName} ແທ້ບໍ່?`,
-      onConfirm: async () => {
-        setConfirmAction(null);
+    const entryCur = resolveCurrency(entry.currency);
+    const amountText =
+      typeof entry.amount === 'number' ? formatCurrency(entry.amount, entryCur) : undefined;
+    setDeleteTarget({
+      title: 'ຢືນຢັນການລຶບປະຫວັດກວດທານ',
+      itemCode: `${entry.loanId} (${entry.id})`,
+      itemName: entry.customerName,
+      itemAmountText: amountText,
+      description: `ທ່ານຕ້ອງການລຶບປະຫວັດ "${entry.summary}" ຂອງ ${entry.customerName} ແທ້ບໍ່?`,
+      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
+      isSoftDelete: false,
+      onConfirm: async (verifiedMethod) => {
+        setDeleteTarget(null);
         const nowIso = new Date().toISOString();
-        setLocalAuditLogs((prev) => prev.filter((e) => e.id !== entry.id));
+        const deleteLog: AuditEntry = {
+          id: `AUD-${Date.now()}`,
+          timestamp: nowIso,
+          officerId: currentOfficer.id,
+          officerName: currentOfficer.name,
+          officerRole: currentOfficer.role,
+          actionType: 'DELETE_AUDIT',
+          loanId: entry.loanId,
+          customerName: entry.customerName,
+          summary: `ລຶບປະຫວັດກວດທານ (${entry.id}): ${entry.summary}`,
+          ...(typeof entry.amount === 'number' ? { amount: entry.amount, currency: entryCur } : {}),
+          verifiedMethod,
+        };
+
+        setLocalAuditLogs((prev) => [deleteLog, ...prev.filter((e) => e.id !== entry.id)]);
 
         if (isOfflineMode) {
           if (cloudUser && activeWorkspaceId) {
@@ -1016,8 +1394,11 @@ export default function App() {
                 loanId: entry.id,
                 customerName: entry.customerName,
                 amount: entry.amount ?? 0,
+                currency: entryCur,
                 description: `ລຶບປະຫວັດ ${entry.id}`,
-                payload: { verifiedMethod: 'PIN' },
+                payload: {
+                  verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
+                },
               },
               ...prev,
             ]);
@@ -1025,6 +1406,7 @@ export default function App() {
         } else if (cloudUser && activeWorkspaceId) {
           try {
             await deleteCloudAuditEntry(activeWorkspaceId, entry.id);
+            await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, deleteLog);
           } catch (err) {
             setCloudError(err instanceof Error ? err.message : String(err));
           }
@@ -1073,12 +1455,15 @@ export default function App() {
         prev.map((item) => (item.id === loan.id ? updatedLoan : item))
       );
 
+      const loanCurrency = resolveCurrency(loan.currency);
+
       const receipt: PaymentReceipt = {
         receiptNo,
         timestamp: nowIso,
         loanId: loan.id,
         customerName: loan.customerName,
         customerPhone: loan.customerPhone,
+        currency: loanCurrency,
         installmentLabel: `ຊຳລະຄ່າງວດທີ ${installmentNo}/${loan.termCount}`,
         principalPaid: targetRow.principalDue,
         interestPaid: targetRow.interestDue,
@@ -1091,7 +1476,7 @@ export default function App() {
         isOfflinePending: isOfflineMode,
       };
 
-      const lateFeeNote = lateFee > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatLAK(lateFee)})` : '';
+      const lateFeeNote = lateFee > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatCurrency(lateFee, loanCurrency)})` : '';
 
       const auditEntry: AuditEntry = {
         id: `AUD-${Date.now()}`,
@@ -1104,6 +1489,7 @@ export default function App() {
         customerName: loan.customerName,
         summary: `ຮັບຊຳລະງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}`,
         amount: totalCollected,
+        currency: loanCurrency,
         verifiedMethod: method,
       };
 
@@ -1116,6 +1502,7 @@ export default function App() {
             loanId: loan.id,
             customerName: loan.customerName,
             amount: totalCollected,
+            currency: loanCurrency,
             description: `ຮັບຊຳລະງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}`,
             payload: { installmentNo, channel, receipt, verifiedMethod: method },
           },
@@ -1137,6 +1524,7 @@ export default function App() {
       setActiveReceipt(receipt);
     } else if (type === 'EARLY_PAYOFF' && loan && channel) {
       const calc = calculateEarlyPayoff(loan, todayIso);
+      const loanCurrency = resolveCurrency(loan.currency);
       const updatedSchedule = loan.schedule.map((row) =>
         row.status === 'paid'
           ? row
@@ -1167,6 +1555,7 @@ export default function App() {
         loanId: loan.id,
         customerName: loan.customerName,
         customerPhone: loan.customerPhone,
+        currency: loanCurrency,
         installmentLabel: `ຊຳລະປິດບັນຊີກ່ອນກຳນົດ (${calc.remainingInstallmentsCount} ງວດທີ່ເຫຼືອ)`,
         principalPaid: calc.remainingPrincipal,
         interestPaid: calc.currentPeriodInterest,
@@ -1188,8 +1577,9 @@ export default function App() {
         actionType: 'EARLY_PAYOFF',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `ປິດບັນຊີກ່ອນກຳນົດ ສ່ວນຫຼຸດດອກເບ້ຍ ${formatLAK(calc.interestRebate)} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}`,
+        summary: `ປິດບັນຊີກ່ອນກຳນົດ ສ່ວນຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}`,
         amount: calc.netPayoffAmount,
+        currency: loanCurrency,
         verifiedMethod: method,
       };
 
@@ -1202,7 +1592,8 @@ export default function App() {
             loanId: loan.id,
             customerName: loan.customerName,
             amount: calc.netPayoffAmount,
-            description: `ປິດບັນຊີກ່ອນກຳນົດ (ຫຼຸດດອກເບ້ຍ ${formatLAK(calc.interestRebate)})`,
+            currency: loanCurrency,
+            description: `ປິດບັນຊີກ່ອນກຳນົດ (ຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)})`,
             payload: { channel, receipt, verifiedMethod: method },
           },
           ...prev,
@@ -1312,6 +1703,10 @@ export default function App() {
 
       setPendingPinAction(null);
       showToast(`${resetLabel} ສຳເລັດແລ້ວ · ບັນທຶກປະຫວັດໂດຍ ${currentOfficer.name}`);
+    } else if (type === 'DELETE_CONFIRM' && pendingPinAction.onVerifiedDelete) {
+      const cb = pendingPinAction.onVerifiedDelete;
+      setPendingPinAction(null);
+      await cb(method);
     }
   };
 
@@ -1333,6 +1728,13 @@ export default function App() {
           ? `${item.description} (ຊິ້ງຈາກໂໝດອອບລາຍ · ${formatDateTimeLao(nowIso)})`
           : `ຊິ້ງຂໍ້ມູນຈາກໂໝດອອບລາຍ: ${item.description}`,
       amount: item.amount,
+      ...(item.type !== 'RESET_DATA'
+        ? {
+            currency: resolveCurrency(
+              item.currency ?? localLoans.find((l) => l.id === item.loanId)?.currency
+            ),
+          }
+        : {}),
       verifiedMethod: item.payload.verifiedMethod,
       syncedFromOffline: true,
     }));
@@ -1353,7 +1755,12 @@ export default function App() {
             );
           } else if (item.type === 'EDIT_LOAN' && item.payload.newLoan) {
             await updateCloudLoan(activeWorkspaceId, item.payload.newLoan, true);
-          } else if (item.type === 'DELETE_LOAN') {
+          } else if (
+            (item.type === 'SOFT_DELETE_LOAN' || item.type === 'RESTORE_LOAN') &&
+            item.payload.newLoan
+          ) {
+            await updateCloudLoan(activeWorkspaceId, item.payload.newLoan, true);
+          } else if (item.type === 'DELETE_LOAN' || item.type === 'PERMANENT_DELETE_LOAN') {
             await deleteCloudLoan(activeWorkspaceId, item.loanId);
           } else if (item.type === 'EDIT_AUDIT' && item.payload.auditEntry) {
             await updateCloudAuditEntry(activeWorkspaceId, item.payload.auditEntry);
@@ -1402,6 +1809,7 @@ export default function App() {
     { key: 'simulator', label: 'ສ້າງ ແລະ ຈຳລອງ', shortLabel: 'ຈຳລອງ', icon: Calculator },
     { key: 'reports', label: 'ລາຍງານ & ວິເຄາະ', shortLabel: 'ລາຍງານ', icon: BarChart3 },
     { key: 'notifications', label: 'ແຈ້ງເຕືອນ', shortLabel: 'ເຕືອນ', icon: Bell },
+    { key: 'trash', label: 'ຖັງຂີ້ເຫຍື້ອ', shortLabel: 'ຖັງລຶບ', icon: Trash2 },
     { key: 'audit', label: 'Cloud & ກວດທານ', shortLabel: 'Cloud', icon: ShieldCheck },
   ];
 
@@ -1450,6 +1858,11 @@ export default function App() {
                 {item.key === 'notifications' && dueNotificationCount > 0 && (
                   <span className="font-num text-xs font-semibold text-amber-700">
                     {dueNotificationCount}
+                  </span>
+                )}
+                {item.key === 'trash' && trashedLoans.length > 0 && (
+                  <span className="font-num text-xs font-semibold text-red-700">
+                    {trashedLoans.length}
                   </span>
                 )}
                 {item.key === 'audit' && offlineQueue.length > 0 && (
@@ -1691,6 +2104,7 @@ export default function App() {
             <LoanSimulatorView
               currentOfficer={currentOfficer}
               isOfflineMode={isOfflineMode}
+              existingLoans={allLoans}
               onCreateLoan={handleCreateLoan}
             />
           )}
@@ -1702,6 +2116,15 @@ export default function App() {
               loans={loans}
               onCollectPayment={(loan) => setCollectLoan(loan)}
               onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+            />
+          )}
+
+          {activeTab === 'trash' && (
+            <TrashView
+              trashedLoans={trashedLoans}
+              isAdminManager={isAdminManager}
+              onRestoreLoan={handleRestoreLoan}
+              onPermanentDeleteLoan={handleRequestPermanentDeleteLoan}
             />
           )}
 
@@ -1741,6 +2164,8 @@ export default function App() {
               }}
               onEditAuditEntry={(entry) => setEditingAuditEntry(entry)}
               onDeleteAuditEntry={handleRequestDeleteAudit}
+              hasLegacyContractIds={hasLegacyIds}
+              onMigrateLegacyContractIds={handleMigrateLegacyIds}
             />
           )}
         </main>
@@ -1749,7 +2174,7 @@ export default function App() {
       {/* Mobile Bottom Thumb Tab Bar (58px height; combined mobile sticky = 110px <= 15% cap) */}
       <nav
         aria-label="ເມນູມືຖື"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-6 items-center print:hidden"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-7 items-center print:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -1778,7 +2203,6 @@ export default function App() {
         onCollectPayment={(loan) => setCollectLoan(loan)}
         onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
         onPrintContract={(loan) => setPrintContractLoan(loan)}
-        onUpdateApproval={handleUpdateApproval}
         onEditLoan={(loan) => setEditingLoan(loan)}
         onDeleteLoan={handleRequestDeleteLoan}
         onEditInstallment={(loan, row) => setEditingInstallment({ loan, row })}
@@ -1807,13 +2231,28 @@ export default function App() {
         onSave={handleSaveEditedAudit}
       />
 
-      {/* Simple OK / Cancel Confirmation Modal */}
-      <SimpleConfirmModal
-        isOpen={confirmAction !== null}
-        title={confirmAction?.title ?? ''}
-        message={confirmAction?.message ?? ''}
-        onCancel={() => setConfirmAction(null)}
-        onConfirm={() => confirmAction?.onConfirm()}
+      {/* Admin-Only Delete Confirmation Modal (Keyword "ຢືນຢັນ" OR PIN) */}
+      <DeleteConfirmationModal
+        target={deleteTarget}
+        isAdminManager={isAdminManager}
+        onCancel={() => setDeleteTarget(null)}
+        onRequestPinVerification={() => {
+          if (!deleteTarget) return;
+          const activeTarget = deleteTarget;
+          setDeleteTarget(null);
+          setPendingPinAction({
+            type: 'DELETE_CONFIRM',
+            amount: 0,
+            deleteTitle: activeTarget.title,
+            deleteSubtitle: activeTarget.itemCode
+              ? `${activeTarget.itemName} · ${activeTarget.itemCode}`
+              : activeTarget.itemName,
+            deleteSummary: activeTarget.itemAmountText
+              ? `${activeTarget.confirmButtonLabel ?? 'ຢືນຢັນການລຶບ'} (${activeTarget.itemAmountText})`
+              : activeTarget.confirmButtonLabel ?? 'ຢືນຢັນການລຶບ',
+            onVerifiedDelete: activeTarget.onConfirm,
+          });
+        }}
       />
 
       {/* Printable Official Loan Contract Modal */}
@@ -1838,48 +2277,63 @@ export default function App() {
         onProceedToPin={handleProceedEarlyPayoffPin}
       />
 
-      {/* Manager-Only System Data Reset Modal (Simple OK / Cancel) */}
+      {/* Manager-Only System Data Reset Modal */}
       <ResetDataModal
         isOpen={isResetModalOpen}
         defaultScope="all"
         officer={currentOfficer}
-        sampleLoansCount={loans.filter((l) => SEED_LOAN_IDS.includes(l.id)).length}
-        totalLoansCount={loans.length}
+        sampleLoansCount={allLoans.filter((l) => SEED_LOAN_IDS.includes(l.id)).length}
+        totalLoansCount={allLoans.length}
         totalAuditCount={auditLogs.length}
         isCloudConnected={Boolean(cloudUser)}
         isOfflineMode={isOfflineMode}
         onClose={() => setIsResetModalOpen(false)}
         onConfirmReset={executeResetData}
+        onRequestPinReset={(scope) => {
+          setIsResetModalOpen(false);
+          setPendingPinAction({
+            type: 'RESET_DATA',
+            amount: 0,
+            resetScope: scope,
+          });
+        }}
       />
 
       {/* PIN / Biometric Verification Modal */}
       <PinVerificationModal
         isOpen={pendingPinAction !== null}
         title={
-          pendingPinAction?.type === 'RESET_DATA'
-            ? 'ຢືນຢັນການລ້າງຂໍ້ມູນລະບົບ'
-            : pendingPinAction?.type === 'EARLY_PAYOFF'
-              ? 'ຢືນຢັນປິດບັນຊີກ່ອນກຳນົດ'
-              : 'ຢືນຢັນການຮັບຊຳລະເງິນ'
+          pendingPinAction?.type === 'DELETE_CONFIRM'
+            ? pendingPinAction.deleteTitle || 'ຢືນຢັນການລຶບຂໍ້ມູນ'
+            : pendingPinAction?.type === 'RESET_DATA'
+              ? 'ຢືນຢັນການລ້າງຂໍ້ມູນລະບົບ'
+              : pendingPinAction?.type === 'EARLY_PAYOFF'
+                ? 'ຢືນຢັນປິດບັນຊີກ່ອນກຳນົດ'
+                : 'ຢືນຢັນການຮັບຊຳລະເງິນ'
         }
         subtitle={
-          pendingPinAction?.type === 'RESET_DATA'
-            ? 'ການດຳເນີນການສະເພາະຜູ້ຈັດການສາຂາ'
-            : pendingPinAction?.loan
-              ? `${pendingPinAction.loan.customerName} · ${pendingPinAction.loan.id}`
-              : ''
+          pendingPinAction?.type === 'DELETE_CONFIRM'
+            ? pendingPinAction.deleteSubtitle || 'ການດຳເນີນການສະເພາະຜູ້ຈັດການສາຂາ'
+            : pendingPinAction?.type === 'RESET_DATA'
+              ? 'ການດຳເນີນການສະເພາະຜູ້ຈັດການສາຂາ'
+              : pendingPinAction?.loan
+                ? `${pendingPinAction.loan.customerName} · ${pendingPinAction.loan.id}`
+                : ''
         }
         amount={pendingPinAction?.amount ?? 0}
+        currency={resolveCurrency(pendingPinAction?.currency ?? pendingPinAction?.loan?.currency)}
         actionSummary={
-          pendingPinAction?.type === 'RESET_DATA'
-            ? pendingPinAction.resetScope === 'all'
-              ? 'ລ້າງສັນຍາ ແລະ ປະຫວັດທັງໝົດ (Local + Cloud)'
-              : 'ລ້າງສະເພາະຂໍ້ມູນທົດລອງ/ຕົວຢ່າງ'
-            : undefined
+          pendingPinAction?.type === 'DELETE_CONFIRM'
+            ? pendingPinAction.deleteSummary || 'ຢືນຢັນການລຶບຂໍ້ມູນ (Admin Only)'
+            : pendingPinAction?.type === 'RESET_DATA'
+              ? pendingPinAction.resetScope === 'all'
+                ? 'ລ້າງສັນຍາ ແລະ ປະຫວັດທັງໝົດ (Local + Cloud)'
+                : 'ລ້າງສະເພາະຂໍ້ມູນທົດລອງ/ຕົວຢ່າງ'
+              : undefined
         }
         securityNote={
-          pendingPinAction?.type === 'RESET_DATA'
-            ? 'ຢືນຢັນສິດຜູ້ຈັດການສາຂາເພື່ອປ້ອງກັນການລ້າງຂໍ້ມູນຜິດພາດ'
+          pendingPinAction?.type === 'DELETE_CONFIRM' || pendingPinAction?.type === 'RESET_DATA'
+            ? 'ຢືນຢັນສິດຜູ້ຈັດການສາຂາເພື່ອປ້ອງກັນການລຶບຂໍ້ມູນຜິດພາດ'
             : undefined
         }
         expectedPin={currentOfficer.pin}

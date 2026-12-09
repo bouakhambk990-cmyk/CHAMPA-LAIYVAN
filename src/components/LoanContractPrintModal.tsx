@@ -1,6 +1,13 @@
 import { Printer, X } from 'lucide-react';
 import { LoanContract } from '../types/loan';
-import { COLLATERAL_LABELS, formatDateLao, formatLAK } from '../utils/loanMath';
+import {
+  COLLATERAL_LABELS,
+  CURRENCY_CONFIG,
+  formatCurrency,
+  formatDateLao,
+  FREQUENCY_SHORT_LABELS,
+  resolveCurrency,
+} from '../utils/loanMath';
 import { ChampaLogo } from './ChampaLogo';
 
 interface LoanContractPrintModalProps {
@@ -11,8 +18,13 @@ interface LoanContractPrintModalProps {
 export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModalProps) {
   if (!loan) return null;
 
+  const cur = resolveCurrency(loan.currency);
   const totalScheduledInterest = loan.schedule.reduce((s, r) => s + r.interestDue, 0);
   const totalScheduledPayable = loan.schedule.reduce((s, r) => s + r.totalDue, 0);
+  const penaltyClauseText =
+    typeof loan.dailyPenaltyAmount === 'number' && loan.dailyPenaltyAmount > 0
+      ? `${formatCurrency(loan.dailyPenaltyAmount, cur)} ຕໍ່ມື້ (${loan.dailyPenaltyRate ?? 0}%)`
+      : `${loan.dailyPenaltyRate ?? 0.15}% ຕໍ່ມື້`;
 
   return (
     <div
@@ -69,16 +81,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                 ວັນທີເລີ່ມສັນຍາ: <span className="font-num">{formatDateLao(loan.startDate)}</span>
               </div>
               <div className="text-zinc-600 mt-0.5">
-                ສະຖານະອະນຸມັດ:{' '}
-                <span className="font-semibold">
-                  {loan.approvalStatus === 'approved'
-                    ? 'ອະນຸມັດແລ້ວ'
-                    : loan.approvalStatus === 'reviewed'
-                      ? 'ຜ່ານການກວດກາແລ້ວ'
-                      : loan.approvalStatus === 'rejected'
-                        ? 'ບໍ່ຜ່ານການອະນຸມັດ'
-                        : 'ລໍຖ້າກວດກາ ແລະ ອະນຸມັດ'}
-                </span>
+                ສະກຸນເງິນ: <span className="font-semibold">{CURRENCY_CONFIG[cur].label}</span>
               </div>
             </div>
           </div>
@@ -96,7 +99,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
             </div>
             <div className="space-y-1.5">
               <div className="font-bold text-zinc-900 mb-1">ເງື່ອນໄຂທາງການເງິນ (Terms)</div>
-              <div>ວົງເງິນຕົ້ນທຶນ: <span className="font-num font-bold">{formatLAK(loan.principalAmount)}</span></div>
+              <div>ວົງເງິນຕົ້ນທຶນ: <span className="font-num font-bold">{formatCurrency(loan.principalAmount, cur)}</span></div>
               <div>
                 ອັດຕາດອກເບ້ຍ:{' '}
                 <span className="font-num font-semibold">
@@ -106,12 +109,12 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
               <div>
                 ໄລຍະເວລາ:{' '}
                 <span className="font-num">
-                  {loan.termCount} ງວດ ({loan.frequency === 'daily' ? 'ລາຍວັນ' : 'ລາຍເດືອນ'})
+                  {loan.termCount} ງວດ ({FREQUENCY_SHORT_LABELS[loan.frequency] ?? 'ລາຍເດືອນ'})
                 </span>
               </div>
               <div>
-                ດອກເບ້ຍທັງໝົດ: <span className="font-num">{formatLAK(totalScheduledInterest)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
-                <span className="font-num font-bold">{formatLAK(totalScheduledPayable)}</span>
+                ດອກເບ້ຍທັງໝົດ: <span className="font-num">{formatCurrency(totalScheduledInterest, cur)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
+                <span className="font-num font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
               </div>
             </div>
           </div>
@@ -127,7 +130,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                   {loan.collateral.estimatedValue > 0 && (
                     <div>
                       ມູນຄ່າປະເມີນ:{' '}
-                      <span className="font-num font-semibold">{formatLAK(loan.collateral.estimatedValue)}</span>{' '}
+                      <span className="font-num font-semibold">{formatCurrency(loan.collateral.estimatedValue, cur)}</span>{' '}
                       (LTV <span className="font-num">{loan.collateral.ltvRatio}%</span>)
                     </div>
                   )}
@@ -139,9 +142,9 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
             <div>
               <div className="font-bold text-zinc-900 mb-1">ຂໍ້ກຳນົດຄ່າປັບໃໝຊັກຊ້າ</div>
               <p className="text-zinc-700 leading-relaxed">
-                ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າໃນອັດຕາ{' '}
-                <span className="font-num font-semibold">{loan.dailyPenaltyRate ?? 0.15}% ຕໍ່ມື້</span>{' '}
-                ຂອງຍອດເງິນງວດທີ່ຄ້າງຊຳລະ. ກໍລະນີປິດບັນຊີກ່ອນກຳນົດ ຈະໄດ້ຮັບສ່ວນຫຼຸດດອກເບ້ຍທີ່ຍັງບໍ່ທອດຜົນຕາມລະບຽບ.
+                ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າ{' '}
+                <span className="font-num font-semibold">{penaltyClauseText}</span>{' '}
+                ສຳລັບງວດທີ່ຄ້າງຊຳລະ. ກໍລະນີປິດບັນຊີກ່ອນກຳນົດ ຈະໄດ້ຮັບສ່ວນຫຼຸດດອກເບ້ຍທີ່ຍັງບໍ່ທອດຜົນຕາມລະບຽບ.
               </p>
             </div>
           </div>
@@ -165,10 +168,10 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                   <tr key={r.installmentNo}>
                     <td className="py-1.5 px-2.5 font-num">#{r.installmentNo}</td>
                     <td className="py-1.5 px-2.5 font-num">{formatDateLao(r.dueDate)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num">{formatLAK(r.principalDue)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num">{formatLAK(r.interestDue)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num font-semibold">{formatLAK(r.totalDue)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num text-zinc-600">{formatLAK(r.endingBalance)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num">{formatCurrency(r.principalDue, cur)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num">{formatCurrency(r.interestDue, cur)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num font-semibold">{formatCurrency(r.totalDue, cur)}</td>
+                    <td className="py-1.5 px-2.5 text-right font-num text-zinc-600">{formatCurrency(r.endingBalance, cur)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -182,13 +185,13 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
               <div className="border-t border-zinc-400 pt-1 text-zinc-600">{loan.customerName}</div>
             </div>
             <div className="space-y-10">
-              <div className="font-semibold">ພະນັກງານສິນເຊື່ອ / ຜູ້ກວດກາ</div>
+              <div className="font-semibold">ພະນັກງານສິນເຊື່ອ</div>
               <div className="border-t border-zinc-400 pt-1 text-zinc-600">{loan.officerName}</div>
             </div>
             <div className="space-y-10">
-              <div className="font-semibold">ຜູ້ອະນຸມັດສິນເຊື່ອ</div>
+              <div className="font-semibold">ຜູ້ຈັດການສາຂາ</div>
               <div className="border-t border-zinc-400 pt-1 text-zinc-600">
-                {loan.approvedBy || 'ຜູ້ຈັດການສາຂາ'}
+                ຜູ້ຈັດການສາຂາ
               </div>
             </div>
           </div>

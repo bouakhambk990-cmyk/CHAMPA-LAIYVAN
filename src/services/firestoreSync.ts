@@ -19,12 +19,20 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AuditEntry,
+  CurrencyCode,
   LoanContract,
   ResetDataScope,
   WorkspaceMember,
   WorkspaceMemberRole,
   WorkspaceMeta,
 } from '../types/loan';
+import {
+  buildLegacyLoanIdMap,
+  convertLegacyLoanId,
+  isLegacyLoanId,
+  replaceLegacyLoanIdsInText,
+  resolveCurrency,
+} from '../utils/loanMath';
 
 function clampString(val: string, maxLen: number): string {
   return String(val ?? '').trim().slice(0, maxLen);
@@ -358,18 +366,33 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
     updatePayload.customerPhone = clampString(loan.customerPhone, 40) || '020 0000 0000';
     updatePayload.villageDistrict = clampString(loan.villageDistrict, 200) || 'ນະຄອນຫຼວງວຽງຈັນ';
     updatePayload.purpose = clampString(loan.purpose, 250) || 'ທຶນໝູນວຽນ';
+    updatePayload.currency = resolveCurrency(loan.currency);
     updatePayload.principalAmount = Number(loan.principalAmount);
     updatePayload.monthlyInterestRate = Number(loan.monthlyInterestRate);
     updatePayload.termCount = Math.max(1, Math.min(365, Math.round(loan.termCount)));
     updatePayload.interestMethod = loan.interestMethod;
     updatePayload.frequency = loan.frequency;
     updatePayload.startDate = clampString(loan.startDate, 20);
-    updatePayload.dailyPenaltyRate = Number(loan.dailyPenaltyRate ?? 0.15);
+    updatePayload.dailyPenaltyRate = Number(loan.dailyPenaltyRate ?? 0);
+    if (typeof loan.dailyPenaltyAmount === 'number') {
+      updatePayload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
+    }
     if (loan.creditAnalysis) {
       updatePayload.creditAnalysis = loan.creditAnalysis;
     }
     if (loan.collateral) {
       updatePayload.collateral = loan.collateral;
+    }
+    if (loan.isDeleted) {
+      updatePayload.isDeleted = true;
+      if (loan.deletedAt) updatePayload.deletedAt = clampString(loan.deletedAt, 64);
+      if (loan.deletedBy) updatePayload.deletedBy = clampString(loan.deletedBy, 120);
+      if (loan.expiresAt) updatePayload.expiresAt = clampString(loan.expiresAt, 64);
+    } else if (loan.isDeleted === false) {
+      updatePayload.isDeleted = false;
+      updatePayload.deletedAt = deleteField();
+      updatePayload.deletedBy = deleteField();
+      updatePayload.expiresAt = deleteField();
     }
   }
   return updatePayload;
@@ -383,6 +406,7 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     customerPhone: clampString(loan.customerPhone, 40) || '020 0000 0000',
     villageDistrict: clampString(loan.villageDistrict, 200) || 'ນະຄອນຫຼວງວຽງຈັນ',
     purpose: clampString(loan.purpose, 250) || 'ທຶນໝູນວຽນ',
+    currency: resolveCurrency(loan.currency),
     principalAmount: Number(loan.principalAmount),
     monthlyInterestRate: Number(loan.monthlyInterestRate),
     termCount: Math.max(1, Math.min(365, Math.round(loan.termCount))),
@@ -395,7 +419,7 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     totalInterestPaid: Number(loan.totalInterestPaid ?? 0),
     totalPrincipalPaid: Number(loan.totalPrincipalPaid ?? 0),
     totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
-    dailyPenaltyRate: Number(loan.dailyPenaltyRate ?? 0.15),
+    dailyPenaltyRate: Number(loan.dailyPenaltyRate ?? 0),
     schedule: loan.schedule.slice(0, 365).map((r) => ({
       installmentNo: r.installmentNo,
       dueDate: r.dueDate,
@@ -413,6 +437,9 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     updatedAt: serverTimestamp(),
   };
 
+  if (typeof loan.dailyPenaltyAmount === 'number') {
+    payload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
+  }
   if (typeof loan.earlyPayoffClosed === 'boolean') {
     payload.earlyPayoffClosed = loan.earlyPayoffClosed;
   }
@@ -436,6 +463,18 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
   }
   if (loan.approvedAt) {
     payload.approvedAt = clampString(loan.approvedAt, 64);
+  }
+  if (typeof loan.isDeleted === 'boolean') {
+    payload.isDeleted = loan.isDeleted;
+  }
+  if (loan.isDeleted && loan.deletedAt) {
+    payload.deletedAt = clampString(loan.deletedAt, 64);
+  }
+  if (loan.isDeleted && loan.deletedBy) {
+    payload.deletedBy = clampString(loan.deletedBy, 120);
+  }
+  if (loan.isDeleted && loan.expiresAt) {
+    payload.expiresAt = clampString(loan.expiresAt, 64);
   }
   return payload;
 }
@@ -481,6 +520,40 @@ export async function deleteCloudLoan(workspaceId: string, loanId: string): Prom
   }
 }
 
+export async function softDeleteCloudLoan(
+  workspaceId: string,
+  loanId: string,
+  params: { deletedAt: string; deletedBy: string; expiresAt: string }
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/loans/${loanId}`;
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanId), {
+      isDeleted: true,
+      deletedAt: clampString(params.deletedAt, 64),
+      deletedBy: clampString(params.deletedBy, 120) || 'Admin',
+      expiresAt: clampString(params.expiresAt, 64),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function restoreCloudLoan(workspaceId: string, loanId: string): Promise<void> {
+  const path = `workspaces/${workspaceId}/loans/${loanId}`;
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanId), {
+      isDeleted: false,
+      deletedAt: deleteField(),
+      deletedBy: deleteField(),
+      expiresAt: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEntry): Promise<void> {
   const path = `workspaces/${workspaceId}/auditLogs/${entry.id}`;
   try {
@@ -489,6 +562,7 @@ export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEnt
       summary: clampString(entry.summary, 300),
       officerName: clampString(entry.officerName, 120),
       officerRole: clampString(entry.officerRole, 120),
+      currency: resolveCurrency(entry.currency),
       amount: typeof entry.amount === 'number' ? entry.amount : deleteField(),
     });
   } catch (error) {
@@ -516,6 +590,7 @@ function serializeAuditForCreate(entry: AuditEntry, ownerId: string) {
     loanId: clampString(entry.loanId, 64),
     customerName: clampString(entry.customerName, 150),
     summary: clampString(entry.summary, 300),
+    currency: resolveCurrency(entry.currency),
     createdAt: serverTimestamp(),
   };
   if (typeof entry.amount === 'number') {
@@ -639,6 +714,123 @@ export async function resetCloudWorkspaceData(
   }
 }
 
+function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContract {
+  return {
+    id: (raw.id as string) ?? docId,
+    customerName: raw.customerName as string,
+    customerPhone: raw.customerPhone as string,
+    villageDistrict: raw.villageDistrict as string,
+    purpose: raw.purpose as string,
+    currency: resolveCurrency(raw.currency as CurrencyCode | undefined),
+    principalAmount: raw.principalAmount as number,
+    monthlyInterestRate: raw.monthlyInterestRate as number,
+    termCount: raw.termCount as number,
+    interestMethod: raw.interestMethod as LoanContract['interestMethod'],
+    frequency: raw.frequency as LoanContract['frequency'],
+    startDate: raw.startDate as string,
+    createdAt: toIsoString(raw.createdAt),
+    createdBy: raw.createdBy as string,
+    officerName: raw.officerName as string,
+    schedule: (raw.schedule as LoanContract['schedule']) ?? [],
+    status: raw.status as LoanContract['status'],
+    totalInterestPaid: (raw.totalInterestPaid as number) ?? 0,
+    totalPrincipalPaid: (raw.totalPrincipalPaid as number) ?? 0,
+    totalLateFeePaid: (raw.totalLateFeePaid as number) ?? 0,
+    dailyPenaltyRate: (raw.dailyPenaltyRate as number) ?? 0.15,
+    dailyPenaltyAmount:
+      typeof raw.dailyPenaltyAmount === 'number' ? raw.dailyPenaltyAmount : undefined,
+    earlyPayoffClosed: raw.earlyPayoffClosed as boolean | undefined,
+    earlyPayoffRebate: raw.earlyPayoffRebate as number | undefined,
+    creditAnalysis: raw.creditAnalysis as LoanContract['creditAnalysis'],
+    collateral: raw.collateral as LoanContract['collateral'],
+    approvalStatus: raw.approvalStatus as LoanContract['approvalStatus'],
+    reviewedBy: raw.reviewedBy as string | undefined,
+    approvedBy: raw.approvedBy as string | undefined,
+    approvedAt: raw.approvedAt as string | undefined,
+    isDeleted: raw.isDeleted === true,
+    deletedAt: typeof raw.deletedAt === 'string' ? raw.deletedAt : undefined,
+    deletedBy: typeof raw.deletedBy === 'string' ? raw.deletedBy : undefined,
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : undefined,
+  };
+}
+
+export async function migrateCloudLegacyLoanIds(
+  workspaceId: string,
+  ownerId: string
+): Promise<{ migratedLoans: number; migratedAudits: number }> {
+  const path = `workspaces/${workspaceId}`;
+  try {
+    const [loansSnap, auditsSnap] = await Promise.all([
+      getDocs(collection(db, 'workspaces', workspaceId, 'loans')),
+      getDocs(collection(db, 'workspaces', workspaceId, 'auditLogs')),
+    ]);
+
+    const allLoans = loansSnap.docs.map((d) => mapRawLoanDoc(d.id, d.data()));
+    const idMap = buildLegacyLoanIdMap(allLoans);
+    const legacyLoanDocs = loansSnap.docs.filter((d) => isLegacyLoanId(d.id));
+
+    const writeOps: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+    const oldLoanRefs: DocumentReference[] = [];
+
+    for (const oldDoc of legacyLoanDocs) {
+      const loanObj = mapRawLoanDoc(oldDoc.id, oldDoc.data());
+      const nextId = idMap[loanObj.id] ?? convertLegacyLoanId(loanObj.id);
+      const migratedLoan: LoanContract = { ...loanObj, id: nextId };
+      const newRef = doc(db, 'workspaces', workspaceId, 'loans', nextId);
+      const originalOwnerId =
+        typeof oldDoc.data()?.ownerId === 'string' && oldDoc.data().ownerId
+          ? String(oldDoc.data().ownerId)
+          : ownerId;
+      writeOps.push((b) => b.set(newRef, serializeLoanForCreate(migratedLoan, originalOwnerId)));
+      oldLoanRefs.push(oldDoc.ref);
+    }
+
+    let migratedAudits = 0;
+    for (const auditDoc of auditsSnap.docs) {
+      const raw = auditDoc.data();
+      const rawLoanId = String(raw.loanId ?? '');
+      const rawSummary = String(raw.summary ?? '');
+      const nextLoanId =
+        idMap[rawLoanId] ?? (isLegacyLoanId(rawLoanId) ? convertLegacyLoanId(rawLoanId) : rawLoanId);
+      const nextSummary = replaceLegacyLoanIdsInText(rawSummary);
+      if (nextLoanId !== rawLoanId || nextSummary !== rawSummary) {
+        migratedAudits += 1;
+        writeOps.push((b) =>
+          b.update(auditDoc.ref, {
+            loanId: clampString(nextLoanId, 64),
+            summary: clampString(nextSummary, 300),
+          })
+        );
+      }
+    }
+
+    const CHUNK = 400;
+    for (let i = 0; i < writeOps.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const op of writeOps.slice(i, i + CHUNK)) {
+        op(batch);
+      }
+      await batch.commit();
+    }
+
+    // Delete old LN- loan documents only AFTER new CP- documents & audit references are safely committed
+    for (let i = 0; i < oldLoanRefs.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const ref of oldLoanRefs.slice(i, i + CHUNK)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    return {
+      migratedLoans: legacyLoanDocs.length,
+      migratedAudits,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export function subscribeWorkspaceLoans(
   workspaceId: string,
   onData: (loans: LoanContract[]) => void,
@@ -653,39 +845,7 @@ export function subscribeWorkspaceLoans(
   return onSnapshot(
     q,
     (snapshot) => {
-      const items: LoanContract[] = snapshot.docs.map((d) => {
-        const raw = d.data();
-        return {
-          id: raw.id ?? d.id,
-          customerName: raw.customerName,
-          customerPhone: raw.customerPhone,
-          villageDistrict: raw.villageDistrict,
-          purpose: raw.purpose,
-          principalAmount: raw.principalAmount,
-          monthlyInterestRate: raw.monthlyInterestRate,
-          termCount: raw.termCount,
-          interestMethod: raw.interestMethod,
-          frequency: raw.frequency,
-          startDate: raw.startDate,
-          createdAt: toIsoString(raw.createdAt),
-          createdBy: raw.createdBy,
-          officerName: raw.officerName,
-          schedule: raw.schedule ?? [],
-          status: raw.status,
-          totalInterestPaid: raw.totalInterestPaid ?? 0,
-          totalPrincipalPaid: raw.totalPrincipalPaid ?? 0,
-          totalLateFeePaid: raw.totalLateFeePaid ?? 0,
-          dailyPenaltyRate: raw.dailyPenaltyRate ?? 0.15,
-          earlyPayoffClosed: raw.earlyPayoffClosed,
-          earlyPayoffRebate: raw.earlyPayoffRebate,
-          creditAnalysis: raw.creditAnalysis,
-          collateral: raw.collateral,
-          approvalStatus: raw.approvalStatus,
-          reviewedBy: raw.reviewedBy,
-          approvedBy: raw.approvedBy,
-          approvedAt: raw.approvedAt,
-        };
-      });
+      const items: LoanContract[] = snapshot.docs.map((d) => mapRawLoanDoc(d.id, d.data()));
       onData(items);
     },
     (error) => {
@@ -725,6 +885,7 @@ export function subscribeWorkspaceAuditLogs(
           customerName: raw.customerName,
           summary: raw.summary,
           amount: raw.amount,
+          currency: resolveCurrency(raw.currency as CurrencyCode | undefined),
           verifiedMethod: raw.verifiedMethod,
           syncedFromOffline: raw.syncedFromOffline,
         };

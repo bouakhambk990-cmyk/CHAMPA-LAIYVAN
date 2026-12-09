@@ -8,6 +8,14 @@ import {
 } from '../utils/loanMath';
 
 export const SEED_LOAN_IDS: readonly string[] = [
+  'CP-2026-0104',
+  'CP-2026-0109',
+  'CP-2026-0115',
+  'CP-2026-0092',
+  'CP-2026-0061',
+  'CP-2026-0122',
+  'CP-2026-0129',
+  'CP-2025-0048',
   'LN-2026-0104',
   'LN-2026-0109',
   'LN-2026-0115',
@@ -102,6 +110,7 @@ function buildSeedContract(
     customerPhone,
     villageDistrict,
     purpose,
+    currency: 'LAK',
     principalAmount,
     monthlyInterestRate,
     termCount,
@@ -125,10 +134,7 @@ function buildSeedContract(
       ltvRatio,
       verified: true,
     },
-    approvalStatus: extra.approvalStatus ?? 'approved',
-    reviewedBy: 'ຜູ້ດູແລລະບົບ',
-    approvedBy: extra.approvalStatus === 'pending_review' ? undefined : 'ຜູ້ດູແລລະບົບ',
-    approvedAt: extra.approvalStatus === 'pending_review' ? undefined : `${startDate}T11:30:00`,
+    approvalStatus: 'approved',
   };
 }
 
@@ -137,7 +143,7 @@ export function createInitialLoans(): LoanContract[] {
 
   return [
     buildSeedContract(
-      'LN-2026-0104',
+      'CP-2026-0104',
       'ນາງ ສົມໃຈ ວົງສະຫວັນ',
       '020 5541 2890',
       'ບ້ານ ໂພນຕ້ອງ, ຈັນທະບູລີ',
@@ -160,7 +166,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0109',
+      'CP-2026-0109',
       'ທ້າວ ວິໄລພອນ ແກ້ວມະນີ',
       '020 7782 1104',
       'ບ້ານ ດົງໂດກ, ໄຊທານີ',
@@ -183,7 +189,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0115',
+      'CP-2026-0115',
       'ນາງ ບົວຄຳ ສີປະເສີດ',
       '020 9914 3302',
       'ຕະຫຼາດເຊົ້າ, ສີສັດຕະນາກ',
@@ -206,7 +212,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0092',
+      'CP-2026-0092',
       'ທ້າວ ຄຳພັນ ລາດຊະວົງ',
       '020 2231 8741',
       'ບ້ານ ທ່າງ່ອນ, ໄຊທານີ',
@@ -229,7 +235,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0061',
+      'CP-2026-0061',
       'ທ້າວ ສີທົນ ພັນທະວົງ',
       '020 5820 4419',
       'ບ້ານ ນາຊາຍທອງ, ນາຊາຍທອງ',
@@ -252,7 +258,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0122',
+      'CP-2026-0122',
       'ນາງ ມະນີວັນ ຈັນທະລາ',
       '020 5510 9921',
       'ບ້ານ ວັດໄຕ, ສີໂຄດຕະບອງ',
@@ -275,7 +281,7 @@ export function createInitialLoans(): LoanContract[] {
       }
     ),
     buildSeedContract(
-      'LN-2026-0129',
+      'CP-2026-0129',
       'ທ້າວ ປະເສີດ ບຸນມາ',
       '020 9123 7781',
       'ບ້ານ ດອນກອຍ, ສີສັດຕະນາກ',
@@ -295,11 +301,10 @@ export function createInitialLoans(): LoanContract[] {
         collateralType: 'land_title',
         collateralDesc: 'ໃບຕາດິນ ບ້ານ ດອນກອຍ ເລກທີ 890/ສສນ',
         collateralValue: 60000000,
-        approvalStatus: 'pending_review',
       }
     ),
     buildSeedContract(
-      'LN-2025-0048',
+      'CP-2025-0048',
       'ນາງ ແສງດາວ ບຸນທະວີ',
       '020 2890 1122',
       'ບ້ານ ໜອງບອນ, ໄຊເສດຖາ',
@@ -334,10 +339,11 @@ export function createInitialAuditLog(): AuditEntry[] {
       officerName: 'ຜູ້ດູແລລະບົບ',
       officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'CREATE_LOAN',
-      loanId: 'LN-2026-0129',
+      loanId: 'CP-2026-0129',
       customerName: 'ທ້າວ ປະເສີດ ບຸນມາ',
-      summary: 'ສົ່ງຄຳຮ້ອງຂໍກູ້ຢືມລໍຖ້າກວດກາ ແລະ ອະນຸມັດ (35,000,000 ₭ · ໃບຕາດິນ)',
+      summary: 'ສ້າງສັນຍາສິນເຊື່ອໃໝ່ພ້ອມໃຊ້ງານ (35,000,000 ₭ · ໃບຕາດິນ)',
       amount: 35000000,
+      currency: 'LAK',
       verifiedMethod: 'SYSTEM',
     },
     {
@@ -347,10 +353,11 @@ export function createInitialAuditLog(): AuditEntry[] {
       officerName: 'ຜູ້ດູແລລະບົບ',
       officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'COLLECT_PAYMENT',
-      loanId: 'LN-2026-0115',
+      loanId: 'CP-2026-0115',
       customerName: 'ນາງ ບົວຄຳ ສີປະເສີດ',
       summary: 'ຮັບຊຳລະງວດທີ 14 (ລາຍວັນ) ຜ່ານເງິນສົດ',
       amount: 206000,
+      currency: 'LAK',
       verifiedMethod: 'PIN',
     },
     {
@@ -360,10 +367,11 @@ export function createInitialAuditLog(): AuditEntry[] {
       officerName: 'ຜູ້ດູແລລະບົບ',
       officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'COLLECT_PAYMENT',
-      loanId: 'LN-2025-0048',
+      loanId: 'CP-2025-0048',
       customerName: 'ນາງ ແສງດາວ ບຸນທະວີ',
       summary: 'ຮັບຊຳລະງວດສຸດທ້າຍ (ງວດທີ 6) ປິດສັນຍາສຳເລັດ',
       amount: 2240000,
+      currency: 'LAK',
       verifiedMethod: 'BIOMETRIC',
     },
     {
@@ -373,10 +381,11 @@ export function createInitialAuditLog(): AuditEntry[] {
       officerName: 'ຜູ້ດູແລລະບົບ',
       officerRole: 'ຜູ້ຈັດການສາຂາ',
       actionType: 'CREATE_LOAN',
-      loanId: 'LN-2026-0122',
+      loanId: 'CP-2026-0122',
       customerName: 'ນາງ ມະນີວັນ ຈັນທະລາ',
       summary: 'ສ້າງສັນຍາສິນເຊື່ອໃໝ່ (ຫຼຸດຕົ້ນຫຼຸດດອກ 6 ເດືອນ, 1.9%/ເດືອນ)',
       amount: 15000000,
+      currency: 'LAK',
       verifiedMethod: 'SYSTEM',
     },
   ];

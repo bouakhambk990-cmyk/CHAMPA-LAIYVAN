@@ -1,0 +1,173 @@
+import { AlertTriangle, Lock, ShieldAlert, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+export interface DeleteConfirmationTarget {
+  title: string;
+  itemCode?: string;
+  itemName: string;
+  itemAmountText?: string;
+  description: string;
+  warningText?: string;
+  confirmButtonLabel?: string;
+  isSoftDelete?: boolean;
+  onConfirm: (verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM') => void | Promise<void>;
+}
+
+interface DeleteConfirmationModalProps {
+  target: DeleteConfirmationTarget | null;
+  isAdminManager: boolean;
+  onCancel: () => void;
+  onRequestPinVerification: () => void;
+}
+
+const CONFIRM_KEYWORD = 'ຢືນຢັນ';
+
+export function DeleteConfirmationModal({
+  target,
+  isAdminManager,
+  onCancel,
+  onRequestPinVerification,
+}: DeleteConfirmationModalProps) {
+  const [confirmInput, setConfirmInput] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (target) {
+      setConfirmInput('');
+      setBusy(false);
+    }
+  }, [target]);
+
+  if (!target || !isAdminManager) return null;
+
+  const isKeywordMatched = confirmInput.trim() === CONFIRM_KEYWORD;
+  const warningMessage =
+    target.warningText ??
+    (target.isSoftDelete
+      ? 'ສັນຍານີ້ຈະຖືກຍ້າຍໄປເກັບໄວ້ໃນຖັງຂີ້ເຫຍື້ອເປັນເວລາ 30 ມື້ (ຫຼັງຄົບ 30 ມື້ຈະຖືກລຶບຖາວອນ ແລະ ການລຶບຖາວອນນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້).'
+      : 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້');
+
+  const handleConfirmClick = async () => {
+    if (!isKeywordMatched || busy) return;
+    setBusy(true);
+    try {
+      await target.onConfirm('SYSTEM');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-confirm-title"
+    >
+      <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5 shadow-xl max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 border border-red-200 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 id="delete-confirm-title" className="text-base font-bold text-zinc-900">
+                {target.title}
+              </h2>
+              <p className="text-xs text-zinc-600 mt-1 leading-relaxed">{target.description}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="ປິດໜ້າຕ່າງຢືນຢັນ"
+            className="btn-tactile w-9 h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Target Item Details */}
+        <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-zinc-500">ລາຍການທີ່ຈະລຶບ</span>
+            {target.itemCode && (
+              <span className="font-num font-semibold text-amber-800">{target.itemCode}</span>
+            )}
+          </div>
+          <div className="text-sm font-bold text-zinc-900">{target.itemName}</div>
+          {target.itemAmountText && (
+            <div className="font-num font-semibold text-zinc-800">
+              ຈຳນວນເງິນ: {target.itemAmountText}
+            </div>
+          )}
+        </div>
+
+        {/* Warning Notice */}
+        <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 flex items-start gap-2.5 text-xs text-red-800">
+          <ShieldAlert className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="leading-relaxed font-semibold">{warningMessage}</div>
+        </div>
+
+        {/* Type Confirmation Keyword OR PIN Verification */}
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="delete-confirm-keyword-input"
+              className="block text-xs font-semibold text-zinc-800"
+            >
+              ພິມຄຳວ່າ <span className="text-red-700 font-bold">"{CONFIRM_KEYWORD}"</span>{' '}
+              ເພື່ອປົດລັອກປຸ່ມລຶບ:
+            </label>
+            <input
+              id="delete-confirm-keyword-input"
+              type="text"
+              value={confirmInput}
+              onChange={(e) => setConfirmInput(e.target.value)}
+              placeholder={`ພິມຄຳວ່າ ${CONFIRM_KEYWORD} ທີ່ນີ້...`}
+              autoComplete="off"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm bg-zinc-50 border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-600 focus:bg-white"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+            <div className="flex-1 h-px bg-zinc-200" />
+            <span>ຫຼື ຢືນຢັນດ້ວຍລະຫັດ PIN</span>
+            <div className="flex-1 h-px bg-zinc-200" />
+          </div>
+
+          <button
+            type="button"
+            onClick={onRequestPinVerification}
+            disabled={busy}
+            className="btn-tactile w-full min-h-[44px] px-4 py-2 text-xs sm:text-sm font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+            <span>ຢືນຢັນດ້ວຍລະຫັດ PIN / ລາຍນິ້ວມື</span>
+          </button>
+        </div>
+
+        {/* Footer Actions */}
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-1 border-t border-zinc-100">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="btn-tactile min-h-[44px] px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+          >
+            ຍົກເລີກ
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmClick}
+            disabled={!isKeywordMatched || busy}
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:bg-zinc-200 disabled:text-zinc-500 rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{target.confirmButtonLabel ?? 'ຢືນຢັນການລຶບ'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

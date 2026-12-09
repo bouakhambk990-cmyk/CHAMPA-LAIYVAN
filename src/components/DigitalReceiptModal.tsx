@@ -1,7 +1,7 @@
 import { Check, CheckCircle2, Copy, Printer, Share2, WifiOff, X } from 'lucide-react';
 import { useState } from 'react';
 import { PaymentReceipt } from '../types/loan';
-import { formatDateTimeLao, formatLAK } from '../utils/loanMath';
+import { formatCurrency, formatDateTimeLao, resolveCurrency } from '../utils/loanMath';
 
 import { ChampaLogo } from './ChampaLogo';
 
@@ -15,6 +15,8 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
 
   if (!receipt) return null;
 
+  const cur = resolveCurrency(receipt.currency);
+
   const receiptText = [
     `ໃບຮັບເງິນດິຈິຕອນ — ຈຳປາ ລາຍວັນ`,
     `ເລກທີໃບບິນ: ${receipt.receiptNo}`,
@@ -22,14 +24,14 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     `ລະຫັດສັນຍາ: ${receipt.loanId}`,
     `ຊື່ລູກຄ້າ: ${receipt.customerName}`,
     `ລາຍການ: ${receipt.installmentLabel}`,
-    `ຕົ້ນທຶນ: ${formatLAK(receipt.principalPaid)}`,
-    `ດອກເບ້ຍ: ${formatLAK(receipt.interestPaid)}`,
+    `ຕົ້ນທຶນ: ${formatCurrency(receipt.principalPaid, cur)}`,
+    `ດອກເບ້ຍ: ${formatCurrency(receipt.interestPaid, cur)}`,
     receipt.lateFeePaid && receipt.lateFeePaid > 0
-      ? `ຄ່າປັບໃໝຊັກຊ້າ: ${formatLAK(receipt.lateFeePaid)}`
+      ? `ຄ່າປັບໃໝຊັກຊ້າ: ${formatCurrency(receipt.lateFeePaid, cur)}`
       : null,
-    receipt.rebateGiven ? `ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ: -${formatLAK(receipt.rebateGiven)}` : null,
-    `ຍອດຊຳລະທັງໝົດ: ${formatLAK(receipt.totalPaid)}`,
-    `ຕົ້ນທຶນຄົງເຫຼືອ: ${formatLAK(receipt.remainingPrincipalAfter)}`,
+    receipt.rebateGiven ? `ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ: -${formatCurrency(receipt.rebateGiven, cur)}` : null,
+    `ຍອດຊຳລະທັງໝົດ: ${formatCurrency(receipt.totalPaid, cur)}`,
+    `ຕົ້ນທຶນຄົງເຫຼືອ: ${formatCurrency(receipt.remainingPrincipalAfter, cur)}`,
     `ຊ່ອງທາງ: ${receipt.channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນຜ່ານທະນາຄານ'}`,
     `ພະນັກງານຮັບເງິນ: ${receipt.officerName}`,
   ]
@@ -137,22 +139,22 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
             </div>
             <div className="flex justify-between gap-2">
               <span className="text-zinc-500">ຊຳລະຕົ້ນທຶນ</span>
-              <span className="font-num text-zinc-900">{formatLAK(receipt.principalPaid)}</span>
+              <span className="font-num text-zinc-900">{formatCurrency(receipt.principalPaid, cur)}</span>
             </div>
             <div className="flex justify-between gap-2">
               <span className="text-zinc-500">ຊຳລະດອກເບ້ຍ</span>
-              <span className="font-num text-zinc-900">{formatLAK(receipt.interestPaid)}</span>
+              <span className="font-num text-zinc-900">{formatCurrency(receipt.interestPaid, cur)}</span>
             </div>
             {typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0 && (
               <div className="flex justify-between gap-2 text-red-700">
                 <span>ຄ່າປັບໃໝຊັກຊ້າ</span>
-                <span className="font-num">+{formatLAK(receipt.lateFeePaid)}</span>
+                <span className="font-num">+{formatCurrency(receipt.lateFeePaid, cur)}</span>
               </div>
             )}
             {typeof receipt.rebateGiven === 'number' && receipt.rebateGiven > 0 && (
               <div className="flex justify-between gap-2 text-emerald-700">
                 <span>ສ່ວນຫຼຸດດອກເບ້ຍປິດບັນຊີ</span>
-                <span className="font-num">-{formatLAK(receipt.rebateGiven)}</span>
+                <span className="font-num">-{formatCurrency(receipt.rebateGiven, cur)}</span>
               </div>
             )}
           </div>
@@ -160,7 +162,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           <div className="border-t border-dashed border-zinc-300 pt-3 flex justify-between items-baseline">
             <span className="font-semibold text-zinc-900">ຍອດຮັບຊຳລະທັງໝົດ</span>
             <span className="text-lg font-bold font-num text-amber-800">
-              {formatLAK(receipt.totalPaid)}
+              {formatCurrency(receipt.totalPaid, cur)}
             </span>
           </div>
 
@@ -168,7 +170,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
             <div className="flex justify-between">
               <span>ຕົ້ນທຶນຄົງເຫຼືອຫຼັງຊຳລະ</span>
               <span className="font-num font-semibold text-zinc-800">
-                {formatLAK(receipt.remainingPrincipalAfter)}
+                {formatCurrency(receipt.remainingPrincipalAfter, cur)}
               </span>
             </div>
             <div className="flex justify-between">

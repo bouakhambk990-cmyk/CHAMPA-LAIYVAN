@@ -124,13 +124,14 @@ service cloud.firestore {
           'totalPrincipalPaid', 'schedule', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose',
+          'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
           'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
           'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
-          'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate',
+          'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate', 'dailyPenaltyAmount',
           'earlyPayoffClosed', 'earlyPayoffRebate', 'creditAnalysis', 'collateral',
-          'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'schedule',
-          'createdAt', 'updatedAt'
+          'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt',
+          'isDeleted', 'deletedAt', 'deletedBy', 'expiresAt',
+          'schedule', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -138,11 +139,12 @@ service cloud.firestore {
         && data.customerPhone is string && data.customerPhone.size() >= 1 && data.customerPhone.size() <= 40
         && data.villageDistrict is string && data.villageDistrict.size() >= 1 && data.villageDistrict.size() <= 200
         && data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 250
+        && (!('currency' in data) || data.currency in ['LAK', 'THB', 'USD'])
         && data.principalAmount is number && data.principalAmount > 0
         && data.monthlyInterestRate is number && data.monthlyInterestRate >= 0 && data.monthlyInterestRate <= 100
         && data.termCount is int && data.termCount >= 1 && data.termCount <= 365
         && data.interestMethod in ['flat', 'reducing']
-        && data.frequency in ['monthly', 'daily']
+        && data.frequency in ['daily', 'weekly', 'every_10_days', 'every_15_days', 'monthly']
         && data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120
@@ -150,7 +152,8 @@ service cloud.firestore {
         && data.totalInterestPaid is number && data.totalInterestPaid >= 0
         && data.totalPrincipalPaid is number && data.totalPrincipalPaid >= 0
         && (!('totalLateFeePaid' in data) || (data.totalLateFeePaid is number && data.totalLateFeePaid >= 0))
-        && (!('dailyPenaltyRate' in data) || (data.dailyPenaltyRate is number && data.dailyPenaltyRate >= 0 && data.dailyPenaltyRate <= 10))
+        && (!('dailyPenaltyRate' in data) || (data.dailyPenaltyRate is number && data.dailyPenaltyRate >= 0 && data.dailyPenaltyRate <= 100))
+        && (!('dailyPenaltyAmount' in data) || (data.dailyPenaltyAmount is number && data.dailyPenaltyAmount >= 0))
         && (!('earlyPayoffClosed' in data) || data.earlyPayoffClosed is bool)
         && (!('earlyPayoffRebate' in data) || (data.earlyPayoffRebate is number && data.earlyPayoffRebate >= 0))
         && (!('creditAnalysis' in data) || data.creditAnalysis is map)
@@ -159,6 +162,10 @@ service cloud.firestore {
         && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() >= 1 && data.reviewedBy.size() <= 120))
         && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 120))
         && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() >= 8 && data.approvedAt.size() <= 64))
+        && (!('isDeleted' in data) || data.isDeleted is bool)
+        && (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() >= 8 && data.deletedAt.size() <= 64))
+        && (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() >= 1 && data.deletedBy.size() <= 120))
+        && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 64))
         && data.schedule is list && data.schedule.size() >= 1 && data.schedule.size() <= 365 && data.schedule[0] is map
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -171,7 +178,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerId', 'officerId', 'officerName', 'officerRole',
-          'actionType', 'loanId', 'customerName', 'summary', 'amount',
+          'actionType', 'loanId', 'customerName', 'summary', 'amount', 'currency',
           'verifiedMethod', 'syncedFromOffline', 'createdAt'
         ])
         && isValidId(data.id)
@@ -181,12 +188,16 @@ service cloud.firestore {
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
         && data.actionType in [
           'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
-          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'OFFLINE_SYNC', 'RESET_DATA'
+          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN',
+          'SOFT_DELETE_LOAN', 'RESTORE_LOAN', 'PERMANENT_DELETE_LOAN',
+          'AUTO_PURGE_LOAN', 'DELETE_AUDIT', 'DELETE_MEMBER', 'MIGRATE_CONTRACT_IDS',
+          'OFFLINE_SYNC', 'RESET_DATA'
         ]
         && data.loanId is string && data.loanId.size() >= 1 && data.loanId.size() <= 64
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
         && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
         && (!('amount' in data) || (data.amount is number && data.amount >= 0))
+        && (!('currency' in data) || data.currency in ['LAK', 'THB', 'USD'])
         && (!('verifiedMethod' in data) || data.verifiedMethod in ['PIN', 'BIOMETRIC', 'SYSTEM'])
         && (!('syncedFromOffline' in data) || data.syncedFromOffline is bool)
         && data.createdAt is timestamp;
@@ -302,6 +313,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (existing().status != 'closed' || isWorkspaceManagerOrOwner(workspaceId))
+          && (!('isDeleted' in existing()) || existing().isDeleted == false || isWorkspaceManagerOrOwner(workspaceId))
           && (
             isWorkspaceManagerOrOwner(workspaceId) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -335,7 +347,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'customerName', 'summary', 'amount', 'officerName', 'officerRole'
+            'loanId', 'customerName', 'summary', 'amount', 'currency', 'officerName', 'officerRole'
           ]);
         allow delete: if isValidId(auditId) && isWorkspaceManagerOrOwner(workspaceId);
       }
