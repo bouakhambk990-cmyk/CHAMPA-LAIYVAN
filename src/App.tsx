@@ -767,7 +767,6 @@ export default function App() {
   const handleCreateLoan = async (newLoan: LoanContract) => {
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(newLoan.currency);
-    setLocalLoans((prev) => [newLoan, ...prev]);
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -785,6 +784,7 @@ export default function App() {
     };
 
     if (isOfflineMode) {
+      setLocalLoans((prev) => [newLoan, ...prev]);
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
@@ -799,17 +799,24 @@ export default function App() {
         },
         ...prev,
       ]);
-    } else {
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-      if (cloudUser && activeWorkspaceId) {
-        try {
-          await createCloudLoan(activeWorkspaceId, cloudUser.uid, newLoan);
-          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-        } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
-        }
+      showToast(`ບັນທຶກສັນຍາ ${newLoan.id} ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    if (cloudUser && activeWorkspaceId) {
+      try {
+        await createCloudLoan(activeWorkspaceId, cloudUser.uid, newLoan);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setCloudError(message);
+        throw new Error(message);
       }
     }
+
+    setLocalLoans((prev) => [newLoan, ...prev]);
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    showToast(`ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${newLoan.id} ສຳເລັດແລ້ວ`);
   };
 
   const handleProceedPaymentPin = (
