@@ -28,34 +28,35 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="contract-print-title"
     >
-      <div className="w-full max-w-3xl bg-white rounded-2xl border border-zinc-200 overflow-hidden shadow-xl my-auto max-h-[92vh] flex flex-col">
+      <div className="w-[95vw] sm:w-full max-w-3xl bg-white rounded-2xl border border-zinc-200 overflow-hidden shadow-xl my-auto max-h-[88vh] sm:max-h-[92vh] flex flex-col">
         {/* Modal Header (hidden during print) */}
         <div className="p-4 border-b border-zinc-200 flex items-center justify-between gap-3 print:hidden">
-          <div>
-            <h2 id="contract-print-title" className="text-base font-bold text-zinc-900">
+          <div className="min-w-0">
+            <h2 id="contract-print-title" className="text-sm sm:text-base font-bold text-zinc-900">
               ສັນຍາເງິນກູ້ຢືມສະບັບທາງການ (ພ້ອມພິມ)
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5 font-num">{loan.id}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => window.print()}
-              className="btn-tactile min-h-[40px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-3.5 sm:px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Printer className="w-4 h-4 text-amber-300" aria-hidden="true" />
-              <span>ພິມສັນຍາ / ບັນທຶກ PDF</span>
+              <Printer className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">ພິມສັນຍາ / ບັນທຶກ PDF</span>
+              <span className="sm:hidden">ພິມສັນຍາ</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="ປິດ"
-              className="btn-tactile w-10 h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+              className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 cursor-pointer"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -63,7 +64,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
         </div>
 
         {/* Printable Document Body */}
-        <div className="p-6 sm:p-8 overflow-y-auto space-y-6 text-sm text-zinc-900">
+        <div className="p-4 sm:p-8 overflow-y-auto overscroll-contain space-y-6 text-sm text-zinc-900">
           {/* Official Header */}
           <div className="flex items-start justify-between gap-4 border-b border-zinc-300 pb-4">
             <div className="flex items-center gap-3">
@@ -152,34 +153,36 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
           {/* Amortization Schedule Compact */}
           <div>
             <div className="text-xs font-bold mb-2">ຕາຕະລາງຜ່ອນຊຳລະປະກອບສັນຍາ</div>
-            <table className="w-full text-left border-collapse border border-zinc-200 text-xs">
-              <thead className="bg-zinc-50">
-                <tr>
-                  <th className="py-2 px-2.5 border-b border-zinc-200">ງວດ</th>
-                  <th className="py-2 px-2.5 border-b border-zinc-200">ວັນຄົບກຳນົດ</th>
-                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຕົ້ນທຶນ</th>
-                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ດອກເບ້ຍ</th>
-                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ລວມຕ້ອງຊຳລະ</th>
-                  <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຍອດຄົງເຫຼືອ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {loan.schedule.map((r) => (
-                  <tr key={r.installmentNo}>
-                    <td className="py-1.5 px-2.5 font-num">#{r.installmentNo}</td>
-                    <td className="py-1.5 px-2.5 font-num">{formatDateLao(r.dueDate)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num">{formatCurrency(r.principalDue, cur)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num">{formatCurrency(r.interestDue, cur)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num font-semibold">{formatCurrency(r.totalDue, cur)}</td>
-                    <td className="py-1.5 px-2.5 text-right font-num text-zinc-600">{formatCurrency(r.endingBalance, cur)}</td>
+            <div className="overflow-x-auto overscroll-contain border border-zinc-200 rounded-lg">
+              <table className="w-full min-w-[540px] text-left border-collapse text-xs">
+                <thead className="bg-zinc-50">
+                  <tr>
+                    <th className="py-2 px-2.5 border-b border-zinc-200">ງວດ</th>
+                    <th className="py-2 px-2.5 border-b border-zinc-200">ວັນຄົບກຳນົດ</th>
+                    <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຕົ້ນທຶນ</th>
+                    <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ດອກເບ້ຍ</th>
+                    <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ລວມຕ້ອງຊຳລະ</th>
+                    <th className="py-2 px-2.5 border-b border-zinc-200 text-right">ຍອດຄົງເຫຼືອ</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {loan.schedule.map((r) => (
+                    <tr key={r.installmentNo}>
+                      <td className="py-1.5 px-2.5 font-num">#{r.installmentNo}</td>
+                      <td className="py-1.5 px-2.5 font-num whitespace-nowrap">{formatDateLao(r.dueDate)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-num whitespace-nowrap">{formatCurrency(r.principalDue, cur)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-num whitespace-nowrap">{formatCurrency(r.interestDue, cur)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-num font-semibold whitespace-nowrap">{formatCurrency(r.totalDue, cur)}</td>
+                      <td className="py-1.5 px-2.5 text-right font-num text-zinc-600 whitespace-nowrap">{formatCurrency(r.endingBalance, cur)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Signatures */}
-          <div className="grid grid-cols-3 gap-4 pt-6 text-center text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-4 pt-6 text-center text-xs print:grid-cols-3">
             <div className="space-y-10">
               <div className="font-semibold">ລາຍເຊັນຜູ້ກູ້ຢືມ</div>
               <div className="border-t border-zinc-400 pt-1 text-zinc-600">{loan.customerName}</div>

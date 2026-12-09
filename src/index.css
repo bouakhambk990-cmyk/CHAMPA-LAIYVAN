@@ -6,20 +6,27 @@
     --font-mono: "JetBrains Mono", "Phetsarath", "Noto Sans Lao", ui-monospace, monospace;
   }
 
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f7f6f2;
     color: #18181b;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
 .font-num {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* Modern Tactile Button System matching Champa Gold & Charcoal Ink aesthetic */

@@ -98,7 +98,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="btn-tactile min-h-[42px] px-3.5 py-2 bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-tactile min-h-[44px] px-3.5 py-2 bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-4 h-4 text-amber-700" aria-hidden="true" />
             <span>ດາວໂຫຼດ CSV</span>
@@ -106,7 +106,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
           <button
             type="button"
             onClick={() => window.print()}
-            className="btn-tactile min-h-[42px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+            className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-4 h-4 text-amber-300" aria-hidden="true" />
             <span>ພິມບົດລາຍງານ</span>
@@ -129,7 +129,7 @@ export function ReportsView({ loans }: ReportsViewProps) {
                   key={cur}
                   type="button"
                   onClick={() => setSelectedCurrency(cur)}
-                  className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                  className={`px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                     effectiveCurrency === cur
                       ? 'bg-white text-zinc-900 shadow-xs'
                       : 'text-zinc-600 hover:text-zinc-900'
@@ -276,8 +276,8 @@ export function ReportsView({ loans }: ReportsViewProps) {
           </p>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto overscroll-contain">
+          <table className="w-full min-w-[640px] text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-600">
                 <th className="py-3 px-4">ຊ່ວງອາຍຸໜີ້</th>

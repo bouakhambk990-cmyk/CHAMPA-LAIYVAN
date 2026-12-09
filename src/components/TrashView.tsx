@@ -78,7 +78,7 @@ export function TrashView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ຄົ້ນຫາລະຫັດ CP-..., ຊື່ລູກຄ້າ, ເບີໂທ..."
-              className="w-full pl-9 pr-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full pl-9 pr-3 py-2.5 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
           <div className="text-xs text-zinc-500">
@@ -162,11 +162,11 @@ export function TrashView({
                   </div>
 
                   {isAdminManager && (
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => onRestoreLoan(loan)}
-                        className="btn-tactile min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="btn-tactile flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 text-xs sm:text-sm font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>ກູ້ຄືນ</span>
@@ -174,7 +174,7 @@ export function TrashView({
                       <button
                         type="button"
                         onClick={() => onPermanentDeleteLoan(loan)}
-                        className="btn-tactile min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="btn-tactile flex-1 sm:flex-none min-h-[44px] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>ລຶບຖາວອນ</span>

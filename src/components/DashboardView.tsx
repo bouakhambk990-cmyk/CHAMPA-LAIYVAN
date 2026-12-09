@@ -60,7 +60,7 @@ function MultiCurrencyKpiValue({
   if (activeCurrencies.length <= 1) {
     const cur = activeCurrencies[0] ?? 'LAK';
     return (
-      <div className={`text-xl sm:text-2xl font-bold font-num ${colorClass}`}>
+      <div className={`text-xl sm:text-2xl font-bold font-num tabular-nums break-words ${colorClass}`}>
         {formatCurrency(totals[cur], cur)}
       </div>
     );
@@ -68,11 +68,11 @@ function MultiCurrencyKpiValue({
   return (
     <div className="space-y-1">
       {activeCurrencies.map((cur) => (
-        <div key={cur} className="flex items-baseline justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+        <div key={cur} className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 shrink-0">
             {cur}
           </span>
-          <span className={`text-base sm:text-lg font-bold font-num ${colorClass}`}>
+          <span className={`text-base sm:text-lg font-bold font-num tabular-nums break-words text-right ${colorClass}`}>
             {formatCurrency(totals[cur], cur)}
           </span>
         </div>
@@ -321,11 +321,11 @@ export function DashboardView({
                 {urgentNotifications.map(({ loan, next, daysDelta }) => (
                   <div
                     key={loan.id}
-                    className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-[#FAF9F5] border border-amber-200/60"
+                    className="flex items-center justify-between gap-3 py-3 px-3.5 rounded-xl bg-[#FAF9F5] border border-amber-200/60"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-sm font-medium text-zinc-900 truncate">
-                        <span className="truncate">{loan.customerName}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-zinc-900">
+                        <span className="break-words">{loan.customerName}</span>
                         <span className="text-zinc-400" aria-hidden="true">·</span>
                         <span className="font-num text-xs text-zinc-500 shrink-0">{loan.id}</span>
                       </div>
@@ -334,7 +334,7 @@ export function DashboardView({
                         {next && (
                           <>
                             <span className="text-zinc-300" aria-hidden="true">·</span>
-                            <span className="text-xs text-zinc-600 font-num">
+                            <span className="text-xs text-zinc-600 font-num tabular-nums">
                               ງວດ {next.installmentNo}: {formatCurrency(next.totalDue, resolveCurrency(loan.currency))}
                             </span>
                           </>
@@ -344,7 +344,7 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() => onCollectPayment(loan)}
-                      className="btn-tactile px-3.5 py-2 min-h-[40px] bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                      className="btn-tactile px-3.5 py-2 min-h-[44px] bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       ຮັບຊຳລະ
                     </button>
@@ -388,17 +388,17 @@ export function DashboardView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ຄົ້ນຫາລະຫັດສັນຍາ (CP-...), ຊື່ລູກຄ້າ, ເບີໂທ..."
-              className="w-full pl-9 pr-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full pl-9 pr-3 py-2.5 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-xl overflow-x-auto">
+          <div className="flex items-center gap-1.5 p-1 bg-zinc-100 rounded-xl overflow-x-auto">
             {filterButtons.map((btn) => (
               <button
                 key={btn.key}
                 type="button"
                 onClick={() => setStatusFilter(btn.key)}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3.5 py-2 min-h-[44px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   statusFilter === btn.key
                     ? 'bg-white text-zinc-900 shadow-xs'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -563,7 +563,7 @@ export function DashboardView({
             </div>
 
             {/* Mobile Single-Column Card List View */}
-            <div className="lg:hidden divide-y divide-zinc-200">
+            <div className="lg:hidden grid grid-cols-1 divide-y divide-zinc-200">
               {filteredLoans.map((loan) => {
                 const cur = resolveCurrency(loan.currency);
                 const next = getNextUnpaidInstallment(loan);
@@ -572,49 +572,51 @@ export function DashboardView({
                 const paidCount = loan.schedule.filter((s) => s.status === 'paid').length;
 
                 return (
-                  <div key={loan.id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-zinc-900 truncate">
+                  <div key={loan.id} className="p-4 space-y-3.5">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-base text-zinc-900 break-words leading-snug">
                           {loan.customerName}
                         </div>
-                        <div className="text-xs text-zinc-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span className="font-num">{loan.id}</span>
+                        <div className="text-xs text-zinc-500 mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="font-num tabular-nums">{loan.id}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-semibold text-zinc-700">{cur}</span>
                           <span aria-hidden="true">·</span>
                           <span>{loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-num">
+                          <span className="font-num tabular-nums">
                             {paidCount}/{loan.termCount} ງວດ
                           </span>
                         </div>
                       </div>
-                      <StatusText status={loan.status} daysDelta={daysDelta} />
+                      <div className="shrink-0">
+                        <StatusText status={loan.status} daysDelta={daysDelta} />
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 text-xs pt-1">
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-zinc-500">ຕົ້ນທຶນຄົງຄ້າງ</div>
-                        <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
+                        <div className="font-num tabular-nums font-bold text-sm text-zinc-900 mt-0.5 break-words">
                           {formatCurrency(remPrincipal, cur)}
                         </div>
                       </div>
-                      <div>
-                        <div className="text-zinc-500">
+                      <div className="min-w-0">
+                        <div className="text-zinc-50 truncate">
                           {next ? `ງວດທີ ${next.installmentNo} (${formatDateLao(next.dueDate)})` : 'ສະຖານະ'}
                         </div>
-                        <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
+                        <div className="font-num tabular-nums font-bold text-sm text-zinc-900 mt-0.5 break-words">
                           {next ? formatCurrency(next.totalDue, cur) : 'ປິດບັນຊີແລ້ວ'}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       <button
                         type="button"
                         onClick={() => onInspectLoan(loan)}
-                        className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 rounded-xl whitespace-nowrap cursor-pointer"
+                        className="btn-tactile flex-1 min-w-[130px] min-h-[44px] px-3.5 py-2.5 text-xs font-medium text-zinc-700 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 rounded-xl whitespace-nowrap cursor-pointer"
                       >
                         ເບິ່ງຕາຕະລາງ
                       </button>
@@ -623,14 +625,14 @@ export function DashboardView({
                           <button
                             type="button"
                             onClick={() => onCollectPayment(loan)}
-                            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl whitespace-nowrap cursor-pointer"
+                            className="btn-tactile flex-1 min-w-[130px] min-h-[44px] px-3.5 py-2.5 text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl whitespace-nowrap cursor-pointer"
                           >
                             ຮັບຊຳລະເງິນ
                           </button>
                           <button
                             type="button"
                             onClick={() => onEarlyPayoff(loan)}
-                            className="btn-tactile w-full min-h-[44px] px-3 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl whitespace-nowrap cursor-pointer"
+                            className="btn-tactile w-full min-h-[44px] px-3.5 py-2.5 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl whitespace-nowrap cursor-pointer"
                           >
                             ຊຳລະປິດບັນຊີກ່ອນກຳນົດ
                           </button>
@@ -640,7 +642,7 @@ export function DashboardView({
                         <button
                           type="button"
                           onClick={() => onEditLoan(loan)}
-                          className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="btn-tactile flex-1 min-h-[44px] px-3.5 py-2.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ແກ້ໄຂ</span>
@@ -650,7 +652,7 @@ export function DashboardView({
                         <button
                           type="button"
                           onClick={() => onDeleteLoan(loan)}
-                          className="btn-tactile flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          className="btn-tactile flex-1 min-h-[44px] px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ລຶບ</span>

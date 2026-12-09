@@ -1823,7 +1823,7 @@ export default function App() {
   const activeTitle = navItems.find((n) => n.key === activeTab)?.label ?? 'ພາບລວມ';
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] text-zinc-900 flex">
+    <div className="min-h-screen bg-[#F7F6F2] text-zinc-900 flex overflow-x-clip max-w-full">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-zinc-200/90 z-30">
         <div className="h-16 px-4 flex items-center gap-3 border-b border-zinc-200/90">
@@ -1935,19 +1935,21 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Top Bar (Compact 52px on Mobile, 64px on Desktop) */}
-        <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-xs border-b border-zinc-200/90 px-4 sm:px-6 flex items-center justify-between gap-4 print:hidden">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ChampaLogo size={30} className="lg:hidden shrink-0" />
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 max-w-full">
+        {/* Top Bar (Compact 56px on Mobile, 64px on Desktop) */}
+        <header className="sticky top-0 z-20 min-h-[56px] lg:h-16 bg-white/95 backdrop-blur-xs border-b border-zinc-200/90 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <ChampaLogo size={28} className="lg:hidden shrink-0" />
             <span className="lg:hidden font-bold text-sm text-zinc-900 whitespace-nowrap tracking-tight">
               ຈຳປາ ລາຍວັນ
             </span>
-            <span className="lg:hidden text-zinc-300" aria-hidden="true">/</span>
-            <span className="text-sm font-semibold text-zinc-800 truncate">{activeTitle}</span>
+            <span className="hidden sm:inline lg:hidden text-zinc-300" aria-hidden="true">/</span>
+            <span className="hidden sm:inline text-sm font-semibold text-zinc-800 truncate">
+              {activeTitle}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact />
 
             {/* Cloud Sync Status / Connect Button */}
@@ -1955,18 +1957,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('audit')}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-xl bg-amber-50 border border-amber-200 text-zinc-900 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl bg-amber-50 border border-amber-200 text-zinc-900 whitespace-nowrap cursor-pointer"
               >
-                <Cloud className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                <Cloud className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Cloud Sync</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleSignInGoogle}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-50 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-50 whitespace-nowrap cursor-pointer"
               >
-                <CloudOff className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                <CloudOff className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
                 <span className="hidden sm:inline">ເຊື່ອມຕໍ່ Cloud</span>
                 <span className="sm:hidden">Cloud</span>
               </button>
@@ -1977,7 +1979,7 @@ export default function App() {
               type="button"
               onClick={() => setIsOfflineMode((prev) => !prev)}
               title="ສະຫຼັບໂໝດອອນລາຍ / ອອບລາຍ"
-              className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
+              className={`btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
                 isOfflineMode
                   ? 'bg-amber-50 border-amber-300 text-amber-900'
                   : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
@@ -1985,12 +1987,12 @@ export default function App() {
             >
               {isOfflineMode ? (
                 <>
-                  <WifiOff className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
-                  <span>ອອບລາຍ</span>
+                  <WifiOff className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                  <span className="hidden xs:inline sm:inline">ອອບລາຍ</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                  <Wifi className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">ອອນລາຍ</span>
                 </>
               )}
@@ -2005,9 +2007,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSyncOfflineQueue}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-xl whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-xl whitespace-nowrap cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">ຊິ້ງຂໍ້ມູນ</span>
               </button>
             )}
@@ -2016,7 +2018,7 @@ export default function App() {
               type="button"
               onClick={() => setIsScreenLocked(true)}
               aria-label="ລັອກໜ້າຈໍ"
-              className="btn-tactile lg:hidden w-9 h-9 flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-700 hover:bg-zinc-50 cursor-pointer"
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2025,18 +2027,18 @@ export default function App() {
 
         {/* Sync / Cloud Notices */}
         {syncNotice && (
-          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium">
+          <div className="mx-3 sm:mx-6 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium">
             {syncNotice}
           </div>
         )}
 
         {cloudError && (
-          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center justify-between gap-3">
-            <span className="break-words">{cloudError}</span>
+          <div className="mx-3 sm:mx-6 mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center justify-between gap-3">
+            <span className="break-words min-w-0">{cloudError}</span>
             <button
               type="button"
               onClick={() => setCloudError(null)}
-              className="text-xs font-semibold text-red-700 hover:underline shrink-0 cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-semibold text-red-700 hover:underline shrink-0 cursor-pointer"
             >
               ປິດ
             </button>
@@ -2045,7 +2047,7 @@ export default function App() {
 
         {/* Prompt to Sign In with Google when not yet authenticated */}
         {authReady && !cloudUser && (
-          <div className="mx-4 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-zinc-950">
               <span className="font-semibold">ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Google:</span>{' '}
               ເພື່ອຢືນຢັນສິດ Admin ສູງສຸດ, ຈັດການລາຍຊື່ຜູ້ໃຊ້ງານ ແລະ ຊິ້ງຂໍ້ມູນຂຶ້ນ Cloud ອັດຕະໂນມັດ.
@@ -2053,7 +2055,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignInGoogle}
-              className="btn-tactile min-h-[40px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
             >
               ເຂົ້າສູ່ລະບົບດ້ວຍ Google
             </button>
@@ -2062,7 +2064,7 @@ export default function App() {
 
         {/* Prompt to upload local data if Cloud workspace is signed in & empty */}
         {cloudUser && cloudLoans !== null && cloudLoans.length === 0 && localLoans.length > 0 && !isOfflineMode && (
-          <div className="mx-4 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-zinc-950">
               <span className="font-semibold">ຖານຂໍ້ມູນ Cloud ຂອງທ່ານຍັງວ່າງຢູ່:</span>{' '}
               ທ່ານສາມາດອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({localLoans.length} ສັນຍາ) ຂຶ້ນ Cloud ເພື່ອເລີ່ມຊິ້ງຫຼາຍເຄື່ອງໄດ້ທັນທີ.
@@ -2071,7 +2073,7 @@ export default function App() {
               type="button"
               onClick={handleUploadLocalToCloud}
               disabled={isCloudBusy}
-              className="btn-tactile min-h-[40px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂໍ້ມູນຂຶ້ນ Cloud'}
             </button>
@@ -2079,7 +2081,7 @@ export default function App() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-3.5 py-4 sm:p-6 pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
           {activeTab === 'dashboard' && (
             <DashboardView
               loans={loans}
@@ -2178,25 +2180,47 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Thumb Tab Bar (58px height; combined mobile sticky = 110px <= 15% cap) */}
+      {/* Mobile Bottom Thumb Tab Bar (always visible, 44px+ touch targets, readable Lao labels) */}
       <nav
         aria-label="ເມນູມືຖື"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-7 items-center print:hidden"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-7 items-stretch min-h-[62px] pb-[env(safe-area-inset-bottom)] px-0.5 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] print:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.key;
+          const badgeCount =
+            item.key === 'notifications'
+              ? dueNotificationCount
+              : item.key === 'trash'
+                ? trashedLoans.length
+                : item.key === 'audit'
+                  ? offlineQueue.length
+                  : 0;
           return (
             <button
               key={item.key}
               type="button"
               onClick={() => setActiveTab(item.key)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium relative active:scale-95 transition-all cursor-pointer ${
-                isActive ? 'text-amber-700 font-semibold' : 'text-zinc-500'
+              aria-current={isActive ? 'page' : undefined}
+              className={`min-h-[58px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-medium relative active:scale-95 transition-all cursor-pointer ${
+                isActive ? 'text-amber-700 font-semibold' : 'text-zinc-500 hover:text-zinc-800'
               }`}
             >
-              <Icon className="w-4.5 h-4.5" aria-hidden="true" />
-              <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-amber-600 rounded-full"
+                />
+              )}
+              <span className="relative inline-flex items-center justify-center">
+                <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                {badgeCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-600 text-white font-num text-[9px] font-bold flex items-center justify-center">
+                    {badgeCount > 99 ? '99+' : badgeCount}
+                  </span>
+                )}
+              </span>
+              <span className="whitespace-nowrap text-center leading-[1.2]">{item.shortLabel}</span>
             </button>
           );
         })}

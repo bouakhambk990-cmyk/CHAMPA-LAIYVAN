@@ -474,7 +474,7 @@ export function LoanSimulatorView({
               setSaveMessage(null);
               customerNameInputRef.current?.focus();
             }}
-            className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-lg whitespace-nowrap cursor-pointer"
+            className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-lg whitespace-nowrap cursor-pointer"
           >
             <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>ສ້າງສັນຍາໃໝ່</span>
@@ -514,7 +514,7 @@ export function LoanSimulatorView({
                   setDuplicateConfirmedKey(null);
                 }}
                 placeholder="ປ້ອນຊື່ ແລະ ນາມສະກຸນລູກຄ້າ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
             </div>
 
@@ -526,7 +526,7 @@ export function LoanSimulatorView({
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="ເຊັ່ນ: 020 xxxx xxxx"
-                  className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
                 />
               </div>
               <div>
@@ -535,7 +535,7 @@ export function LoanSimulatorView({
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
                 />
               </div>
             </div>
@@ -547,7 +547,7 @@ export function LoanSimulatorView({
                 value={villageDistrict}
                 onChange={(e) => setVillageDistrict(e.target.value)}
                 placeholder="ປ້ອນບ້ານ, ເມືອງ, ແຂວງ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
             </div>
 
@@ -558,7 +558,7 @@ export function LoanSimulatorView({
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 placeholder="ປ້ອນຈຸດປະສົງການກູ້ຢືມ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
             </div>
           </div>
@@ -576,7 +576,7 @@ export function LoanSimulatorView({
                   key={code}
                   type="button"
                   onClick={() => handleCurrencyChange(code)}
-                  className={`py-2 px-2 min-h-[40px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                  className={`py-2 px-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                     currency === code
                       ? 'bg-white text-zinc-900 shadow-sm'
                       : 'text-zinc-600 hover:text-zinc-900'
@@ -597,7 +597,7 @@ export function LoanSimulatorView({
               <button
                 type="button"
                 onClick={() => setInterestMethod('reducing')}
-                className={`py-2 px-3 min-h-[40px] text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                className={`py-2 px-3 min-h-[44px] text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                   interestMethod === 'reducing'
                     ? 'bg-white text-zinc-900 shadow-sm'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -628,7 +628,7 @@ export function LoanSimulatorView({
               id="frequency-select"
               value={frequency}
               onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-medium bg-white border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
+              className="w-full px-3 py-2 min-h-[44px] text-sm font-medium bg-white border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
             >
               {FREQUENCY_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
@@ -660,7 +660,7 @@ export function LoanSimulatorView({
                 value={principalInput}
                 onChange={(e) => setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນວົງເງິນກູ້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num font-semibold border border-zinc-200 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num font-semibold border border-zinc-200 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
             </div>
 
@@ -674,7 +674,7 @@ export function LoanSimulatorView({
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
                 placeholder="ເຊັ່ນ: 2.5"
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
               {periodRatePct !== null && frequency !== 'monthly' && (
                 <p className="text-[11px] text-zinc-500 mt-1 font-num">
@@ -693,7 +693,7 @@ export function LoanSimulatorView({
                 value={termCountInput}
                 onChange={(e) => setTermCountInput(sanitizeIntText(e.target.value))}
                 placeholder="ປ້ອນຈຳນວນງວດ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
               {equivalentMonths !== null && (
                 <p className="text-[11px] text-amber-800 mt-1 font-num">
@@ -718,7 +718,7 @@ export function LoanSimulatorView({
                 value={penaltyAmountInput}
                 onChange={(e) => setPenaltyAmountInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນຄ່າປັບໃໝຕໍ່ມື້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
               <p className="text-[11px] text-zinc-500 mt-1 font-num">
                 {penaltyAmount > 0 && penaltyReferenceAmount > 0
@@ -748,7 +748,7 @@ export function LoanSimulatorView({
                     setMonthlyIncomeInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`ປ້ອນລາຍຮັບຕໍ່ເດືອນ (${unitName})`}
-                  className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
                 />
               </div>
               <div>
@@ -763,7 +763,7 @@ export function LoanSimulatorView({
                     setMonthlyExpensesInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`ປ້ອນລາຍຈ່າຍຕໍ່ເດືອນ (${unitName})`}
-                  className="w-full px-3 py-2 min-h-[42px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
                 />
               </div>
             </div>
@@ -781,7 +781,7 @@ export function LoanSimulatorView({
               <select
                 value={collateralType}
                 onChange={(e) => setCollateralType(e.target.value as CollateralType)}
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
               >
                 {Object.entries(COLLATERAL_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -802,7 +802,7 @@ export function LoanSimulatorView({
                     value={collateralDesc}
                     onChange={(e) => setCollateralDesc(e.target.value)}
                     placeholder="ປ້ອນລາຍລະອຽດ ຫຼື ເລກທີເອກະສານຫຼັກຊັບ"
-                    className="w-full px-3 py-2 min-h-[42px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                    className="w-full px-3 py-2 min-h-[44px] text-sm border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -853,7 +853,7 @@ export function LoanSimulatorView({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button
               type="button"
               onClick={handleSimulate}
@@ -1021,8 +1021,8 @@ export function LoanSimulatorView({
                 ປ້ອນວົງເງິນກູ້ຢືມ, ອັດຕາດອກເບ້ຍ ແລະ ຈຳນວນງວດ ເພື່ອສະແດງຕາຕະລາງຜ່ອນຊຳລະອັດຕະໂນມັດ
               </div>
             ) : (
-              <div className="max-h-[460px] overflow-auto">
-                <table className="w-full text-left border-collapse">
+              <div className="max-h-[460px] overflow-x-auto overflow-y-auto overscroll-contain">
+                <table className="w-full min-w-[540px] text-left border-collapse">
                   <thead className="sticky top-0 bg-zinc-50 border-b border-zinc-200 text-xs font-semibold text-zinc-600 z-10">
                     <tr>
                       <th className="py-2.5 px-3">ງວດ</th>

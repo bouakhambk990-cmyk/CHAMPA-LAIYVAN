@@ -67,17 +67,17 @@ export function LoanDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-zinc-950/50 backdrop-blur-xs"
+      className="fixed inset-0 z-40 flex items-center sm:items-stretch justify-center sm:justify-end bg-zinc-950/50 backdrop-blur-xs p-2.5 sm:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-loan-title"
     >
-      <div className="w-full max-w-2xl bg-white h-full flex flex-col border-l border-zinc-200 shadow-xl">
+      <div className="w-[95vw] sm:w-full max-w-2xl bg-white max-h-[88vh] sm:max-h-none sm:h-full flex flex-col rounded-2xl sm:rounded-none border border-zinc-200 sm:border-0 sm:border-l shadow-xl overflow-hidden">
         {/* Header */}
-        <div className="p-5 border-b border-zinc-200 flex items-start justify-between gap-4">
-          <div>
+        <div className="p-4 sm:p-5 border-b border-zinc-200 flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="drawer-loan-title" className="text-lg font-bold text-zinc-900">
+              <h2 id="drawer-loan-title" className="text-base sm:text-lg font-bold text-zinc-900 break-words">
                 {loan.customerName}
               </h2>
               <span className="text-zinc-300" aria-hidden="true">·</span>
@@ -86,19 +86,19 @@ export function LoanDetailDrawer({
               <span className="text-xs font-semibold text-amber-800">{CURRENCY_CONFIG[cur].label}</span>
             </div>
             <div className="text-xs text-zinc-500 mt-1 flex flex-wrap items-center gap-2">
-              <span>{loan.villageDistrict}</span>
+              <span className="break-words">{loan.villageDistrict}</span>
               <span aria-hidden="true">·</span>
               <span className="font-num">{loan.customerPhone}</span>
               <span aria-hidden="true">·</span>
               <StatusText status={loan.status} daysDelta={daysDelta} />
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             {isAdminManager && onEditLoan && (
               <button
                 type="button"
                 onClick={() => onEditLoan(loan)}
-                className="btn-tactile px-3 py-2 min-h-[40px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-tactile px-3 py-2 min-h-[44px] bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>ແກ້ໄຂ</span>
@@ -108,7 +108,7 @@ export function LoanDetailDrawer({
               <button
                 type="button"
                 onClick={() => onDeleteLoan(loan)}
-                className="btn-tactile px-3 py-2 min-h-[40px] bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                className="btn-tactile px-3 py-2 min-h-[44px] bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>ລຶບ</span>
@@ -117,16 +117,17 @@ export function LoanDetailDrawer({
             <button
               type="button"
               onClick={() => onPrintContract(loan)}
-              className="btn-tactile px-3 py-2 min-h-[40px] bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-tactile px-3 py-2 min-h-[44px] bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>ພິມສັນຍາ</span>
+              <span className="hidden sm:inline">ພິມສັນຍາ</span>
+              <span className="sm:hidden">ພິມ</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="ປິດລາຍລະອຽດ"
-              className="btn-tactile w-10 h-10 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
+              className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -134,29 +135,29 @@ export function LoanDetailDrawer({
         </div>
 
         {/* Summary, Risk & Collateral */}
-        <div className="p-5 bg-zinc-50 border-b border-zinc-200 space-y-4">
+        <div className="p-4 sm:p-5 bg-zinc-50 border-b border-zinc-200 space-y-4 overflow-y-auto max-h-[38vh] sm:max-h-none shrink-0 overscroll-contain">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div>
+            <div className="min-w-0">
               <div className="text-zinc-500">ວົງເງິນກູ້ເລີ່ມຕົ້ນ</div>
-              <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
+              <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5 tabular-nums break-words">
                 {formatCurrency(loan.principalAmount, cur)}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-zinc-500">ຕົ້ນທຶນຄົງຄ້າງ</div>
-              <div className="font-num font-semibold text-sm text-blue-800 mt-0.5">
+              <div className="font-num font-semibold text-sm text-blue-800 mt-0.5 tabular-nums break-words">
                 {formatCurrency(remPrincipal, cur)}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-zinc-500">ດອກເບ້ຍຮັບແລ້ວ</div>
-              <div className="font-num font-semibold text-sm text-emerald-700 mt-0.5">
+              <div className="font-num font-semibold text-sm text-emerald-700 mt-0.5 tabular-nums break-words">
                 {formatCurrency(loan.totalInterestPaid, cur)}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-zinc-500">ອັດຕາດອກເບ້ຍ</div>
-              <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5">
+              <div className="font-num font-semibold text-sm text-zinc-900 mt-0.5 tabular-nums">
                 {loan.monthlyInterestRate}% ({loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})
               </div>
             </div>
@@ -233,8 +234,8 @@ export function LoanDetailDrawer({
         </div>
 
         {/* Schedule Table */}
-        <div className="flex-1 overflow-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="flex-1 overflow-x-auto overflow-y-auto overscroll-contain">
+          <table className="w-full min-w-[560px] text-left border-collapse">
             <thead className="sticky top-0 bg-white border-b border-zinc-200 text-xs font-semibold text-zinc-600">
               <tr>
                 <th className="py-2.5 px-4">ງວດ</th>
@@ -294,15 +295,15 @@ export function LoanDetailDrawer({
                     </td>
                     {isAdminManager && (
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-2">
                           {onEditInstallment && (
                             <button
                               type="button"
                               onClick={() => onEditInstallment(loan, row)}
                               title="ແກ້ໄຂງວດຊຳລະ"
-                              className="btn-tactile px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                              className="btn-tactile min-h-[44px] px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>ແກ້ໄຂ</span>
                             </button>
                           )}
@@ -311,9 +312,9 @@ export function LoanDetailDrawer({
                               type="button"
                               onClick={() => onDeleteInstallmentPayment(loan, row)}
                               title="ລຶບປະຫວັດການຊຳລະງວດນີ້"
-                              className="btn-tactile px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                              className="btn-tactile min-h-[44px] px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>ລຶບ</span>
                             </button>
                           )}

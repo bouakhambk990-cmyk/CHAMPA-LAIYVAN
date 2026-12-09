@@ -264,7 +264,7 @@ export function AuditAndSyncView({
                   type="button"
                   onClick={onUploadLocalToCloud}
                   disabled={isCloudBusy}
-                  className="btn-tactile min-h-[42px] px-3.5 py-2 text-xs font-medium rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <UploadCloud className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>ສຳຮອງຂໍ້ມູນຂຶ້ນ Cloud</span>
@@ -272,7 +272,7 @@ export function AuditAndSyncView({
                 <button
                   type="button"
                   onClick={onSignOutGoogle}
-                  className="btn-tactile min-h-[42px] px-3.5 py-2 text-xs font-medium rounded-xl bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-xl bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>ອອກຈາກລະບົບ</span>
@@ -311,7 +311,7 @@ export function AuditAndSyncView({
                 <button
                   type="button"
                   onClick={() => handleCopy(workspaceId, 'ws')}
-                  className="btn-tactile min-h-[38px] px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 rounded-lg text-xs font-medium text-zinc-700 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 rounded-lg text-xs font-medium text-zinc-700 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   {copiedId === 'ws' ? (
                     <>
@@ -330,7 +330,7 @@ export function AuditAndSyncView({
                     type="button"
                     onClick={() => handleCopy(inviteLink, 'link')}
                     title="ສຳເນົາລິ້ງເຊີນເຂົ້າ Workspace"
-                    className="btn-tactile min-h-[38px] px-3 py-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-medium text-amber-900 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="btn-tactile min-h-[44px] px-3 py-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-medium text-amber-900 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     {copiedId === 'link' ? (
                       <>
@@ -378,11 +378,11 @@ export function AuditAndSyncView({
                   value={joinWorkspaceInput}
                   onChange={(e) => setJoinWorkspaceInput(e.target.value)}
                   placeholder="ໃສ່ Workspace ID ເພື່ອລີ້ງກັບເຄື່ອງຫຼັກ..."
-                  className="flex-1 min-w-0 px-3 py-2 min-h-[38px] text-xs font-num bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  className="flex-1 min-w-0 px-3 py-2 min-h-[44px] text-xs font-num bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600"
                 />
                 <button
                   type="submit"
-                  className="btn-tactile min-h-[38px] px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-lg inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-lg inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <Link2 className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
                   <span>ເຊື່ອມຕໍ່</span>
@@ -429,7 +429,7 @@ export function AuditAndSyncView({
                 value={memberNameInput}
                 onChange={(e) => setMemberNameInput(e.target.value)}
                 placeholder="ຊື່ ແລະ ນາມສະກຸນ..."
-                className="px-3 py-2 min-h-[40px] text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="px-3 py-2 min-h-[44px] text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
               <input
                 type="text"
@@ -437,7 +437,7 @@ export function AuditAndSyncView({
                 value={memberIdentifierInput}
                 onChange={(e) => setMemberIdentifierInput(e.target.value)}
                 placeholder="ອີເມວ Google ຫຼື Google UID..."
-                className="px-3 py-2 min-h-[40px] text-xs font-num bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="px-3 py-2 min-h-[44px] text-xs font-num bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600"
               />
               <select
                 value={memberRoleInput}
@@ -445,7 +445,7 @@ export function AuditAndSyncView({
                   setMemberRoleInput(e.target.value as 'manager' | 'reviewer' | 'officer')
                 }
                 aria-label="ເລືອກບົດບາດຜູ້ໃຊ້ໃໝ່"
-                className="px-3 py-2 min-h-[40px] text-xs font-medium bg-white border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                className="px-3 py-2 min-h-[44px] text-xs font-medium bg-white border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
               >
                 <option value="officer">ພະນັກງານພາກສະໜາມ</option>
                 <option value="reviewer">ຜູ້ກວດກາ ແລະ ການເງິນ</option>
@@ -454,7 +454,7 @@ export function AuditAndSyncView({
               <button
                 type="submit"
                 disabled={memberBusy}
-                className="btn-tactile min-h-[40px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-amber-50 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-amber-50 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <UserPlus className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
                 <span>{memberBusy ? 'ກຳລັງເພີ່ມ...' : 'ເພີ່ມຜູ້ໃຊ້'}</span>
@@ -533,7 +533,7 @@ export function AuditAndSyncView({
                             )
                           }
                           aria-label={`ປ່ຽນບົດບາດຂອງ ${member.displayName}`}
-                          className="px-3 py-1.5 min-h-[36px] text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                          className="px-3 py-1.5 min-h-[44px] text-xs font-medium bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
                         >
                           <option value="officer">ພະນັກງານພາກສະໜາມ</option>
                           <option value="reviewer">ຜູ້ກວດກາ ແລະ ການເງິນ</option>
@@ -542,7 +542,7 @@ export function AuditAndSyncView({
                         <button
                           type="button"
                           onClick={() => onDeleteMember(member)}
-                          className="btn-tactile px-2.5 py-1.5 min-h-[36px] text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                          className="btn-tactile px-2.5 py-1.5 min-h-[44px] text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ລຶບ</span>
@@ -594,7 +594,7 @@ export function AuditAndSyncView({
             <button
               type="button"
               onClick={onToggleOfflineMode}
-              className={`btn-tactile min-h-[42px] px-3.5 py-2 text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
+              className={`btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
                 isOfflineMode
                   ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
                   : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
@@ -607,7 +607,7 @@ export function AuditAndSyncView({
               type="button"
               onClick={onSyncNow}
               disabled={offlineQueue.length === 0 || isOfflineMode}
-              className="btn-tactile min-h-[42px] px-4 py-2 text-xs font-medium rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-500 text-amber-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:bg-zinc-200 disabled:text-zinc-500 text-amber-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>ຊິ້ງຂໍ້ມູນດຽວນີ້ ({offlineQueue.length})</span>
@@ -658,7 +658,7 @@ export function AuditAndSyncView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ຄົ້ນຫາຊື່ພະນັກງານ, ລູກຄ້າ, ລະຫັດ CP-..."
-              className="w-full pl-9 pr-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full pl-9 pr-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
             />
           </div>
 
@@ -681,7 +681,7 @@ export function AuditAndSyncView({
                 key={key}
                 type="button"
                 onClick={() => setActionFilter(key)}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 min-h-[44px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   actionFilter === key
                     ? 'bg-white text-zinc-900 shadow-xs'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -749,12 +749,12 @@ export function AuditAndSyncView({
                   </div>
                 </div>
                 {isAdminManager && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     {onEditAuditEntry && (
                       <button
                         type="button"
                         onClick={() => onEditAuditEntry(entry)}
-                        className="btn-tactile px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>ແກ້ໄຂ</span>
@@ -764,7 +764,7 @@ export function AuditAndSyncView({
                       <button
                         type="button"
                         onClick={() => onDeleteAuditEntry(entry)}
-                        className="btn-tactile px-2.5 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>ລຶບ</span>

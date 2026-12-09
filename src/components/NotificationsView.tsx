@@ -82,7 +82,7 @@ export function NotificationsView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-zinc-200/70 rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1.5 p-1 bg-zinc-200/70 rounded-xl overflow-x-auto">
           {[
             { key: 'all', label: `ທັງໝົດ (${alertItems.length})` },
             { key: '3days', label: 'ກ່ອນ 3 ວັນ' },
@@ -93,7 +93,7 @@ export function NotificationsView({
               key={tab.key}
               type="button"
               onClick={() => setWindowFilter(tab.key as AlertWindowFilter)}
-              className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3.5 py-2 min-h-[44px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 windowFilter === tab.key
                   ? 'bg-white text-zinc-900 shadow-xs'
                   : 'text-zinc-600 hover:text-zinc-900'
@@ -165,11 +165,11 @@ export function NotificationsView({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleSendReminder(loan, next.totalDue, next.dueDate, lateFee)}
-                    className={`btn-tactile inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
+                    className={`btn-tactile flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
                       reminderSent
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                         : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
@@ -191,7 +191,7 @@ export function NotificationsView({
                   <button
                     type="button"
                     onClick={() => onCollectPayment(loan)}
-                    className="btn-tactile inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl whitespace-nowrap cursor-pointer"
+                    className="btn-tactile flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl whitespace-nowrap cursor-pointer"
                   >
                     <Banknote className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
                     <span>ຮັບຊຳລະເງິນ</span>

@@ -257,18 +257,18 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-loan-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto shadow-xl"
+        className="w-[95vw] sm:w-full sm:max-w-2xl bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl"
       >
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="edit-loan-title" className="text-lg font-bold text-zinc-900">
+          <div className="min-w-0">
+            <h2 id="edit-loan-title" className="text-base sm:text-lg font-bold text-zinc-900">
               ແກ້ໄຂຂໍ້ມູນສັນຍາ ແລະ ລູກຄ້າ
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5 font-num">{loan.id}</p>
@@ -277,7 +277,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile w-10 h-10 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -297,7 +297,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="ປ້ອນຊື່ ແລະ ນາມສະກຸນ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -308,7 +308,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="ເຊັ່ນ: 020 xxxx xxxx"
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -319,7 +319,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={villageDistrict}
                 onChange={(e) => setVillageDistrict(e.target.value)}
                 placeholder="ປ້ອນບ້ານ, ເມືອງ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -330,7 +330,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 placeholder="ປ້ອນຈຸດປະສົງການກູ້"
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
           </div>
@@ -351,7 +351,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   key={code}
                   type="button"
                   onClick={() => handleCurrencyChange(code)}
-                  className={`py-2 px-2 min-h-[38px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                  className={`py-2 px-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                     currency === code
                       ? 'bg-white text-zinc-900 shadow-sm'
                       : 'text-zinc-600 hover:text-zinc-900'
@@ -375,7 +375,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={principalInput}
                 onChange={(e) => setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນວົງເງິນກູ້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -387,7 +387,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
                 placeholder="ເຊັ່ນ: 2.5"
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -399,7 +399,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={termCountInput}
                 onChange={(e) => setTermCountInput(sanitizeIntText(e.target.value))}
                 placeholder="ປ້ອນຈຳນວນງວດ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -407,7 +407,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={interestMethod}
                 onChange={(e) => setInterestMethod(e.target.value as InterestMethod)}
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               >
                 <option value="reducing">ຫຼຸດຕົ້ນຫຼຸດດອກ (Reducing)</option>
                 <option value="flat">ຄົງທີ່ (Flat Rate)</option>
@@ -418,7 +418,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={frequency}
                 onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               >
                 {Object.entries(FREQUENCY_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -434,7 +434,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
 
@@ -455,7 +455,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setPenaltyAmountInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນຄ່າປັບໃໝຕໍ່ມື້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
               <p className="text-[11px] text-zinc-500 mt-1 font-num">
                 {parsedPenaltyAmount > 0 && penaltyReferenceAmount > 0
@@ -477,7 +477,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={collateralType}
                 onChange={(e) => setCollateralType(e.target.value as CollateralType)}
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               >
                 {Object.entries(COLLATERAL_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -498,7 +498,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setCollateralValueInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນມູນຄ່າປະເມີນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div className="sm:col-span-2">
@@ -508,7 +508,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={collateralDesc}
                 onChange={(e) => setCollateralDesc(e.target.value)}
                 placeholder="ປ້ອນລາຍລະອຽດຫຼັກຊັບຄ້ຳປະກັນ"
-                className="w-full px-3 py-2 min-h-[42px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -523,7 +523,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setMonthlyIncomeInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນລາຍຮັບຕໍ່ເດືອນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
             <div>
@@ -538,7 +538,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setMonthlyExpensesInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນລາຍຈ່າຍຕໍ່ເດືອນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[42px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
           </div>

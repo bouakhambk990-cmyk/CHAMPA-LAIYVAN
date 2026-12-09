@@ -47,22 +47,22 @@ export function ResetDataModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="reset-modal-title"
     >
-      <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-5 max-h-[92vh] overflow-y-auto shadow-xl">
+      <div className="w-[95vw] sm:w-full sm:max-w-lg bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 border border-red-200 flex items-center justify-center shrink-0">
               <Trash2 className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 id="reset-modal-title" className="text-base sm:text-lg font-bold text-zinc-900">
                 ຢືນຢັນການລ້າງຂໍ້ມູນລະບົບ
               </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-zinc-500 mt-0.5 break-words">
                 ຜູ້ດຳເນີນການ: {officer.name} ({officer.role})
               </p>
             </div>
@@ -71,7 +71,7 @@ export function ResetDataModal({
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile w-10 h-10 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -173,7 +173,7 @@ export function ResetDataModal({
             <button
               type="button"
               onClick={() => onRequestPinReset(scope)}
-              className="btn-tactile w-full min-h-[42px] px-4 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-tactile w-full min-h-[44px] px-4 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
               <span>ຫຼື ຢືນຢັນດ້ວຍລະຫັດ PIN / ລາຍນິ້ວມື</span>
