@@ -56,21 +56,21 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-audit-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-[95vw] sm:w-full sm:max-w-md bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl"
+        className="w-[95vw] sm:w-full sm:max-w-md bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="edit-audit-title" className="text-base font-bold text-zinc-900">
               ແກ້ໄຂປະຫວັດລາຍການ
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5 font-num">
+            <p className="text-xs text-zinc-500 mt-0.5 font-num tabular-nums">
               {entry.loanId} · {CURRENCY_CONFIG[cur].label}
             </p>
           </div>
@@ -78,7 +78,7 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/60 border border-white/80 text-zinc-500 hover:text-zinc-900 hover:bg-white cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -92,7 +92,7 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
               required
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           <div>
@@ -105,7 +105,7 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
               value={amountInput}
               onChange={(e) => setAmountInput(formatMoneyInputText(e.target.value, allowDecimals))}
               placeholder={`ປ້ອນຈຳນວນເງິນ (${unitName})`}
-              className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           <div>
@@ -115,7 +115,7 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
               required
               value={officerName}
               onChange={(e) => setOfficerName(e.target.value)}
-              className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           <div>
@@ -125,22 +125,22 @@ export function EditAuditModal({ entry, onClose, onSave }: EditAuditModalProps) 
               required
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-3 border-t border-zinc-200/60">
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile min-h-[44px] px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-medium text-zinc-700 bg-white/75 border border-white/90 hover:bg-white rounded-full cursor-pointer shadow-xs"
           >
             ຍົກເລີກ
           </button>
           <button
             type="submit"
-            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <Save className="w-4 h-4 text-amber-300" aria-hidden="true" />
             <span>ຕົກລົງບັນທຶກ</span>
@@ -245,14 +245,14 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-installment-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-[95vw] sm:w-full sm:max-w-md bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl"
+        className="w-[95vw] sm:w-full sm:max-w-md bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -260,7 +260,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
               ແກ້ໄຂງວດຊຳລະ #{row.installmentNo}
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5 break-words">
-              {loan.customerName} · <span className="font-num">{loan.id}</span> ·{' '}
+              {loan.customerName} · <span className="font-num tabular-nums">{loan.id}</span> ·{' '}
               <span>{CURRENCY_CONFIG[cur].label}</span>
             </p>
           </div>
@@ -268,7 +268,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/60 border border-white/80 text-zinc-500 hover:text-zinc-900 hover:bg-white cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -282,7 +282,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
               required
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           <div>
@@ -290,7 +290,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as InstallmentRow['status'])}
-              className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             >
               <option value="pending">ລໍຖ້າຊຳລະ</option>
               <option value="partial">ຈ່າຍບາງສ່ວນ</option>
@@ -310,7 +310,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
                 setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))
               }
               placeholder={`ປ້ອນຕົ້ນທຶນ (${unitName})`}
-              className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           <div>
@@ -325,7 +325,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
                 setInterestInput(formatMoneyInputText(e.target.value, allowDecimals))
               }
               placeholder={`ປ້ອນດອກເບ້ຍ (${unitName})`}
-              className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+              className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
             />
           </div>
           {(status === 'paid' || status === 'partial') && (
@@ -342,7 +342,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
                     setPaidInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`ປ້ອນຍອດຊຳລະ (${unitName})`}
-                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
                 />
               </div>
               <div>
@@ -357,24 +357,24 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
                     setLateFeeInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`0`}
-                  className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
                 />
               </div>
             </>
           )}
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-3 border-t border-zinc-200/60">
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile min-h-[44px] px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-medium text-zinc-700 bg-white/75 border border-white/90 hover:bg-white rounded-full cursor-pointer shadow-xs"
           >
             ຍົກເລີກ
           </button>
           <button
             type="submit"
-            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <Save className="w-4 h-4 text-amber-300" aria-hidden="true" />
             <span>ຕົກລົງບັນທຶກ</span>

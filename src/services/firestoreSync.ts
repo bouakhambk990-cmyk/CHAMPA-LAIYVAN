@@ -30,6 +30,7 @@ import {
   buildLegacyLoanIdMap,
   convertLegacyLoanId,
   isLegacyLoanId,
+  normalizeCustomIntervalDays,
   replaceLegacyLoanIdsInText,
   resolveCurrency,
 } from '../utils/loanMath';
@@ -386,26 +387,26 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
 
   if (fullEdit) {
     updatePayload.customerName = clampString(loan.customerName, 150);
-    updatePayload.customerPhone = clampString(loan.customerPhone, 40) || '020 0000 0000';
-    updatePayload.villageDistrict = clampString(loan.villageDistrict, 200) || 'ນະຄອນຫຼວງວຽງຈັນ';
-    updatePayload.purpose = clampString(loan.purpose, 250) || 'ທຶນໝູນວຽນ';
+    updatePayload.customerPhone = clampString(loan.customerPhone, 40);
+    updatePayload.villageDistrict = clampString(loan.villageDistrict, 200);
+    updatePayload.purpose = clampString(loan.purpose, 250);
     updatePayload.currency = resolveCurrency(loan.currency);
     updatePayload.principalAmount = Number(loan.principalAmount);
     updatePayload.monthlyInterestRate = Number(loan.monthlyInterestRate);
     updatePayload.termCount = Math.max(1, Math.min(365, Math.round(loan.termCount)));
     updatePayload.interestMethod = loan.interestMethod;
     updatePayload.frequency = loan.frequency;
+    updatePayload.customIntervalDays =
+      loan.frequency === 'custom'
+        ? normalizeCustomIntervalDays(loan.customIntervalDays)
+        : deleteField();
     updatePayload.startDate = clampString(loan.startDate, 20);
     updatePayload.dailyPenaltyRate = Number(loan.dailyPenaltyRate ?? 0);
     if (typeof loan.dailyPenaltyAmount === 'number') {
       updatePayload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
     }
-    if (loan.creditAnalysis) {
-      updatePayload.creditAnalysis = loan.creditAnalysis;
-    }
-    if (loan.collateral) {
-      updatePayload.collateral = loan.collateral;
-    }
+    updatePayload.creditAnalysis = loan.creditAnalysis ? loan.creditAnalysis : deleteField();
+    updatePayload.collateral = loan.collateral ? loan.collateral : deleteField();
     if (loan.isDeleted) {
       updatePayload.isDeleted = true;
       if (loan.deletedAt) updatePayload.deletedAt = clampString(loan.deletedAt, 64);
@@ -426,9 +427,9 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     id: clampString(loan.id, 64),
     ownerId,
     customerName: clampString(loan.customerName, 150),
-    customerPhone: clampString(loan.customerPhone, 40) || '020 0000 0000',
-    villageDistrict: clampString(loan.villageDistrict, 200) || 'ນະຄອນຫຼວງວຽງຈັນ',
-    purpose: clampString(loan.purpose, 250) || 'ທຶນໝູນວຽນ',
+    customerPhone: clampString(loan.customerPhone, 40),
+    villageDistrict: clampString(loan.villageDistrict, 200),
+    purpose: clampString(loan.purpose, 250),
     currency: resolveCurrency(loan.currency),
     principalAmount: Number(loan.principalAmount),
     monthlyInterestRate: Number(loan.monthlyInterestRate),
@@ -448,6 +449,9 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     updatedAt: serverTimestamp(),
   };
 
+  if (loan.frequency === 'custom') {
+    payload.customIntervalDays = normalizeCustomIntervalDays(loan.customIntervalDays);
+  }
   if (typeof loan.dailyPenaltyAmount === 'number') {
     payload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
   }
@@ -729,15 +733,19 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
   return {
     id: (raw.id as string) ?? docId,
     customerName: raw.customerName as string,
-    customerPhone: raw.customerPhone as string,
-    villageDistrict: raw.villageDistrict as string,
-    purpose: raw.purpose as string,
+    customerPhone: (raw.customerPhone as string) ?? '',
+    villageDistrict: (raw.villageDistrict as string) ?? '',
+    purpose: (raw.purpose as string) ?? '',
     currency: resolveCurrency(raw.currency as CurrencyCode | undefined),
     principalAmount: raw.principalAmount as number,
     monthlyInterestRate: raw.monthlyInterestRate as number,
     termCount: raw.termCount as number,
     interestMethod: raw.interestMethod as LoanContract['interestMethod'],
     frequency: raw.frequency as LoanContract['frequency'],
+    customIntervalDays:
+      typeof raw.customIntervalDays === 'number'
+        ? normalizeCustomIntervalDays(raw.customIntervalDays)
+        : undefined,
     startDate: raw.startDate as string,
     createdAt: toIsoString(raw.createdAt),
     createdBy: raw.createdBy as string,

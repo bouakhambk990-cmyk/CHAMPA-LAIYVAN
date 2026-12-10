@@ -28,27 +28,27 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         type="button"
         onClick={handleClick}
         title="ຕິດຕັ້ງເປັນແອັບລົງອຸປະກອນ (Android / iOS / PC)"
-        className={`btn-tactile inline-flex items-center justify-center gap-1.5 font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer ${
+        className={`btn-tactile inline-flex items-center justify-center gap-1.5 font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer ${
           compact
-            ? 'px-2.5 sm:px-3 py-2 min-h-[44px] text-xs bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
-            : 'w-full px-3 py-2.5 min-h-[44px] text-xs bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200/90'
+            ? 'px-3 py-2 min-h-[44px] text-xs bg-amber-500/12 hover:bg-amber-500/20 text-amber-900 border border-amber-500/25 backdrop-blur-md'
+            : 'w-full px-3.5 py-2.5 min-h-[44px] text-xs bg-amber-500/12 hover:bg-amber-500/20 text-amber-950 border border-amber-500/25 backdrop-blur-md'
         }`}
       >
         <Download className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
         <span className={compact ? 'hidden sm:inline' : ''}>
-          {compact ? 'ຕິດຕັ້ງແອັບ' : 'ຕິດຕັ້ງແອັບລົງເຄື່ອງ (PWA)'}
+          {compact ? 'ຕິດຕັ້ງແອັບ' : 'ຕິດຕັ້ງແອັບ (PWA)'}
         </span>
         {compact && <span className="sm:hidden">ແອັບ</span>}
       </button>
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="pwa-guide-title"
         >
-          <div className="w-[95vw] sm:w-full sm:max-w-md max-h-[88vh] overflow-y-auto overscroll-contain bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-4 shadow-xl">
+          <div className="w-[95vw] sm:w-full sm:max-w-md max-h-[88vh] overflow-y-auto overscroll-contain bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">

@@ -85,7 +85,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // vite-plugin-pwa dev SW registration relies on Vite HMR WebSocket;
+          // disable it when HMR is disabled (DISABLE_HMR=true) to prevent SendBeforeConnectError.
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),

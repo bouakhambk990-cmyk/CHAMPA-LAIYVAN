@@ -36,6 +36,7 @@ import { PinVerificationModal } from './components/PinVerificationModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { ResetDataModal } from './components/ResetDataModal';
+import { TactileIconBadge } from './components/TactileIconBadge';
 import { TrashView } from './components/TrashView';
 import {
   createInitialAuditLog,
@@ -93,6 +94,8 @@ import {
   getLoanTotalPaidPrincipal,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
+  getRowPaidBaseTotal,
+  getRowRemainingDue,
   getRowRemainingPrincipal,
   getTodayIso,
   hasLegacyLoanPrefix,
@@ -1841,6 +1844,73 @@ export default function App() {
     }
   };
 
+  const handleOpenContractReceipt = (loan: LoanContract, targetRow?: InstallmentRow) => {
+    const cur = resolveCurrency(loan.currency);
+    const paidRows = loan.schedule.filter(
+      (r) =>
+        r.status === 'paid' ||
+        r.status === 'partial' ||
+        (r.paidAmount ?? 0) > 0 ||
+        (r.partialPayments && r.partialPayments.length > 0)
+    );
+    const row = targetRow ?? paidRows[paidRows.length - 1];
+    if (!row) {
+      showToast('ສັນຍານີ້ຍັງບໍ່ທັນມີປະຫວັດການຊຳລະເງິນ');
+      return;
+    }
+
+    const latestPartial =
+      row.partialPayments && row.partialPayments.length > 0
+        ? row.partialPayments[row.partialPayments.length - 1]
+        : undefined;
+
+    const remPrincipalAfter = getRemainingPrincipal(loan);
+    const rowRemainingAfter = row.status === 'paid' ? 0 : getRowRemainingDue(row);
+    const isPartialRow = row.status === 'partial' && rowRemainingAfter > 0;
+    const paidBase = getRowPaidBaseTotal(row);
+
+    const receiptNo =
+      latestPartial?.receiptNo ||
+      `RC-${loan.id.replace(/[^A-Z0-9]/gi, '').slice(-6)}-${String(row.installmentNo).padStart(2, '0')}`;
+    const timestamp = latestPartial?.timestamp || row.paidAt || loan.createdAt;
+    const principalPaid = latestPartial?.principalPaid ?? row.paidPrincipal ?? Math.min(row.principalDue, paidBase);
+    const interestPaid = latestPartial?.interestPaid ?? row.paidInterest ?? Math.max(0, paidBase - principalPaid);
+    const lateFeePaid = latestPartial?.lateFeePaid ?? row.lateFeePaid ?? 0;
+    const totalPaid =
+      latestPartial?.amount ??
+      row.paidAmount ??
+      principalPaid + interestPaid + lateFeePaid;
+
+    setActiveReceipt({
+      receiptNo,
+      timestamp,
+      loanId: loan.id,
+      customerName: loan.customerName,
+      customerPhone: loan.customerPhone,
+      currency: cur,
+      installmentLabel: loan.earlyPayoffClosed
+        ? 'ຊຳລະປິດບັນຊີກ່ອນກຳນົດ'
+        : isPartialRow
+          ? `ງວດທີ ${row.installmentNo} / ${loan.termCount} (ຈ່າຍບາງສ່ວນ)`
+          : `ງວດທີ ${row.installmentNo} / ${loan.termCount}`,
+      principalPaid,
+      interestPaid,
+      lateFeePaid: lateFeePaid > 0 ? lateFeePaid : undefined,
+      rebateGiven:
+        loan.earlyPayoffClosed && loan.earlyPayoffRebate && loan.earlyPayoffRebate > 0
+          ? loan.earlyPayoffRebate
+          : undefined,
+      totalPaid,
+      remainingPrincipalAfter: remPrincipalAfter,
+      remainingInstallmentBalanceAfter: isPartialRow ? rowRemainingAfter : undefined,
+      isPartialPayment: isPartialRow,
+      channel: latestPartial?.channel ?? 'cash',
+      officerName: '',
+      isEarlyPayoff: Boolean(loan.earlyPayoffClosed),
+      isOfflinePending: false,
+    });
+  };
+
   const navItems: { key: ActiveTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
     { key: 'dashboard', label: 'ພາບລວມ', shortLabel: 'ພາບລວມ', icon: LayoutDashboard },
     { key: 'contracts', label: 'ສັນຍາສິນເຊື່ອ', shortLabel: 'ສັນຍາ', icon: FileText },
@@ -1854,11 +1924,22 @@ export default function App() {
   const activeTitle = navItems.find((n) => n.key === activeTab)?.label ?? 'ພາບລວມ';
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] text-zinc-900 flex overflow-x-clip max-w-full">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-zinc-200/90 z-30">
-        <div className="h-16 px-4 flex items-center gap-3 border-b border-zinc-200/90">
-          <ChampaLogo size={38} className="shrink-0" />
+    <div className="relative min-h-screen bg-[#eef2f8] text-zinc-900 flex overflow-x-clip max-w-full">
+      {/* Slowly Animated Soft Ambient Gradient Blobs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden print:hidden"
+      >
+        <div className="animate-ambient-slow absolute -top-32 -left-24 w-[440px] h-[440px] rounded-full bg-sky-300/45 blur-3xl" />
+        <div className="animate-ambient-reverse absolute -top-20 right-[-8%] w-[480px] h-[480px] rounded-full bg-amber-200/50 blur-3xl" />
+        <div className="animate-ambient-slow absolute top-[42%] left-[12%] w-[380px] h-[380px] rounded-full bg-indigo-200/35 blur-3xl" />
+        <div className="animate-ambient-reverse absolute bottom-[-10%] right-[14%] w-[520px] h-[440px] rounded-full bg-emerald-200/45 blur-3xl" />
+      </div>
+
+      {/* Desktop Thick-Glass Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white/60 backdrop-blur-2xl border-r border-white/85 shadow-[6px_0_32px_-14px_rgba(15,23,42,0.12),inset_-1px_0_0_rgba(255,255,255,0.6)] z-30">
+        <div className="h-16 px-4 flex items-center gap-3 border-b border-zinc-900/6">
+          <ChampaLogo size={40} className="shrink-0" />
           <div className="min-w-0">
             <span className="block text-base font-bold tracking-tight text-zinc-900 whitespace-nowrap truncate">
               ຈຳປາ ລາຍວັນ
@@ -1869,7 +1950,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1" aria-label="ເມນູຫຼັກ">
+        <nav className="flex-1 p-3 space-y-1.5" aria-label="ເມນູຫຼັກ">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.key;
@@ -1878,16 +1959,17 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveTab(item.key)}
-                className={`group btn-tactile w-full flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-sm font-medium cursor-pointer ${
+                className={`group btn-tactile w-full flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[44px] rounded-2xl text-sm font-medium cursor-pointer ${
                   isActive
-                    ? 'bg-amber-50 text-zinc-900 border border-amber-200/70'
-                    : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
+                    ? 'bg-gradient-to-b from-zinc-800 to-zinc-950 text-amber-50 border border-zinc-700/60 shadow-[0_10px_20px_-8px_rgba(24,24,27,0.45),inset_0_1px_0_rgba(255,255,255,0.2)]'
+                    : 'text-zinc-600 hover:bg-white/70 hover:text-zinc-900 border border-transparent hover:border-white/80'
                 }`}
               >
                 <span className="flex items-center gap-3 whitespace-nowrap">
                   <Icon
+                    strokeWidth={1.9}
                     className={`w-4.5 h-4.5 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                      isActive ? 'text-amber-700' : ''
+                      isActive ? 'text-amber-300' : ''
                     }`}
                     aria-hidden="true"
                   />
@@ -1914,9 +1996,9 @@ export default function App() {
         </nav>
 
         {/* Cloud Auth Account + Role Badge + Screen Lock */}
-        <div className="p-4 border-t border-zinc-200/90 space-y-3">
+        <div className="p-4 border-t border-zinc-900/6 space-y-3">
           {cloudUser ? (
-            <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3 space-y-2">
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-zinc-950 truncate">
@@ -1926,9 +2008,9 @@ export default function App() {
                     {cloudUser.email || cloudUser.uid}
                   </div>
                 </div>
-                <Cloud className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <TactileIconBadge icon={Cloud} tone="amber" size="xs" rounded="lg" />
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/60">
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-500/15">
                 <span className="text-[11px] font-semibold text-amber-900 truncate">
                   {currentOfficer.role}
                 </span>
@@ -1945,7 +2027,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignInGoogle}
-              className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl cursor-pointer"
+              className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full cursor-pointer"
             >
               <Cloud className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
               <span>ເຂົ້າສູ່ລະບົບດ້ວຍ Google</span>
@@ -1957,7 +2039,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsScreenLocked(true)}
-            className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+            className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-zinc-700 bg-white/75 hover:bg-white border border-white/90 rounded-full cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>ລັອກໜ້າຈໍຄວາມປອດໄພ</span>
@@ -1966,11 +2048,11 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 max-w-full">
-        {/* Top Bar (Compact 56px on Mobile, 64px on Desktop) */}
-        <header className="sticky top-0 z-20 min-h-[56px] lg:h-16 bg-white/95 backdrop-blur-xs border-b border-zinc-200/90 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
-          <div className="flex items-center gap-2 min-w-0">
-            <ChampaLogo size={28} className="lg:hidden shrink-0" />
+      <div className="relative z-10 flex-1 lg:pl-64 flex flex-col min-w-0 max-w-full">
+        {/* Top Glass Bar */}
+        <header className="sticky top-0 z-20 min-h-[56px] lg:h-16 bg-white/60 backdrop-blur-2xl border-b border-white/85 shadow-[0_6px_24px_-10px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ChampaLogo size={32} className="lg:hidden shrink-0" />
             <span className="lg:hidden font-bold text-sm text-zinc-900 whitespace-nowrap tracking-tight">
               ຈຳປາ ລາຍວັນ
             </span>
@@ -1988,7 +2070,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('audit')}
-                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl bg-amber-50 border border-amber-200 text-zinc-900 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-amber-500/12 border border-amber-500/25 text-zinc-900 whitespace-nowrap cursor-pointer"
               >
                 <Cloud className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Cloud Sync</span>
@@ -1997,7 +2079,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignInGoogle}
-                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-50 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-zinc-900 hover:bg-zinc-800 text-amber-50 whitespace-nowrap cursor-pointer"
               >
                 <CloudOff className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
                 <span className="hidden sm:inline">ເຊື່ອມຕໍ່ Cloud</span>
@@ -2010,10 +2092,10 @@ export default function App() {
               type="button"
               onClick={() => setIsOfflineMode((prev) => !prev)}
               title="ສະຫຼັບໂໝດອອນລາຍ / ອອບລາຍ"
-              className={`btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium rounded-xl border whitespace-nowrap cursor-pointer ${
+              className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full border whitespace-nowrap cursor-pointer ${
                 isOfflineMode
-                  ? 'bg-amber-50 border-amber-300 text-amber-900'
-                  : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-900'
+                  : 'bg-white/75 border-white/90 text-zinc-700 hover:bg-white'
               }`}
             >
               {isOfflineMode ? (
@@ -2038,7 +2120,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSyncOfflineQueue}
-                className="btn-tactile inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-xl whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-full whitespace-nowrap cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">ຊິ້ງຂໍ້ມູນ</span>
@@ -2049,7 +2131,7 @@ export default function App() {
               type="button"
               onClick={() => setIsScreenLocked(true)}
               aria-label="ລັອກໜ້າຈໍ"
-              className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/75 border border-white/90 text-zinc-700 hover:bg-white cursor-pointer"
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2058,18 +2140,18 @@ export default function App() {
 
         {/* Sync / Cloud Notices */}
         {syncNotice && (
-          <div className="mx-3 sm:mx-6 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 font-medium">
+          <div className="mx-3 sm:mx-6 mt-4 p-3.5 rounded-2xl bg-emerald-500/12 backdrop-blur-md border border-emerald-500/25 text-xs sm:text-sm text-emerald-950 font-medium shadow-sm">
             {syncNotice}
           </div>
         )}
 
         {cloudError && (
-          <div className="mx-3 sm:mx-6 mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center justify-between gap-3">
+          <div className="mx-3 sm:mx-6 mt-4 p-3.5 rounded-2xl bg-red-500/12 backdrop-blur-md border border-red-500/25 text-xs text-red-950 flex items-center justify-between gap-3 shadow-sm">
             <span className="break-words min-w-0">{cloudError}</span>
             <button
               type="button"
               onClick={() => setCloudError(null)}
-              className="min-h-[44px] px-2 text-xs font-semibold text-red-700 hover:underline shrink-0 cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-semibold text-red-800 hover:underline shrink-0 cursor-pointer"
             >
               ປິດ
             </button>
@@ -2078,15 +2160,15 @@ export default function App() {
 
         {/* Prompt to Sign In with Google when not yet authenticated */}
         {authReady && !cloudUser && (
-          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-zinc-950">
+          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/70 backdrop-blur-md border border-white/85 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-zinc-900">
               <span className="font-semibold">ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Google:</span>{' '}
-              ເພື່ອຢືນຢັນສິດ Admin ສູງສຸດ, ຈັດການລາຍຊື່ຜູ້ໃຊ້ງານ ແລະ ຊິ້ງຂໍ້ມູນຂຶ້ນ Cloud ອັດຕະໂນມັດ.
+              ເພື່ອຊິ້ງຂໍ້ມູນຂຶ້ນ Cloud ອັດຕະໂນມັດ
             </div>
             <button
               type="button"
               onClick={handleSignInGoogle}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer"
             >
               ເຂົ້າສູ່ລະບົບດ້ວຍ Google
             </button>
@@ -2095,24 +2177,24 @@ export default function App() {
 
         {/* Prompt to upload local data if Cloud workspace is signed in & empty */}
         {cloudUser && cloudLoans !== null && cloudLoans.length === 0 && localLoans.length > 0 && !isOfflineMode && (
-          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-zinc-950">
-              <span className="font-semibold">ຖານຂໍ້ມູນ Cloud ຂອງທ່ານຍັງວ່າງຢູ່:</span>{' '}
-              ທ່ານສາມາດອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({localLoans.length} ສັນຍາ) ຂຶ້ນ Cloud ເພື່ອເລີ່ມຊິ້ງຫຼາຍເຄື່ອງໄດ້ທັນທີ.
+          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/70 backdrop-blur-md border border-white/85 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-zinc-900">
+              <span className="font-semibold">ຖານຂໍ້ມູນ Cloud ຍັງວ່າງ:</span>{' '}
+              ອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({localLoans.length} ສັນຍາ) ຂຶ້ນ Cloud
             </div>
             <button
               type="button"
               onClick={handleUploadLocalToCloud}
               disabled={isCloudBusy}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂໍ້ມູນຂຶ້ນ Cloud'}
+              {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂຶ້ນ Cloud'}
             </button>
           </div>
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 px-3.5 py-4 sm:p-6 pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
+        <main className="flex-1 px-3.5 py-5 sm:p-6 pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-10 max-w-7xl w-full mx-auto overflow-x-hidden">
           {activeTab === 'dashboard' && (
             <DashboardView
               loans={loans}
@@ -2120,6 +2202,8 @@ export default function App() {
               onCollectPayment={(loan) => setCollectLoan(loan)}
               onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
               onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+              onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
+              onPrintContract={(loan) => setPrintContractLoan(loan)}
               onEditLoan={(loan) => setEditingLoan(loan)}
               onDeleteLoan={handleRequestDeleteLoan}
               onNavigateTab={(tab) => setActiveTab(tab)}
@@ -2133,6 +2217,8 @@ export default function App() {
               onCollectPayment={(loan) => setCollectLoan(loan)}
               onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
               onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+              onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
+              onPrintContract={(loan) => setPrintContractLoan(loan)}
               onEditLoan={(loan) => setEditingLoan(loan)}
               onDeleteLoan={handleRequestDeleteLoan}
               onNavigateTab={(tab) => setActiveTab(tab)}
@@ -2211,10 +2297,10 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Thumb Tab Bar (always visible, 44px+ touch targets, readable Lao labels) */}
+      {/* Floating Glass Dock (Mobile) */}
       <nav
         aria-label="ເມນູມືຖື"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-zinc-200 grid grid-cols-7 items-stretch min-h-[62px] pb-[env(safe-area-inset-bottom)] px-0.5 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] print:hidden"
+        className="lg:hidden fixed inset-x-2.5 bottom-[max(0.7rem,env(safe-area-inset-bottom))] z-30 glass-dock rounded-full px-1.5 py-1.5 grid grid-cols-7 items-center print:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -2233,25 +2319,32 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.key)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[58px] px-0.5 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-medium relative active:scale-95 transition-all cursor-pointer ${
-                isActive ? 'text-amber-700 font-semibold' : 'text-zinc-500 hover:text-zinc-800'
+              className={`min-h-[48px] px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px] leading-tight font-medium relative active:scale-[0.95] transition-all duration-200 cursor-pointer ${
+                isActive
+                  ? 'bg-gradient-to-b from-zinc-800 to-zinc-950 text-amber-50 font-semibold border border-white/15 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.5),inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/65'
               }`}
             >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 bg-amber-600 rounded-full"
-                />
-              )}
               <span className="relative inline-flex items-center justify-center">
-                <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                <Icon
+                  className={`w-[17px] h-[17px] shrink-0 transition-transform duration-200 ${
+                    isActive ? 'text-amber-300 scale-105' : ''
+                  }`}
+                  aria-hidden="true"
+                />
                 {badgeCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-600 text-white font-num text-[9px] font-bold flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-600 text-white font-num tabular-nums text-[9px] font-bold flex items-center justify-center shadow-xs">
                     {badgeCount > 99 ? '99+' : badgeCount}
                   </span>
                 )}
               </span>
-              <span className="whitespace-nowrap text-center leading-[1.2]">{item.shortLabel}</span>
+              <span className="whitespace-nowrap text-center leading-[1.15]">{item.shortLabel}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-[2.5px] rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                />
+              )}
             </button>
           );
         })}
@@ -2265,6 +2358,7 @@ export default function App() {
         onCollectPayment={(loan) => setCollectLoan(loan)}
         onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
         onPrintContract={(loan) => setPrintContractLoan(loan)}
+        onOpenRowReceipt={(loan, row) => handleOpenContractReceipt(loan, row)}
         onEditLoan={(loan) => setEditingLoan(loan)}
         onDeleteLoan={handleRequestDeleteLoan}
         onEditInstallment={(loan, row) => setEditingInstallment({ loan, row })}
@@ -2418,7 +2512,7 @@ export default function App() {
           <div className="w-full max-w-xs space-y-6 text-center">
             <div className="space-y-2">
               <div className="flex justify-center">
-                <ChampaLogo size={60} />
+                <ChampaLogo size={64} />
               </div>
               <div className="text-sm font-bold tracking-wide text-amber-300">
                 ຈຳປາ ລາຍວັນ

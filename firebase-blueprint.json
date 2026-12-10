@@ -126,17 +126,14 @@
         },
         "customerPhone": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 40
         },
         "villageDistrict": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 200
         },
         "purpose": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 250
         },
         "currency": {
@@ -158,7 +155,21 @@
         },
         "frequency": {
           "type": "string",
-          "enum": ["daily", "weekly", "every_10_days", "every_15_days", "monthly"]
+          "enum": [
+            "daily",
+            "every_3_days",
+            "every_5_days",
+            "weekly",
+            "every_10_days",
+            "every_14_days",
+            "every_15_days",
+            "monthly",
+            "custom"
+          ]
+        },
+        "customIntervalDays": {
+          "type": "integer",
+          "description": "Custom number of days between installments when frequency is custom"
         },
         "startDate": {
           "type": "string",

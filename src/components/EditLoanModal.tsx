@@ -18,9 +18,16 @@ import {
   formatMoneyInputText,
   formatNumberToInputText,
   FREQUENCY_LABELS,
+  FREQUENCY_OPTIONS,
   generateAmortizationSchedule,
+  getAutoTermCount,
+  getContractAddressDisplay,
+  getContractPhoneDisplay,
+  getContractPurposeDisplay,
+  getFrequencyShortLabel,
   getMonthlyInstallmentEquivalent,
   getTodayIso,
+  normalizeCustomIntervalDays,
   parseMoneyInputText,
   resolveCurrency,
   roundForCurrency,
@@ -58,10 +65,10 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const [currency, setCurrency] = useState<CurrencyCode>('LAK');
   const [principalInput, setPrincipalInput] = useState('');
   const [interestRateInput, setInterestRateInput] = useState('');
-  const [termCountInput, setTermCountInput] = useState('');
   const [penaltyAmountInput, setPenaltyAmountInput] = useState('');
   const [interestMethod, setInterestMethod] = useState<InterestMethod>('reducing');
   const [frequency, setFrequency] = useState<PaymentFrequency>('monthly');
+  const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
   const [startDate, setStartDate] = useState('');
 
   const [collateralType, setCollateralType] = useState<CollateralType>('land_title');
@@ -75,13 +82,12 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     if (!loan) return;
     const cur = resolveCurrency(loan.currency);
     setCustomerName(loan.customerName);
-    setCustomerPhone(loan.customerPhone);
-    setVillageDistrict(loan.villageDistrict);
-    setPurpose(loan.purpose);
+    setCustomerPhone(getContractPhoneDisplay(loan.customerPhone));
+    setVillageDistrict(getContractAddressDisplay(loan.villageDistrict));
+    setPurpose(getContractPurposeDisplay(loan.purpose));
     setCurrency(cur);
     setPrincipalInput(formatNumberToInputText(loan.principalAmount, cur));
     setInterestRateInput(String(loan.monthlyInterestRate ?? 0));
-    setTermCountInput(String(loan.termCount ?? 1));
 
     const firstDue = loan.schedule[0]?.totalDue || loan.principalAmount;
     const initialPenaltyAmt =
@@ -94,6 +100,9 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
 
     setInterestMethod(loan.interestMethod);
     setFrequency(loan.frequency);
+    setCustomIntervalDaysInput(
+      String(loan.customIntervalDays ? normalizeCustomIntervalDays(loan.customIntervalDays) : 20)
+    );
     setStartDate(loan.startDate);
     setCollateralType(loan.collateral?.type ?? 'none');
     setCollateralDesc(loan.collateral?.description ?? '');
@@ -107,26 +116,30 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const parsedPrincipal = parseMoneyInputText(principalInput, allowDecimals);
   const parsedRate =
     interestRateInput === '' ? 0 : Math.max(0, Math.min(100, Number(interestRateInput) || 0));
-  const parsedTerm =
-    termCountInput === '' ? 0 : Math.max(0, Math.min(365, parseInt(termCountInput, 10) || 0));
   const parsedPenaltyAmount = parseMoneyInputText(penaltyAmountInput, allowDecimals);
   const parsedCollateralVal = parseMoneyInputText(collateralValueInput, allowDecimals);
   const parsedIncome = parseMoneyInputText(monthlyIncomeInput, allowDecimals);
   const parsedExpenses = parseMoneyInputText(monthlyExpensesInput, allowDecimals);
 
+  const parsedCustomDays = normalizeCustomIntervalDays(parseInt(customIntervalDaysInput, 10) || 20);
+  const activeCustomDays = frequency === 'custom' ? parsedCustomDays : undefined;
+  const autoTermCount = getAutoTermCount(frequency, activeCustomDays);
+  const frequencyShortLabel = getFrequencyShortLabel(frequency, activeCustomDays);
+
   const previewFirstInstallment = useMemo(() => {
-    if (parsedPrincipal <= 0 || parsedTerm <= 0) return 0;
+    if (parsedPrincipal <= 0) return 0;
     const rows = generateAmortizationSchedule({
       principalAmount: parsedPrincipal,
       monthlyInterestRate: parsedRate,
-      termCount: parsedTerm,
+      termCount: autoTermCount,
       interestMethod,
       frequency,
+      customIntervalDays: activeCustomDays,
       startDate: startDate || getTodayIso(),
       currency,
     });
     return rows[0]?.totalDue ?? 0;
-  }, [parsedPrincipal, parsedRate, parsedTerm, interestMethod, frequency, startDate, currency]);
+  }, [parsedPrincipal, parsedRate, autoTermCount, interestMethod, frequency, activeCustomDays, startDate, currency]);
 
   if (!loan) return null;
 
@@ -147,15 +160,16 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     e.preventDefault();
     const cleanPrincipal = Math.max(1, parsedPrincipal || loan.principalAmount);
     const cleanRate = Math.max(0, Math.min(100, parsedRate));
-    const cleanTerm = Math.max(1, Math.min(365, parsedTerm || loan.termCount || 1));
+    const nextCustomDays = frequency === 'custom' ? parsedCustomDays : undefined;
+    const cleanTerm = getAutoTermCount(frequency, nextCustomDays);
     const todayIso = getTodayIso();
-
     const termsChanged =
       cleanPrincipal !== loan.principalAmount ||
       cleanRate !== loan.monthlyInterestRate ||
       cleanTerm !== loan.termCount ||
       interestMethod !== loan.interestMethod ||
       frequency !== loan.frequency ||
+      nextCustomDays !== loan.customIntervalDays ||
       startDate !== loan.startDate ||
       currency !== resolveCurrency(loan.currency);
 
@@ -171,6 +185,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
         termCount: cleanTerm,
         interestMethod,
         frequency,
+        customIntervalDays: nextCustomDays,
         startDate: startDate || loan.startDate,
         currency,
       });
@@ -199,18 +214,23 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     }
 
     const firstDue = nextSchedule[0]?.totalDue ?? cleanPrincipal;
-    const monthlyEquivalent = getMonthlyInstallmentEquivalent(firstDue, frequency);
-    const creditAnalysis = calculateCreditAnalysis({
-      monthlyIncome: Math.max(0, parsedIncome),
-      monthlyExpenses: Math.max(0, parsedExpenses),
-      monthlyInstallmentEquivalent: monthlyEquivalent,
-      principalAmount: cleanPrincipal,
-      collateralValue: collateralType === 'none' ? 0 : Math.max(0, parsedCollateralVal),
-      collateralType,
-      currency,
-    });
+    const monthlyEquivalent = getMonthlyInstallmentEquivalent(firstDue, frequency, nextCustomDays);
+    const hasCreditInputs = parsedIncome > 0;
+    const creditAnalysis = hasCreditInputs
+      ? calculateCreditAnalysis({
+          monthlyIncome: Math.max(0, parsedIncome),
+          monthlyExpenses: Math.max(0, parsedExpenses),
+          monthlyInstallmentEquivalent: monthlyEquivalent,
+          principalAmount: cleanPrincipal,
+          collateralValue: collateralType === 'none' ? 0 : Math.max(0, parsedCollateralVal),
+          collateralType,
+          currency,
+        })
+      : undefined;
 
     const cleanColVal = collateralType === 'none' ? 0 : Math.max(0, parsedCollateralVal);
+    const hasCollateralInput =
+      collateralType !== 'none' && (collateralDesc.trim() !== '' || cleanColVal > 0);
     const ltvRatio =
       cleanColVal > 0 ? Math.round((cleanPrincipal / cleanColVal) * 1000) / 10 : 100;
 
@@ -222,15 +242,16 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     const updatedLoan: LoanContract = {
       ...loan,
       customerName: customerName.trim() || loan.customerName,
-      customerPhone: customerPhone.trim() || loan.customerPhone,
-      villageDistrict: villageDistrict.trim() || loan.villageDistrict,
-      purpose: purpose.trim() || loan.purpose,
+      customerPhone: customerPhone.trim(),
+      villageDistrict: villageDistrict.trim(),
+      purpose: purpose.trim(),
       currency,
       principalAmount: cleanPrincipal,
       monthlyInterestRate: cleanRate,
       termCount: cleanTerm,
       interestMethod,
       frequency,
+      customIntervalDays: nextCustomDays,
       startDate: startDate || loan.startDate,
       dailyPenaltyAmount: parsedPenaltyAmount,
       dailyPenaltyRate: computedPenaltyPct,
@@ -240,15 +261,15 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       totalInterestPaid,
       status: loan.earlyPayoffClosed ? 'closed' : deriveLoanStatus(nextSchedule, todayIso),
       creditAnalysis,
-      collateral: {
-        type: collateralType,
-        description:
-          collateralDesc.trim() ||
-          (collateralType === 'none' ? 'ບໍ່ມີຫຼັກຊັບຄ້ຳປະກັນ' : COLLATERAL_LABELS[collateralType]),
-        estimatedValue: cleanColVal,
-        ltvRatio,
-        verified: collateralType !== 'none',
-      },
+      collateral: hasCollateralInput
+        ? {
+            type: collateralType,
+            description: collateralDesc.trim() || COLLATERAL_LABELS[collateralType],
+            estimatedValue: cleanColVal,
+            ltvRatio,
+            verified: true,
+          }
+        : undefined,
     };
 
     onSave(updatedLoan);
@@ -256,27 +277,27 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-loan-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-[95vw] sm:w-full sm:max-w-2xl bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl"
+        className="w-[95vw] sm:w-full sm:max-w-2xl bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="edit-loan-title" className="text-base sm:text-lg font-bold text-zinc-900">
               ແກ້ໄຂຂໍ້ມູນສັນຍາ ແລະ ລູກຄ້າ
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5 font-num">{loan.id}</p>
+            <p className="text-xs text-zinc-500 mt-0.5 font-num tabular-nums">{loan.id}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/60 border border-white/80 text-zinc-500 hover:text-zinc-900 hover:bg-white cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -296,47 +317,44 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="ປ້ອນຊື່ ແລະ ນາມສະກຸນ"
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">ເບີໂທລະສັບ</label>
               <input
                 type="text"
-                required
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="ເຊັ່ນ: 020 xxxx xxxx"
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                placeholder="ເຊັ່ນ: 020 xxxx xxxx (ຖ້າມີ)"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">ບ້ານ / ເມືອງ</label>
               <input
                 type="text"
-                required
                 value={villageDistrict}
                 onChange={(e) => setVillageDistrict(e.target.value)}
-                placeholder="ປ້ອນບ້ານ, ເມືອງ"
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                placeholder="ປ້ອນບ້ານ, ເມືອງ (ຖ້າມີ)"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">ເປົ້າໝາຍການກູ້</label>
               <input
                 type="text"
-                required
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
-                placeholder="ປ້ອນຈຸດປະສົງການກູ້"
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                placeholder="ປ້ອນຈຸດປະສົງການກູ້ (ຖ້າມີ)"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
           </div>
         </div>
 
         {/* Loan Terms */}
-        <div className="space-y-3 pt-2 border-t border-zinc-100">
+        <div className="space-y-3 pt-3 border-t border-zinc-200/60">
           <h3 className="text-xs font-semibold text-zinc-700 uppercase tracking-wide">
             ເງື່ອນໄຂສັນຍາສິນເຊື່ອ
           </h3>
@@ -344,16 +362,16 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
           {/* Currency selector */}
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1.5">ສະກຸນເງິນ</label>
-            <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-xl">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-white/55 border border-white/80 rounded-full shadow-xs">
               {CURRENCY_CODES.map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => handleCurrencyChange(code)}
-                  className={`py-2 px-2 min-h-[44px] text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                  className={`py-2 px-2 min-h-[44px] text-xs font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
                     currency === code
-                      ? 'bg-white text-zinc-900 shadow-sm'
-                      : 'text-zinc-600 hover:text-zinc-900'
+                      ? 'bg-zinc-900 text-amber-50 shadow-sm'
+                      : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
                   }`}
                 >
                   {CURRENCY_CONFIG[code].label}
@@ -362,8 +380,8 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-zinc-700 mb-1">
                 ວົງເງິນກູ້ ({unitName})
               </label>
@@ -374,7 +392,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={principalInput}
                 onChange={(e) => setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນວົງເງິນກູ້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
@@ -386,19 +404,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
                 placeholder="ເຊັ່ນ: 2.5"
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">ຈຳນວນງວດ</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                required
-                value={termCountInput}
-                onChange={(e) => setTermCountInput(sanitizeIntText(e.target.value))}
-                placeholder="ປ້ອນຈຳນວນງວດ"
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
@@ -406,7 +412,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={interestMethod}
                 onChange={(e) => setInterestMethod(e.target.value as InterestMethod)}
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               >
                 <option value="reducing">ຫຼຸດຕົ້ນຫຼຸດດອກ (Reducing)</option>
                 <option value="flat">ຄົງທີ່ (Flat Rate)</option>
@@ -417,14 +423,17 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={frequency}
                 onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               >
-                {Object.entries(FREQUENCY_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
+                {FREQUENCY_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {FREQUENCY_LABELS[opt]}
                   </option>
                 ))}
               </select>
+              <p className="text-[11px] text-zinc-500 mt-1 font-num tabular-nums">
+                ຄຳນວນອັດຕະໂນມັດ {autoTermCount} ງວດ ({frequencyShortLabel})
+              </p>
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">ວັນທີເລີ່ມສັນຍາ</label>
@@ -433,16 +442,36 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
 
-            <div className="sm:col-span-3">
+            {frequency === 'custom' && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  ກຳນົດຈຳນວນມື້ຕໍ່ງວດ (Custom)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={customIntervalDaysInput}
+                  onChange={(e) => setCustomIntervalDaysInput(sanitizeIntText(e.target.value))}
+                  placeholder="ເຊັ່ນ: 20 ຫຼື 45"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
+                />
+                <p className="text-[11px] text-amber-800 mt-1 font-num tabular-nums">
+                  ຄຳນວນວັນກຳນົດ ແລະ ດອກເບ້ຍທຸກໆ {parsedCustomDays} ມື້ · ອັດຕະໂນມັດ {autoTermCount} ງວດ
+                </p>
+              </div>
+            )}
+
+            <div className="sm:col-span-2">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <label className="block text-xs font-medium text-zinc-700">
                   ຄ່າປັບໃໝ ({unitName} / ມື້ຊັກຊ້າ)
                 </label>
-                <span className="text-xs font-num font-semibold text-amber-800">
+                <span className="text-xs font-num tabular-nums font-semibold text-amber-800">
                   ຄິດເປັນ {parsedPenaltyAmount > 0 && penaltyReferenceAmount > 0 ? `${livePenaltyRatePct}%` : '0%'}
                 </span>
               </div>
@@ -454,9 +483,9 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setPenaltyAmountInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນຄ່າປັບໃໝຕໍ່ມື້ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
-              <p className="text-[11px] text-zinc-500 mt-1 font-num">
+              <p className="text-[11px] text-zinc-500 mt-1 font-num tabular-nums">
                 {parsedPenaltyAmount > 0 && penaltyReferenceAmount > 0
                   ? `ຄ່າປັບໃໝ ${formatCurrency(parsedPenaltyAmount, currency)}/ມື້ ≈ ${livePenaltyRatePct}% ຂອງຄ່າງວດທຳອິດ`
                   : 'ປ່ອຍວ່າງຖ້າບໍ່ຄິດຄ່າປັບໃໝ (0%)'}
@@ -466,7 +495,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
         </div>
 
         {/* Income & Collateral */}
-        <div className="space-y-3 pt-2 border-t border-zinc-100">
+        <div className="space-y-3 pt-3 border-t border-zinc-200/60">
           <h3 className="text-xs font-semibold text-zinc-700 uppercase tracking-wide">
             ຫຼັກຊັບຄ້ຳປະກັນ & ລາຍຮັບ
           </h3>
@@ -476,7 +505,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <select
                 value={collateralType}
                 onChange={(e) => setCollateralType(e.target.value as CollateralType)}
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               >
                 {Object.entries(COLLATERAL_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -497,7 +526,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setCollateralValueInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນມູນຄ່າປະເມີນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div className="sm:col-span-2">
@@ -507,7 +536,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 value={collateralDesc}
                 onChange={(e) => setCollateralDesc(e.target.value)}
                 placeholder="ປ້ອນລາຍລະອຽດຫຼັກຊັບຄ້ຳປະກັນ"
-                className="w-full px-3 py-2 min-h-[44px] text-sm bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
@@ -522,7 +551,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setMonthlyIncomeInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນລາຍຮັບຕໍ່ເດືອນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
             <div>
@@ -537,23 +566,23 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   setMonthlyExpensesInput(formatMoneyInputText(e.target.value, allowDecimals))
                 }
                 placeholder={`ປ້ອນລາຍຈ່າຍຕໍ່ເດືອນ (${unitName})`}
-                className="w-full px-3 py-2 min-h-[44px] text-sm font-num bg-zinc-50 border border-zinc-200 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums bg-white/75 border border-white/90 rounded-xl shadow-xs placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white transition-colors"
               />
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2 border-t border-zinc-100">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-3 border-t border-zinc-200/60">
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile min-h-[44px] px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-medium text-zinc-700 bg-white/75 border border-white/90 hover:bg-white rounded-full cursor-pointer shadow-xs"
           >
             ຍົກເລີກ
           </button>
           <button
             type="submit"
-            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
           >
             <Save className="w-4 h-4 text-amber-300" aria-hidden="true" />
             <span>ບັນທຶກການແກ້ໄຂ</span>

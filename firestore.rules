@@ -126,7 +126,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
           'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
-          'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
+          'customIntervalDays', 'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
           'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate', 'dailyPenaltyAmount',
           'earlyPayoffClosed', 'earlyPayoffRebate', 'creditAnalysis', 'collateral',
           'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt',
@@ -136,15 +136,16 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.ownerId)
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
-        && data.customerPhone is string && data.customerPhone.size() >= 1 && data.customerPhone.size() <= 40
-        && data.villageDistrict is string && data.villageDistrict.size() >= 1 && data.villageDistrict.size() <= 200
-        && data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 250
+        && data.customerPhone is string && data.customerPhone.size() <= 40
+        && data.villageDistrict is string && data.villageDistrict.size() <= 200
+        && data.purpose is string && data.purpose.size() <= 250
         && (!('currency' in data) || data.currency in ['LAK', 'THB', 'USD'])
         && data.principalAmount is number && data.principalAmount > 0
         && data.monthlyInterestRate is number && data.monthlyInterestRate >= 0 && data.monthlyInterestRate <= 100
         && data.termCount is int && data.termCount >= 1 && data.termCount <= 365
         && data.interestMethod in ['flat', 'reducing']
-        && data.frequency in ['daily', 'weekly', 'every_10_days', 'every_15_days', 'monthly']
+        && data.frequency in ['daily', 'every_3_days', 'every_5_days', 'weekly', 'every_10_days', 'every_14_days', 'every_15_days', 'monthly', 'custom']
+        && (!('customIntervalDays' in data) || (data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 365))
         && data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120

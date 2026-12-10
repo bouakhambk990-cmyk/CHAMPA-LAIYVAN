@@ -47,15 +47,15 @@ export function ResetDataModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-xs p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="reset-modal-title"
     >
-      <div className="w-[95vw] sm:w-full sm:max-w-lg bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-xl">
+      <div className="w-[95vw] sm:w-full sm:max-w-lg bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 border border-red-200 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-red-500/12 text-red-700 border border-red-500/25 flex items-center justify-center shrink-0">
               <Trash2 className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -71,7 +71,7 @@ export function ResetDataModal({
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/70 border border-white/80 text-zinc-500 hover:text-zinc-800 hover:bg-white cursor-pointer shrink-0 shadow-xs"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -82,10 +82,10 @@ export function ResetDataModal({
           <div className="text-xs font-semibold text-zinc-800">ເລືອກຮູບແບບການລ້າງຂໍ້ມູນ:</div>
 
           <label
-            className={`block p-3.5 rounded-xl border cursor-pointer transition-colors ${
+            className={`block p-3.5 rounded-2xl border cursor-pointer transition-colors ${
               scope === 'all'
-                ? 'bg-red-50/80 border-red-400 ring-1 ring-red-400'
-                : 'bg-zinc-50 border-zinc-200 hover:bg-zinc-100/70'
+                ? 'bg-red-500/10 border-red-400/80 ring-1 ring-red-400/70'
+                : 'bg-white/60 border-white/80 hover:bg-white/80'
             }`}
           >
             <div className="flex items-start gap-3">
@@ -102,18 +102,18 @@ export function ResetDataModal({
                   ລ້າງຂໍ້ມູນທັງໝົດ ແລະ ເລີ່ມຕົ້ນໃໝ່
                 </div>
                 <p className="text-xs text-red-700/90 leading-relaxed">
-                  ລຶບສັນຍາສິນເຊື່ອທັງໝົດ (<span className="font-num font-semibold">{totalLoansCount}</span> ສັນຍາ ລວມຖັງຂີ້ເຫຍື້ອ),
-                  ຕາຕະລາງຜ່ອນຊຳລະ ແລະ ປະຫວັດການຊຳລະ (<span className="font-num font-semibold">{totalAuditCount}</span> ລາຍການ)
+                  ລຶບສັນຍາທັງໝົດ (<span className="font-num font-semibold">{totalLoansCount}</span> ສັນຍາ),
+                  ຕາຕະລາງ ແລະ ປະຫວັດ (<span className="font-num font-semibold">{totalAuditCount}</span> ລາຍການ)
                 </p>
               </div>
             </div>
           </label>
 
           <label
-            className={`block p-3.5 rounded-xl border cursor-pointer transition-colors ${
+            className={`block p-3.5 rounded-2xl border cursor-pointer transition-colors ${
               scope === 'sample'
-                ? 'bg-amber-50/70 border-amber-400 ring-1 ring-amber-400'
-                : 'bg-zinc-50 border-zinc-200 hover:bg-zinc-100/70'
+                ? 'bg-amber-500/12 border-amber-400/80 ring-1 ring-amber-400/70'
+                : 'bg-white/60 border-white/80 hover:bg-white/80'
             }`}
           >
             <div className="flex items-start gap-3">
@@ -130,7 +130,7 @@ export function ResetDataModal({
                   ລ້າງສະເພາະຂໍ້ມູນທົດລອງ/ຕົວຢ່າງ
                 </div>
                 <p className="text-xs text-zinc-600 leading-relaxed">
-                  ລຶບສະເພາະສັນຍາຕົວຢ່າງ (<span className="font-num font-semibold">{sampleLoansCount}</span> ສັນຍາ) — ຮັກສາສັນຍາລູກຄ້າຈິງໄວ້ຄືເກົ່າ
+                  ລຶບສະເພາະສັນຍາຕົວຢ່າງ (<span className="font-num font-semibold">{sampleLoansCount}</span> ສັນຍາ) — ຮັກສາສັນຍາລູກຄ້າຈິງໄວ້
                 </p>
               </div>
             </div>
@@ -138,27 +138,27 @@ export function ResetDataModal({
         </div>
 
         {/* Warning + Sync Info */}
-        <div className="rounded-xl bg-red-50 border border-red-200 p-3 flex items-start gap-2 text-xs text-red-800 font-semibold">
+        <div className="rounded-2xl bg-red-500/10 border border-red-500/25 p-3 flex items-start gap-2 text-xs text-red-800 font-semibold">
           <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
           <span>ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້</span>
         </div>
 
-        <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3 flex items-center gap-2 text-xs text-zinc-700">
+        <div className="rounded-2xl bg-white/60 border border-white/80 p-3 flex items-center gap-2 text-xs text-zinc-700">
           <Database className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
           <span>
             ອັບເດດທັນທີ:{' '}
             {isCloudConnected
               ? isOfflineMode
                 ? 'ໃນເຄື່ອງທັນທີ + ຊິ້ງຂຶ້ນ Cloud ເມື່ອອອນລາຍ'
-                : 'ທັງໃນເຄື່ອງ (Local Storage) ແລະ Cloud Firestore ພ້ອມກັນ'
-              : 'ຖານຂໍ້ມູນໃນເຄື່ອງ (Local Storage)'}
+                : 'ທັງໃນເຄື່ອງ ແລະ Cloud Firestore ພ້ອມກັນ'
+              : 'ຖານຂໍ້ມູນໃນເຄື່ອງ'}
           </span>
         </div>
 
         {/* Keyword or PIN verification */}
         <div className="space-y-2.5">
           <label htmlFor="reset-confirm-input" className="block text-xs font-semibold text-zinc-800">
-            ພິມຄຳວ່າ <span className="text-red-700 font-bold">"{CONFIRM_KEYWORD}"</span> ເພື່ອຢືນຢັນການລ້າງຂໍ້ມູນ:
+            ພິມຄຳວ່າ <span className="text-red-700 font-bold">"{CONFIRM_KEYWORD}"</span> ເພື່ອຢືນຢັນ:
           </label>
           <input
             id="reset-confirm-input"
@@ -167,13 +167,13 @@ export function ResetDataModal({
             onChange={(e) => setConfirmInput(e.target.value)}
             placeholder={`ພິມຄຳວ່າ ${CONFIRM_KEYWORD} ທີ່ນີ້...`}
             autoComplete="off"
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm bg-zinc-50 border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-600 focus:bg-white"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm bg-white/75 border border-white/95 rounded-2xl focus:outline-none focus:ring-2 focus:ring-red-600 focus:bg-white shadow-2xs"
           />
           {onRequestPinReset && (
             <button
               type="button"
               onClick={() => onRequestPinReset(scope)}
-              className="btn-tactile w-full min-h-[44px] px-4 py-2 text-xs font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-tactile w-full min-h-[44px] px-4 py-2 text-xs font-medium text-amber-900 bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/25 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
               <span>ຫຼື ຢືນຢັນດ້ວຍລະຫັດ PIN / ລາຍນິ້ວມື</span>
@@ -185,7 +185,7 @@ export function ResetDataModal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile min-h-[44px] px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl cursor-pointer"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-medium text-zinc-700 bg-white/75 border border-white/90 hover:bg-white rounded-full cursor-pointer"
           >
             ຍົກເລີກ
           </button>
@@ -193,7 +193,7 @@ export function ResetDataModal({
             type="button"
             onClick={() => onConfirmReset(scope)}
             disabled={!isKeywordMatched}
-            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:bg-zinc-200 disabled:text-zinc-500 rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            className="btn-tactile min-h-[44px] px-5 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:bg-zinc-200/80 disabled:text-zinc-500 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed shadow-sm"
           >
             <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>ຢືນຢັນການລຶບ</span>

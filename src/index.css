@@ -2,7 +2,7 @@
 
 @layer base {
   :root {
-    --font-sans: "Phetsarath OT", "Phetsarath", "Plus Jakarta Sans", "Noto Sans Lao", system-ui, -apple-system, sans-serif;
+    --font-sans: "Phetsarath OT", "Phetsarath", "Noto Sans Lao", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", "Phetsarath", "Noto Sans Lao", ui-monospace, monospace;
   }
 
@@ -14,7 +14,7 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f7f6f2;
+    background-color: #f3f5f9;
     color: #18181b;
     -webkit-tap-highlight-color: transparent;
   }
@@ -29,15 +29,128 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* Slow Ambient Background Blobs (GPU-composited) */
+@keyframes ambientFloatSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(28px, -18px, 0) scale(1.06);
+  }
+  66% {
+    transform: translate3d(-18px, 22px, 0) scale(0.96);
+  }
+}
+
+@keyframes ambientFloatReverse {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-26px, 20px, 0) scale(1.05);
+  }
+  66% {
+    transform: translate3d(20px, -24px, 0) scale(0.95);
+  }
+}
+
+.animate-ambient-slow {
+  animation: ambientFloatSlow 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ambient-reverse {
+  animation: ambientFloatReverse 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* High-Craft Glassmorphism & 3D Tactile Depth Surface System */
+.glass-panel,
+.glass-surface {
+  background-color: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-top-color: rgba(255, 255, 255, 0.92);
+  border-left-color: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 14px 34px -12px rgba(15, 23, 42, 0.12),
+    0 4px 12px -4px rgba(15, 23, 42, 0.05),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 2px 0 rgba(15, 23, 42, 0.03);
+}
+
+.glass-dock {
+  background-color: rgba(255, 255, 255, 0.68);
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  border-top-color: rgba(255, 255, 255, 0.96);
+  border-left-color: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 18px 42px -10px rgba(15, 23, 42, 0.24),
+    0 6px 16px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+/* Tactile Card Hover & Diagonal Glass Sheen Sweep */
+.glass-card-hover {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.glass-card-hover::before {
+  content: "";
+  position: absolute;
+  inset: -40% -60%;
+  background: linear-gradient(
+    115deg,
+    transparent 36%,
+    rgba(255, 255, 255, 0.55) 49%,
+    rgba(255, 251, 235, 0.35) 52%,
+    transparent 64%
+  );
+  transform: translateX(-115%) rotate(6deg);
+  transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-2px);
+  background-color: rgba(255, 255, 255, 0.76);
+  border-top-color: rgba(255, 255, 255, 0.98);
+  border-left-color: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 20px 42px -14px rgba(15, 23, 42, 0.16),
+    0 6px 14px -4px rgba(180, 83, 9, 0.08),
+    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+.glass-card-hover:hover::before {
+  transform: translateX(115%) rotate(6deg);
+}
+
+.glass-card-hover:active {
+  transform: scale(0.98) translateY(0);
+}
+
 /* Modern Tactile Button System matching Champa Gold & Charcoal Ink aesthetic */
 .btn-tactile {
   position: relative;
   overflow: hidden;
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 160ms ease,
     border-color 160ms ease,
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
     color 160ms ease;
 }
 
@@ -48,19 +161,19 @@
   background: linear-gradient(
     110deg,
     transparent 20%,
-    rgba(255, 251, 235, 0.22) 48%,
+    rgba(255, 251, 235, 0.3) 48%,
     transparent 75%
   );
   transform: translateX(-110%);
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
 }
 
 .btn-tactile:hover:not(:disabled) {
-  transform: translateY(-1.5px);
+  transform: translateY(-2px);
   box-shadow:
-    0 6px 16px -4px rgba(24, 24, 27, 0.14),
-    0 2px 6px -1px rgba(202, 138, 4, 0.12);
+    0 10px 22px -6px rgba(15, 23, 42, 0.18),
+    0 3px 8px -2px rgba(202, 138, 4, 0.14);
 }
 
 .btn-tactile:hover:not(:disabled)::after {
@@ -68,8 +181,8 @@
 }
 
 .btn-tactile:active:not(:disabled) {
-  transform: scale(0.96) translateY(0);
-  box-shadow: 0 1px 2px 0 rgba(24, 24, 27, 0.1);
+  transform: scale(0.98) translateY(0);
+  box-shadow: 0 2px 4px 0 rgba(15, 23, 42, 0.08);
 }
 
 .btn-tactile:focus-visible {
@@ -78,11 +191,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn-tactile::after {
+  .animate-ambient-slow,
+  .animate-ambient-reverse {
+    animation: none;
+  }
+  .btn-tactile::after,
+  .glass-card-hover::before {
     display: none;
   }
   .btn-tactile:hover:not(:disabled),
-  .btn-tactile:active:not(:disabled) {
+  .btn-tactile:active:not(:disabled),
+  .glass-card-hover:hover,
+  .glass-card-hover:active {
     transform: none;
   }
 }
@@ -92,17 +212,22 @@
     visibility: hidden;
   }
   #printable-receipt,
-  #printable-receipt * {
+  #printable-receipt *,
+  #printable-contract,
+  #printable-contract * {
     visibility: visible;
   }
-  #printable-receipt {
+  #printable-receipt,
+  #printable-contract {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     padding: 24px;
-    background: white;
-    border: none;
-    box-shadow: none;
+    background: white !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
   }
 }

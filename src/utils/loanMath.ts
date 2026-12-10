@@ -126,35 +126,96 @@ export const COLLATERAL_LABELS: Record<CollateralType, string> = {
   none: 'ບໍ່ມີຫຼັກຊັບຄ້ຳປະກັນ',
 };
 
+export const FREQUENCY_OPTIONS: PaymentFrequency[] = [
+  'daily',
+  'every_3_days',
+  'every_5_days',
+  'weekly',
+  'every_10_days',
+  'every_14_days',
+  'every_15_days',
+  'monthly',
+  'custom',
+];
+
 export const FREQUENCY_LABELS: Record<PaymentFrequency, string> = {
-  daily: 'ລາຍວັນ (ຈ່າຍທຸກໆມື້)',
+  daily: 'ລາຍວັນ (ທຸກໆ 1 ມື້)',
+  every_3_days: 'ທຸກໆ 3 ມື້ / 10 ງວດຕໍ່ເດືອນ',
+  every_5_days: 'ທຸກໆ 5 ມື້ / 6 ງວດຕໍ່ເດືອນ',
   weekly: 'ລາຍອາທິດ / 4 ງວດຕໍ່ເດືອນ (ທຸກໆ 7 ມື້)',
   every_10_days: 'ທຸກໆ 10 ມື້ / 3 ງວດຕໍ່ເດືອນ',
+  every_14_days: 'ທຸກໆ 2 ອາທິດ / 2 ງວດຕໍ່ເດືອນ (14 ມື້)',
   every_15_days: 'ທຸກໆ 15 ມື້ / 2 ງວດຕໍ່ເດືອນ',
   monthly: 'ລາຍເດືອນ (1 ງວດຕໍ່ເດືອນ)',
+  custom: 'ກຳນົດເອງ (Custom ຈຳນວນມື້)',
 };
 
 export const FREQUENCY_SHORT_LABELS: Record<PaymentFrequency, string> = {
   daily: 'ລາຍວັນ',
-  weekly: 'ລາຍອາທິດ (4 ງວດ/ເດືອນ)',
-  every_10_days: 'ທຸກ 10 ມື້ (3 ງວດ/ເດືອນ)',
-  every_15_days: 'ທຸກ 15 ມື້ (2 ງວດ/ເດືອນ)',
+  every_3_days: 'ທຸກ 3 ມື້',
+  every_5_days: 'ທຸກ 5 ມື້',
+  weekly: 'ລາຍອາທິດ (7 ມື້)',
+  every_10_days: 'ທຸກ 10 ມື້',
+  every_14_days: 'ທຸກ 2 ອາທິດ (14 ມື້)',
+  every_15_days: 'ທຸກ 15 ມື້',
   monthly: 'ລາຍເດືອນ',
+  custom: 'ກຳນົດເອງ',
 };
 
 export const PERIODS_PER_MONTH: Record<PaymentFrequency, number> = {
   daily: 30,
+  every_3_days: 10,
+  every_5_days: 6,
   weekly: 4,
   every_10_days: 3,
+  every_14_days: 2,
   every_15_days: 2,
   monthly: 1,
+  custom: 1,
 };
+
+export function normalizeCustomIntervalDays(days?: number): number {
+  if (typeof days !== 'number' || !Number.isFinite(days)) return 20;
+  return Math.max(1, Math.min(365, Math.round(days)));
+}
+
+export function getPeriodsPerMonth(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): number {
+  if (frequency === 'custom') {
+    return 30 / normalizeCustomIntervalDays(customIntervalDays);
+  }
+  return PERIODS_PER_MONTH[frequency] ?? 1;
+}
+
+export function getAutoTermCount(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): number {
+  if (frequency === 'custom') {
+    const days = normalizeCustomIntervalDays(customIntervalDays);
+    return Math.max(1, Math.min(365, Math.round(30 / days)));
+  }
+  return Math.max(1, Math.min(365, Math.round(PERIODS_PER_MONTH[frequency] ?? 1)));
+}
+
+export function getFrequencyShortLabel(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): string {
+  if (frequency === 'custom') {
+    return `ທຸກ ${normalizeCustomIntervalDays(customIntervalDays)} ມື້`;
+  }
+  return FREQUENCY_SHORT_LABELS[frequency] ?? 'ລາຍເດືອນ';
+}
 
 export function getMonthlyInstallmentEquivalent(
   installmentAmount: number,
-  frequency: PaymentFrequency
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
 ): number {
-  return installmentAmount * (PERIODS_PER_MONTH[frequency] ?? 1);
+  return installmentAmount * getPeriodsPerMonth(frequency, customIntervalDays);
 }
 
 export function formatLAK(amount: number): string {
@@ -179,17 +240,30 @@ export function formatDateTimeLao(isoDateTime: string): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
-export function addPeriodDate(startIso: string, periodIndex: number, frequency: PaymentFrequency): string {
+export function addPeriodDate(
+  startIso: string,
+  periodIndex: number,
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): string {
   const [y, m, d] = startIso.split('-').map(Number);
   const base = new Date(y, m - 1, d);
   if (frequency === 'daily') {
     base.setDate(base.getDate() + periodIndex);
+  } else if (frequency === 'every_3_days') {
+    base.setDate(base.getDate() + periodIndex * 3);
+  } else if (frequency === 'every_5_days') {
+    base.setDate(base.getDate() + periodIndex * 5);
   } else if (frequency === 'weekly') {
     base.setDate(base.getDate() + periodIndex * 7);
   } else if (frequency === 'every_10_days') {
     base.setDate(base.getDate() + periodIndex * 10);
+  } else if (frequency === 'every_14_days') {
+    base.setDate(base.getDate() + periodIndex * 14);
   } else if (frequency === 'every_15_days') {
     base.setDate(base.getDate() + periodIndex * 15);
+  } else if (frequency === 'custom') {
+    base.setDate(base.getDate() + periodIndex * normalizeCustomIntervalDays(customIntervalDays));
   } else {
     base.setMonth(base.getMonth() + periodIndex);
   }
@@ -231,25 +305,61 @@ export interface SimulationParams {
   termCount: number;
   interestMethod: InterestMethod;
   frequency: PaymentFrequency;
+  customIntervalDays?: number;
   startDate: string;
   currency?: CurrencyCode;
 }
 
+function computeFlatInstallmentBase(
+  totalTarget: number,
+  termCount: number,
+  currency: CurrencyCode
+): number {
+  if (termCount <= 1) return Math.max(0, totalTarget);
+  if (currency === 'LAK' && totalTarget >= 1000 * termCount) {
+    const avg = totalTarget / termCount;
+    const nearestK = Math.round(avg / 1000) * 1000;
+    const floorK = Math.floor(avg / 1000) * 1000;
+    if (nearestK > 0 && nearestK * (termCount - 1) < totalTarget) {
+      return nearestK;
+    }
+    return Math.max(0, floorK);
+  }
+  return Math.floor(totalTarget / termCount);
+}
+
+function roundScheduleAmount(raw: number, currency: CurrencyCode): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  if (currency === 'LAK' && raw >= 1000) {
+    return Math.round(raw / 1000) * 1000;
+  }
+  return Math.round(raw);
+}
+
 export function generateAmortizationSchedule(params: SimulationParams): InstallmentRow[] {
-  const { principalAmount, monthlyInterestRate, termCount, interestMethod, frequency, startDate } = params;
+  const {
+    principalAmount,
+    monthlyInterestRate,
+    termCount,
+    interestMethod,
+    frequency,
+    customIntervalDays,
+    startDate,
+  } = params;
+  const currency = resolveCurrency(params.currency);
   const cleanPrincipal = Math.max(0, Math.round(principalAmount));
   if (cleanPrincipal <= 0 || termCount <= 0) return [];
 
-  const periodsPerMonth = PERIODS_PER_MONTH[frequency] ?? 1;
+  const periodsPerMonth = getPeriodsPerMonth(frequency, customIntervalDays);
   const periodRate = monthlyInterestRate / 100 / periodsPerMonth;
 
   const rows: InstallmentRow[] = [];
   let balance = cleanPrincipal;
 
   if (interestMethod === 'flat') {
-    const basePrincipal = Math.floor(cleanPrincipal / termCount);
+    const basePrincipal = computeFlatInstallmentBase(cleanPrincipal, termCount, currency);
     const totalInterest = Math.round(cleanPrincipal * periodRate * termCount);
-    const baseInterest = Math.floor(totalInterest / termCount);
+    const baseInterest = computeFlatInstallmentBase(totalInterest, termCount, currency);
 
     let accumulatedPrincipal = 0;
     let accumulatedInterest = 0;
@@ -267,7 +377,7 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
       rows.push({
         installmentNo: k,
-        dueDate: addPeriodDate(startDate, k, frequency),
+        dueDate: addPeriodDate(startDate, k, frequency, customIntervalDays),
         beginningBalance: balance,
         principalDue,
         interestDue,
@@ -291,8 +401,14 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
     for (let k = 1; k <= termCount; k++) {
       const isLast = k === termCount;
-      const interestDue = Math.round(balance * periodRate);
-      let principalDue = isLast ? balance : Math.max(0, Math.round(pmt - interestDue));
+      const rawInterest = balance * periodRate;
+      const interestDue = isLast
+        ? Math.round(rawInterest)
+        : roundScheduleAmount(rawInterest, currency);
+
+      let principalDue = isLast
+        ? balance
+        : Math.max(0, roundScheduleAmount(pmt - interestDue, currency));
       if (principalDue > balance) {
         principalDue = balance;
       }
@@ -301,7 +417,7 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
       rows.push({
         installmentNo: k,
-        dueDate: addPeriodDate(startDate, k, frequency),
+        dueDate: addPeriodDate(startDate, k, frequency, customIntervalDays),
         beginningBalance: balance,
         principalDue,
         interestDue,
@@ -1245,4 +1361,34 @@ export function isTrashItemExpired(
   }
   return expMs <= nowMs;
 }
+
+export function getContractPhoneDisplay(phone?: string): string {
+  const trimmed = (phone ?? '').trim();
+  if (!trimmed || trimmed === '020 0000 0000') return '';
+  return trimmed;
+}
+
+export function getContractAddressDisplay(address?: string): string {
+  return (address ?? '').trim();
+}
+
+export function getContractPurposeDisplay(purpose?: string): string {
+  return (purpose ?? '').trim();
+}
+
+export function hasContractCreditAnalysis(
+  loan: Pick<LoanContract, 'creditAnalysis'> | null | undefined
+): boolean {
+  return Boolean(loan?.creditAnalysis && loan.creditAnalysis.monthlyIncome > 0);
+}
+
+export function hasContractCollateral(
+  loan: Pick<LoanContract, 'collateral'> | null | undefined
+): boolean {
+  if (!loan?.collateral || loan.collateral.type === 'none') return false;
+  return (
+    loan.collateral.description.trim() !== '' || loan.collateral.estimatedValue > 0
+  );
+}
+
 

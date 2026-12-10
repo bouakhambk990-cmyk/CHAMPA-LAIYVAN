@@ -2,10 +2,14 @@ export type InterestMethod = 'flat' | 'reducing';
 export type CurrencyCode = 'LAK' | 'THB' | 'USD';
 export type PaymentFrequency =
   | 'daily'
+  | 'every_3_days'
+  | 'every_5_days'
   | 'weekly'
   | 'every_10_days'
+  | 'every_14_days'
   | 'every_15_days'
-  | 'monthly';
+  | 'monthly'
+  | 'custom';
 export type LoanStatus = 'active' | 'due_soon' | 'overdue' | 'npl' | 'closed';
 export type PaymentChannel = 'cash' | 'transfer';
 export type CollateralType = 'land_title' | 'vehicle_reg' | 'savings_asset' | 'guarantor' | 'none';
@@ -100,6 +104,7 @@ export interface LoanContract {
   termCount: number; // number of installments
   interestMethod: InterestMethod;
   frequency: PaymentFrequency;
+  customIntervalDays?: number;
   startDate: string; // YYYY-MM-DD
   createdAt: string;
   createdBy: string;

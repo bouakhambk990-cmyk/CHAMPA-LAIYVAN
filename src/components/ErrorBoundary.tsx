@@ -30,21 +30,21 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F4F6FB] flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white border border-zinc-200 rounded-2xl p-6 space-y-4 text-center">
+        <div className="min-h-screen bg-[#EEF2F8] flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white/75 backdrop-blur-xl border border-white/70 border-t-white/95 border-l-white/95 rounded-3xl shadow-[0_24px_56px_-14px_rgba(15,23,42,0.2)] p-6 space-y-4 text-center">
             <div className="flex justify-center">
-              <ChampaLogo size={52} />
+              <ChampaLogo size={56} />
             </div>
             <h1 className="text-lg font-bold text-zinc-900">
               ຈຳປາ ລາຍວັນ — ພົບຂໍ້ຜິດພາດຂອງລະບົບ
             </h1>
-            <p className="text-xs text-zinc-600 break-words bg-zinc-50 border border-zinc-200 rounded-xl p-3 font-num">
+            <p className="text-xs text-zinc-600 break-words bg-white/70 border border-white/90 rounded-2xl p-3 font-num">
               {this.state.message}
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="btn-tactile w-full min-h-[44px] px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-sm font-medium rounded-xl cursor-pointer"
+              className="btn-tactile w-full min-h-[44px] px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-sm font-medium rounded-full cursor-pointer shadow-sm"
             >
               ໂຫຼດໜ້າຈໍໃໝ່
             </button>
