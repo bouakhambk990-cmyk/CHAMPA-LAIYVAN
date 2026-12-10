@@ -25,7 +25,7 @@ import {
   DeleteConfirmationTarget,
 } from './components/DeleteConfirmationModal';
 import { DigitalReceiptModal } from './components/DigitalReceiptModal';
-import { EarlyPayoffModal } from './components/EarlyPayoffModal';
+import { EarlyPayoffDiscountConfig, EarlyPayoffModal } from './components/EarlyPayoffModal';
 import { EditLoanModal } from './components/EditLoanModal';
 import { EditAuditModal, EditInstallmentModal } from './components/EditPaymentHistoryModal';
 import { LoanContractPrintModal } from './components/LoanContractPrintModal';
@@ -47,6 +47,7 @@ import {
 import { auth, googleProvider } from './firebase';
 import {
   addWorkspaceMember,
+  archiveCloudLoan,
   createCloudAuditEntry,
   createCloudLoan,
   deleteCloudAuditEntry,
@@ -56,12 +57,16 @@ import {
   removeWorkspaceMember,
   resetCloudWorkspaceData,
   restoreCloudLoan,
+  saveWorkspaceCapitalSettings,
+  saveWorkspaceOperatingExpense,
   softDeleteCloudLoan,
   subscribeMyMembershipRole,
   subscribeWorkspaceAuditLogs,
+  subscribeWorkspaceCapitalSettings,
   subscribeWorkspaceLoans,
   subscribeWorkspaceMembers,
   subscribeWorkspaceMeta,
+  subscribeWorkspaceOperatingExpenses,
   updateCloudAuditEntry,
   updateCloudLoan,
   updateWorkspaceMemberRole,
@@ -69,10 +74,12 @@ import {
 } from './services/firestoreSync';
 import {
   AuditEntry,
+  CapitalSettings,
   CurrencyCode,
   InstallmentRow,
   LoanContract,
   OfflineQueueItem,
+  OperatingExpenseRecord,
   OverpaymentRule,
   PaymentChannel,
   PaymentReceipt,
@@ -86,16 +93,20 @@ import {
   applyLoanPayment,
   calculateEarlyPayoff,
   computeTrashExpiryIso,
+  CURRENCY_CONFIG,
   deriveLoanStatus,
   formatCurrency,
   formatDateTimeLao,
+  getLoanDocKey,
   getLoanTotalPaidInterest,
   getLoanTotalPaidLateFee,
   getLoanTotalPaidPrincipal,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
   getRowPaidBaseTotal,
+  getRowPaidInterest,
   getRowRemainingDue,
+  getRowRemainingInterest,
   getRowRemainingPrincipal,
   getTodayIso,
   hasLegacyLoanPrefix,
@@ -121,6 +132,8 @@ interface PendingPinAction {
   amount: number;
   currency?: CurrencyCode;
   lateFee?: number;
+  interestDiscount?: number;
+  earlyPayoffDiscount?: EarlyPayoffDiscountConfig;
   overpaymentRule?: OverpaymentRule;
   resetScope?: ResetDataScope;
   deleteTitle?: string;
@@ -134,6 +147,14 @@ const STORAGE_KEYS = {
   audit: 'champa_laiyvan_audit_v1',
   queue: 'champa_laiyvan_offline_queue_v1',
   workspaceId: 'champa_laiyvan_workspace_v1',
+  capital: 'champa_laiyvan_capital_v1',
+  operatingExpenses: 'champa_laiyvan_operating_expenses_v1',
+};
+
+const DEFAULT_CAPITAL_SETTINGS: CapitalSettings = {
+  id: 'capital',
+  capitalByCurrency: { LAK: 0, THB: 0, USD: 0 },
+  actualBalanceByCurrency: {},
 };
 
 export default function App() {
@@ -165,6 +186,8 @@ export default function App() {
   const [myMembershipRole, setMyMembershipRole] = useState<WorkspaceMemberRole | null>(null);
   const [cloudLoans, setCloudLoans] = useState<LoanContract[] | null>(null);
   const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditEntry[] | null>(null);
+  const [cloudCapitalSettings, setCloudCapitalSettings] = useState<CapitalSettings | null>(null);
+  const [cloudOperatingExpenses, setCloudOperatingExpenses] = useState<Record<string, OperatingExpenseRecord> | null>(null);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
 
@@ -245,6 +268,42 @@ export default function App() {
     return [];
   });
 
+  const [localCapitalSettings, setLocalCapitalSettings] = useState<CapitalSettings>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.capital);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<CapitalSettings>;
+        return {
+          id: 'capital',
+          capitalByCurrency: {
+            LAK: Number(parsed.capitalByCurrency?.LAK ?? 0) || 0,
+            THB: Number(parsed.capitalByCurrency?.THB ?? 0) || 0,
+            USD: Number(parsed.capitalByCurrency?.USD ?? 0) || 0,
+          },
+          actualBalanceByCurrency: parsed.actualBalanceByCurrency ?? {},
+          updatedAt: parsed.updatedAt,
+          updatedBy: parsed.updatedBy,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_CAPITAL_SETTINGS;
+  });
+
+  const [localOperatingExpenses, setLocalOperatingExpenses] = useState<Record<string, OperatingExpenseRecord>>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.operatingExpenses);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(() => !navigator.onLine);
   const [isScreenLocked, setIsScreenLocked] = useState<boolean>(false);
   const [unlockPin, setUnlockPin] = useState<string>('');
@@ -289,6 +348,20 @@ export default function App() {
     return localAuditLogs;
   }, [cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
 
+  const capitalSettings = useMemo(() => {
+    if (cloudUser && cloudCapitalSettings !== null && !isOfflineMode) {
+      return cloudCapitalSettings;
+    }
+    return localCapitalSettings;
+  }, [cloudUser, cloudCapitalSettings, isOfflineMode, localCapitalSettings]);
+
+  const operatingExpenses = useMemo(() => {
+    if (cloudUser && cloudOperatingExpenses !== null && !isOfflineMode) {
+      return cloudOperatingExpenses;
+    }
+    return localOperatingExpenses;
+  }, [cloudUser, cloudOperatingExpenses, isOfflineMode, localOperatingExpenses]);
+
   const hasLegacyIds = useMemo(
     () => hasLegacyLoanPrefix(allLoans, auditLogs, offlineQueue),
     [allLoans, auditLogs, offlineQueue]
@@ -305,6 +378,8 @@ export default function App() {
         setMyMembershipRole(null);
         setCloudLoans(null);
         setCloudAuditLogs(null);
+        setCloudCapitalSettings(null);
+        setCloudOperatingExpenses(null);
       }
     });
     return unsub;
@@ -318,6 +393,8 @@ export default function App() {
     let unsubMyRole: (() => void) | undefined;
     let unsubLoans: (() => void) | undefined;
     let unsubAudit: (() => void) | undefined;
+    let unsubCapital: (() => void) | undefined;
+    let unsubExpenses: (() => void) | undefined;
     let cancelled = false;
 
     const init = async () => {
@@ -370,6 +447,28 @@ export default function App() {
           },
           (err) => setCloudError(err.message)
         );
+
+        unsubCapital = subscribeWorkspaceCapitalSettings(
+          activeWorkspaceId,
+          (settings) => {
+            setCloudCapitalSettings(settings);
+            if (settings) {
+              setLocalCapitalSettings(settings);
+            }
+          },
+          (err) => setCloudError(err.message)
+        );
+
+        unsubExpenses = subscribeWorkspaceOperatingExpenses(
+          activeWorkspaceId,
+          (map) => {
+            setCloudOperatingExpenses(map);
+            if (Object.keys(map).length > 0) {
+              setLocalOperatingExpenses(map);
+            }
+          },
+          (err) => setCloudError(err.message)
+        );
       } catch (err) {
         if (!cancelled) {
           setCloudError(err instanceof Error ? err.message : String(err));
@@ -385,6 +484,8 @@ export default function App() {
       if (unsubMyRole) unsubMyRole();
       if (unsubLoans) unsubLoans();
       if (unsubAudit) unsubAudit();
+      if (unsubCapital) unsubCapital();
+      if (unsubExpenses) unsubExpenses();
     };
   }, [authReady, cloudUser, activeWorkspaceId]);
 
@@ -439,6 +540,25 @@ export default function App() {
       // ignore
     }
   }, [offlineQueue]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.capital, JSON.stringify(localCapitalSettings));
+    } catch {
+      // ignore
+    }
+  }, [localCapitalSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.operatingExpenses,
+        JSON.stringify(localOperatingExpenses)
+      );
+    } catch {
+      // ignore
+    }
+  }, [localOperatingExpenses]);
 
   useEffect(() => {
     const handleOnline = () => setIsOfflineMode(false);
@@ -538,12 +658,12 @@ export default function App() {
   // Automatic 30-day Trash expiration & purge (Local + Cloud + Audit Trail)
   useEffect(() => {
     const expiredLoans = trashedLoans.filter(
-      (loan) => isTrashItemExpired(loan) && !purgedTrashIdsRef.current.has(loan.id)
+      (loan) => isTrashItemExpired(loan) && !purgedTrashIdsRef.current.has(getLoanDocKey(loan))
     );
     if (expiredLoans.length === 0) return;
 
-    const expiredSet = new Set(expiredLoans.map((l) => l.id));
-    expiredLoans.forEach((l) => purgedTrashIdsRef.current.add(l.id));
+    const expiredDocKeys = new Set(expiredLoans.map((l) => getLoanDocKey(l)));
+    expiredLoans.forEach((l) => purgedTrashIdsRef.current.add(getLoanDocKey(l)));
 
     const nowIso = new Date().toISOString();
     const purgeAudits: AuditEntry[] = expiredLoans.map((loan, idx) => ({
@@ -561,7 +681,7 @@ export default function App() {
       verifiedMethod: 'SYSTEM',
     }));
 
-    setLocalLoans((prev) => prev.filter((l) => !expiredSet.has(l.id)));
+    setLocalLoans((prev) => prev.filter((l) => !expiredDocKeys.has(getLoanDocKey(l))));
 
     if (isOfflineMode) {
       setOfflineQueue((prev) => [
@@ -569,14 +689,14 @@ export default function App() {
           id: `OFF-${Date.now()}-PURGE-${idx}`,
           queuedAt: nowIso,
           type: 'PERMANENT_DELETE_LOAN' as const,
-          loanId: loan.id,
+          loanId: getLoanDocKey(loan),
           customerName: loan.customerName,
           amount: loan.principalAmount,
           currency: resolveCurrency(loan.currency),
           description: `ລຶບຖາວອນອັດຕະໂນມັດຄົບ 30 ມື້ (${loan.id})`,
           payload: { verifiedMethod: 'PIN' as const },
         })),
-        ...prev.filter((q) => !expiredSet.has(q.loanId)),
+        ...prev.filter((q) => !expiredDocKeys.has(q.loanId)),
       ]);
       setLocalAuditLogs((prev) => [...purgeAudits, ...prev]);
     } else {
@@ -585,7 +705,7 @@ export default function App() {
         (async () => {
           try {
             for (const loan of expiredLoans) {
-              await deleteCloudLoan(activeWorkspaceId, loan.id);
+              await deleteCloudLoan(activeWorkspaceId, getLoanDocKey(loan));
             }
             for (const audit of purgeAudits) {
               await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, audit);
@@ -759,7 +879,7 @@ export default function App() {
   };
 
   const inspectedLoan = useMemo(
-    () => loans.find((l) => l.id === inspectedLoanId) ?? null,
+    () => loans.find((l) => getLoanDocKey(l) === inspectedLoanId) ?? null,
     [loans, inspectedLoanId]
   );
 
@@ -774,9 +894,241 @@ export default function App() {
       }).length;
   }, [loans]);
 
-  const handleCreateLoan = async (newLoan: LoanContract) => {
+  const handleUpdateCapitalSettings = async (params: {
+    currency: CurrencyCode;
+    newCapital: number;
+    note?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const { currency, newCapital, note } = params;
+    const oldCapital = capitalSettings.capitalByCurrency[currency] ?? 0;
+
+    const nextSettings: CapitalSettings = {
+      id: 'capital',
+      capitalByCurrency: {
+        ...capitalSettings.capitalByCurrency,
+        [currency]: newCapital,
+      },
+      actualBalanceByCurrency: capitalSettings.actualBalanceByCurrency ?? {},
+      updatedAt: nowIso,
+      updatedBy: currentOfficer.name,
+    };
+
+    const noteSuffix = note ? ` · ໝາຍເຫດ: ${note}` : '';
+    const auditEntry: AuditEntry = {
+      id: `AUD-${Date.now()}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType: 'UPDATE_CAPITAL',
+      loanId: 'CAPITAL-BALANCE',
+      customerName: `ເງິນທຶນຕັ້ງຕົ້ນ (${CURRENCY_CONFIG[currency].label})`,
+      summary: `ແກ້ໄຂເງິນທຶນຕັ້ງຕົ້ນ ${currency}: ${formatCurrency(oldCapital, currency)} → ${formatCurrency(newCapital, currency)}${noteSuffix}`,
+      amount: newCapital,
+      currency,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    setLocalCapitalSettings(nextSettings);
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'UPDATE_CAPITAL',
+          loanId: 'CAPITAL-BALANCE',
+          customerName: `ເງິນທຶນຕັ້ງຕົ້ນ (${currency})`,
+          amount: newCapital,
+          currency,
+          description: `ແກ້ໄຂເງິນທຶນ ${formatCurrency(oldCapital, currency)} → ${formatCurrency(newCapital, currency)}`,
+          payload: { capitalSettings: nextSettings, verifiedMethod: 'PIN' },
+        },
+        ...prev,
+      ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      showToast(`ບັນທຶກຍອດເງິນທຶນຕັ້ງຕົ້ນ (${currency}) ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    if (cloudUser && activeWorkspaceId && isAdminManager) {
+      try {
+        await saveWorkspaceCapitalSettings(
+          activeWorkspaceId,
+          cloudUser.uid,
+          nextSettings,
+          currentOfficer.name
+        );
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setCloudError(message);
+        throw new Error(message);
+      }
+    }
+
+    showToast(
+      `ອັບເດດເງິນທຶນຕັ້ງຕົ້ນ ${currency}: ${formatCurrency(newCapital, currency)} ແລ້ວ`
+    );
+  };
+
+  const handleUpdateActualBalance = async (
+    currency: CurrencyCode,
+    actualAmount: number | null
+  ) => {
+    const nowIso = new Date().toISOString();
+    const nextActualMap = { ...(capitalSettings.actualBalanceByCurrency ?? {}) };
+    if (actualAmount === null) {
+      delete nextActualMap[currency];
+    } else {
+      nextActualMap[currency] = actualAmount;
+    }
+
+    const nextSettings: CapitalSettings = {
+      id: 'capital',
+      capitalByCurrency: { ...capitalSettings.capitalByCurrency },
+      actualBalanceByCurrency: nextActualMap,
+      updatedAt: nowIso,
+      updatedBy: currentOfficer.name,
+    };
+
+    setLocalCapitalSettings(nextSettings);
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'UPDATE_CAPITAL',
+          loanId: 'CAPITAL-CHECK',
+          customerName: `ກວດທຽບຍອດບັນຊີ (${currency})`,
+          amount: actualAmount ?? 0,
+          currency,
+          description:
+            actualAmount === null
+              ? `ລ້າງຍອດກວດທຽບ (${currency})`
+              : `ບັນທຶກຍອດຕົວຈິງ ${formatCurrency(actualAmount, currency)}`,
+          payload: { capitalSettings: nextSettings, verifiedMethod: 'PIN' },
+        },
+        ...prev,
+      ]);
+      showToast('ບັນທຶກຍອດກວດທຽບໄວ້ໃນຄິວອອບລາຍແລ້ວ');
+      return;
+    }
+
+    if (cloudUser && activeWorkspaceId && isAdminManager) {
+      try {
+        await saveWorkspaceCapitalSettings(
+          activeWorkspaceId,
+          cloudUser.uid,
+          nextSettings,
+          currentOfficer.name
+        );
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    showToast(
+      actualAmount === null
+        ? `ລ້າງຍອດກວດທຽບ (${currency}) ແລ້ວ`
+        : `ບັນທຶກຍອດຕົວຈິງ ${formatCurrency(actualAmount, currency)} ເພື່ອກວດທຽບແລ້ວ`
+    );
+  };
+
+  const handleSaveOperatingExpense = async (params: {
+    periodKey: string;
+    currency: CurrencyCode;
+    amount: number;
+    note?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const { periodKey, currency, amount, note } = params;
+    const prevRecord = operatingExpenses[periodKey];
+    const cleanAmount = Math.max(0, Math.round(amount));
+    const nextRecord: OperatingExpenseRecord = {
+      id: periodKey,
+      periodKey,
+      amountsByCurrency: {
+        ...(prevRecord?.amountsByCurrency ?? {}),
+        [currency]: cleanAmount,
+      },
+      note: note ?? prevRecord?.note ?? '',
+      updatedAt: nowIso,
+      updatedBy: currentOfficer.name,
+    };
+
+    const noteSuffix = note ? ` · ໝາຍເຫດ: ${note}` : '';
+    const auditEntry: AuditEntry = {
+      id: `AUD-${Date.now()}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType: 'UPDATE_OPERATING_EXPENSE',
+      loanId: `OPEX-${periodKey}`,
+      customerName: `ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ (${periodKey})`,
+      summary: `ບັນທຶກຄ່າໃຊ້ຈ່າຍ ${periodKey} (${currency}): ${formatCurrency(cleanAmount, currency)}${noteSuffix}`,
+      amount: cleanAmount,
+      currency,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    setLocalOperatingExpenses((prev) => ({
+      ...prev,
+      [periodKey]: nextRecord,
+    }));
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'UPDATE_OPERATING_EXPENSE',
+          loanId: periodKey,
+          customerName: `ຄ່າໃຊ້ຈ່າຍ (${periodKey})`,
+          amount: cleanAmount,
+          currency,
+          description: `ຄ່າໃຊ້ຈ່າຍ ${periodKey}: ${formatCurrency(cleanAmount, currency)}`,
+          payload: { operatingExpense: nextRecord, verifiedMethod: 'PIN' },
+        },
+        ...prev,
+      ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      showToast(`ບັນທຶກຄ່າໃຊ້ຈ່າຍ ${periodKey} ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    if (cloudUser && activeWorkspaceId && isAdminManager) {
+      try {
+        await saveWorkspaceOperatingExpense(
+          activeWorkspaceId,
+          cloudUser.uid,
+          nextRecord,
+          currentOfficer.name
+        );
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setCloudError(message);
+      }
+    }
+
+    showToast(
+      `ບັນທຶກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ ${periodKey}: ${formatCurrency(cleanAmount, currency)} ແລ້ວ`
+    );
+  };
+
+  const handleCreateLoan = async (newLoan: LoanContract, recycledFromLoan?: LoanContract) => {
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(newLoan.currency);
+    const archivedDocKey = recycledFromLoan ? getLoanDocKey(recycledFromLoan) : null;
+    const recycledNote = recycledFromLoan
+      ? ` · ນຳໃຊ້ລະຫັດປິດສັນຍາ ${recycledFromLoan.id} (${recycledFromLoan.customerName}) ຄືນ`
+      : '';
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -787,14 +1139,30 @@ export default function App() {
       actionType: 'CREATE_LOAN',
       loanId: newLoan.id,
       customerName: newLoan.customerName,
-      summary: `ສ້າງສັນຍາໃໝ່ (${newLoan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'} ${newLoan.termCount} ງວດ, ${newLoan.monthlyInterestRate}%/ເດືອນ)`,
+      summary: `ສ້າງສັນຍາໃໝ່ (${newLoan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'} ${newLoan.termCount} ງວດ, ${newLoan.monthlyInterestRate}%/ເດືອນ)${recycledNote}`,
       amount: newLoan.principalAmount,
       currency: loanCurrency,
       verifiedMethod: 'SYSTEM',
     };
 
+    const applyNewAndArchive = (prev: LoanContract[]): LoanContract[] => {
+      const updatedPrev = archivedDocKey
+        ? prev.map((l) =>
+            getLoanDocKey(l) === archivedDocKey
+              ? {
+                  ...l,
+                  isArchived: true,
+                  archivedAt: nowIso,
+                  recycledToInternalId: newLoan.internalId,
+                }
+              : l
+          )
+        : prev;
+      return [newLoan, ...updatedPrev];
+    };
+
     if (isOfflineMode) {
-      setLocalLoans((prev) => [newLoan, ...prev]);
+      setLocalLoans(applyNewAndArchive);
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
@@ -804,7 +1172,7 @@ export default function App() {
           customerName: newLoan.customerName,
           amount: newLoan.principalAmount,
           currency: loanCurrency,
-          description: `ສ້າງສັນຍາສິນເຊື່ອໃໝ່ ${newLoan.termCount} ງວດ`,
+          description: `ສ້າງສັນຍາສິນເຊື່ອໃໝ່ ${newLoan.termCount} ງວດ${recycledNote}`,
           payload: { newLoan, verifiedMethod: 'PIN' },
         },
         ...prev,
@@ -816,6 +1184,12 @@ export default function App() {
     if (cloudUser && activeWorkspaceId) {
       try {
         await createCloudLoan(activeWorkspaceId, cloudUser.uid, newLoan);
+        if (archivedDocKey) {
+          await archiveCloudLoan(activeWorkspaceId, archivedDocKey, {
+            archivedAt: nowIso,
+            recycledToInternalId: newLoan.internalId,
+          });
+        }
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -824,7 +1198,7 @@ export default function App() {
       }
     }
 
-    setLocalLoans((prev) => [newLoan, ...prev]);
+    setLocalLoans(applyNewAndArchive);
     setLocalAuditLogs((prev) => [auditEntry, ...prev]);
     showToast(`ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${newLoan.id} ສຳເລັດແລ້ວ`);
   };
@@ -835,7 +1209,8 @@ export default function App() {
     channel: PaymentChannel,
     lateFee: number,
     paymentAmount: number,
-    overpaymentRule: OverpaymentRule
+    overpaymentRule: OverpaymentRule,
+    interestDiscount: number = 0
   ) => {
     const row = loan.schedule.find((r) => r.installmentNo === installmentNo);
     if (!row) return;
@@ -845,20 +1220,26 @@ export default function App() {
       loan,
       installmentNo,
       channel,
-      amount: Math.max(1, Math.round(paymentAmount)),
+      amount: Math.max(0, Math.round(paymentAmount)),
       lateFee,
+      interestDiscount: Math.max(0, Math.round(interestDiscount)),
       overpaymentRule,
     });
   };
 
-  const handleProceedEarlyPayoffPin = (loan: LoanContract, channel: PaymentChannel) => {
-    const calc = calculateEarlyPayoff(loan, getTodayIso());
+  const handleProceedEarlyPayoffPin = (
+    loan: LoanContract,
+    channel: PaymentChannel,
+    discountConfig?: EarlyPayoffDiscountConfig
+  ) => {
+    const calc = calculateEarlyPayoff(loan, getTodayIso(), discountConfig);
     setEarlyPayoffLoan(null);
     setPendingPinAction({
       type: 'EARLY_PAYOFF',
       loan,
       channel,
       amount: calc.netPayoffAmount,
+      earlyPayoffDiscount: discountConfig,
     });
   };
 
@@ -957,7 +1338,10 @@ export default function App() {
     setEditingLoan(null);
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(updatedLoan.currency);
-    setLocalLoans((prev) => prev.map((l) => (l.id === updatedLoan.id ? updatedLoan : l)));
+    const loanDocKey = getLoanDocKey(updatedLoan);
+    setLocalLoans((prev) =>
+      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
+    );
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -980,7 +1364,7 @@ export default function App() {
           id: `OFF-${Date.now()}`,
           queuedAt: nowIso,
           type: 'EDIT_LOAN',
-          loanId: updatedLoan.id,
+          loanId: loanDocKey,
           customerName: updatedLoan.customerName,
           amount: updatedLoan.principalAmount,
           currency: loanCurrency,
@@ -1008,6 +1392,7 @@ export default function App() {
     if (!isAdminManager) return;
     const loanCurrency = resolveCurrency(loan.currency);
     const amountText = formatCurrency(loan.principalAmount, loanCurrency);
+    const loanDocKey = getLoanDocKey(loan);
     setDeleteTarget({
       title: 'ຢືນຢັນການລຶບສັນຍາສິນເຊື່ອ (ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອ)',
       itemCode: loan.id,
@@ -1030,8 +1415,10 @@ export default function App() {
           expiresAt,
         };
 
-        setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? trashedLoan : item)));
-        if (inspectedLoanId === loan.id) setInspectedLoanId(null);
+        setLocalLoans((prev) =>
+          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? trashedLoan : item))
+        );
+        if (inspectedLoanId === loanDocKey) setInspectedLoanId(null);
 
         const auditEntry: AuditEntry = {
           id: `AUD-${Date.now()}`,
@@ -1054,7 +1441,7 @@ export default function App() {
               id: `OFF-${Date.now()}`,
               queuedAt: nowIso,
               type: 'SOFT_DELETE_LOAN',
-              loanId: loan.id,
+              loanId: loanDocKey,
               customerName: loan.customerName,
               amount: loan.principalAmount,
               currency: loanCurrency,
@@ -1064,14 +1451,14 @@ export default function App() {
                 verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
               },
             },
-            ...prev.filter((q) => q.loanId !== loan.id),
+            ...prev.filter((q) => q.loanId !== loanDocKey),
           ]);
           setLocalAuditLogs((prev) => [auditEntry, ...prev]);
         } else {
           setLocalAuditLogs((prev) => [auditEntry, ...prev]);
           if (cloudUser && activeWorkspaceId) {
             try {
-              await softDeleteCloudLoan(activeWorkspaceId, loan.id, {
+              await softDeleteCloudLoan(activeWorkspaceId, loanDocKey, {
                 deletedAt: nowIso,
                 deletedBy: currentOfficer.name,
                 expiresAt,
@@ -1092,6 +1479,7 @@ export default function App() {
     if (!isAdminManager) return;
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(loan.currency);
+    const loanDocKey = getLoanDocKey(loan);
     const restoredLoan: LoanContract = {
       ...loan,
       isDeleted: false,
@@ -1100,7 +1488,9 @@ export default function App() {
       expiresAt: undefined,
     };
 
-    setLocalLoans((prev) => prev.map((item) => (item.id === loan.id ? restoredLoan : item)));
+    setLocalLoans((prev) =>
+      prev.map((item) => (getLoanDocKey(item) === loanDocKey ? restoredLoan : item))
+    );
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -1123,7 +1513,7 @@ export default function App() {
           id: `OFF-${Date.now()}`,
           queuedAt: nowIso,
           type: 'RESTORE_LOAN',
-          loanId: loan.id,
+          loanId: loanDocKey,
           customerName: loan.customerName,
           amount: loan.principalAmount,
           currency: loanCurrency,
@@ -1137,7 +1527,7 @@ export default function App() {
       setLocalAuditLogs((prev) => [auditEntry, ...prev]);
       if (cloudUser && activeWorkspaceId) {
         try {
-          await restoreCloudLoan(activeWorkspaceId, loan.id);
+          await restoreCloudLoan(activeWorkspaceId, loanDocKey);
           await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
         } catch (err) {
           setCloudError(err instanceof Error ? err.message : String(err));
@@ -1152,6 +1542,7 @@ export default function App() {
     if (!isAdminManager) return;
     const loanCurrency = resolveCurrency(loan.currency);
     const amountText = formatCurrency(loan.principalAmount, loanCurrency);
+    const loanDocKey = getLoanDocKey(loan);
     setDeleteTarget({
       title: 'ຢືນຢັນການລຶບສັນຍາຖາວອນ',
       itemCode: loan.id,
@@ -1164,7 +1555,7 @@ export default function App() {
       onConfirm: async (verifiedMethod) => {
         setDeleteTarget(null);
         const nowIso = new Date().toISOString();
-        setLocalLoans((prev) => prev.filter((item) => item.id !== loan.id));
+        setLocalLoans((prev) => prev.filter((item) => getLoanDocKey(item) !== loanDocKey));
 
         const auditEntry: AuditEntry = {
           id: `AUD-${Date.now()}`,
@@ -1187,21 +1578,21 @@ export default function App() {
               id: `OFF-${Date.now()}`,
               queuedAt: nowIso,
               type: 'PERMANENT_DELETE_LOAN',
-              loanId: loan.id,
+              loanId: loanDocKey,
               customerName: loan.customerName,
               amount: loan.principalAmount,
               currency: loanCurrency,
               description: `ລຶບສັນຍາຖາວອນ ${loan.id}`,
               payload: { verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN' },
             },
-            ...prev.filter((q) => q.loanId !== loan.id),
+            ...prev.filter((q) => q.loanId !== loanDocKey),
           ]);
           setLocalAuditLogs((prev) => [auditEntry, ...prev]);
         } else {
           setLocalAuditLogs((prev) => [auditEntry, ...prev]);
           if (cloudUser && activeWorkspaceId) {
             try {
-              await deleteCloudLoan(activeWorkspaceId, loan.id);
+              await deleteCloudLoan(activeWorkspaceId, loanDocKey);
               await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
             } catch (err) {
               setCloudError(err instanceof Error ? err.message : String(err));
@@ -1222,6 +1613,7 @@ export default function App() {
   ) => {
     const nowIso = new Date().toISOString();
     const todayIso = getTodayIso();
+    const loanDocKey = getLoanDocKey(loan);
 
     const updatedSchedule = loan.schedule.map((r) =>
       r.installmentNo === updatedRow.installmentNo ? updatedRow : r
@@ -1229,6 +1621,22 @@ export default function App() {
     const totalPrincipalPaid = getLoanTotalPaidPrincipal(updatedSchedule);
     const totalInterestPaid = getLoanTotalPaidInterest(updatedSchedule);
     const totalLateFeePaid = getLoanTotalPaidLateFee(updatedSchedule);
+    const originalTotalInterest = updatedSchedule.reduce(
+      (s, r) => s + Math.max(0, Math.round(r.originalInterestDue ?? r.interestDue)),
+      0
+    );
+    const interestDiscountAmount = updatedSchedule.reduce(
+      (s, r) =>
+        s +
+        Math.max(
+          0,
+          Math.round(
+            r.interestDiscountAmount ??
+              Math.max(0, (r.originalInterestDue ?? r.interestDue) - r.interestDue)
+          )
+        ),
+      0
+    );
 
     const updatedLoan: LoanContract = {
       ...loan,
@@ -1236,13 +1644,17 @@ export default function App() {
       totalPrincipalPaid,
       totalInterestPaid,
       totalLateFeePaid,
+      originalTotalInterest,
+      interestDiscountAmount,
       earlyPayoffClosed: updatedSchedule.every((r) => r.status === 'paid')
         ? loan.earlyPayoffClosed
         : false,
       status: deriveLoanStatus(updatedSchedule, todayIso),
     };
 
-    setLocalLoans((prev) => prev.map((l) => (l.id === loan.id ? updatedLoan : l)));
+    setLocalLoans((prev) =>
+      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
+    );
     const loanCurrency = resolveCurrency(loan.currency);
 
     const auditEntry: AuditEntry = {
@@ -1266,7 +1678,7 @@ export default function App() {
           id: `OFF-${Date.now()}`,
           queuedAt: nowIso,
           type: 'EDIT_LOAN',
-          loanId: updatedLoan.id,
+          loanId: loanDocKey,
           customerName: updatedLoan.customerName,
           amount: updatedRow.paidAmount ?? updatedRow.totalDue,
           currency: loanCurrency,
@@ -1442,6 +1854,7 @@ export default function App() {
       const targetRow = loan.schedule.find((r) => r.installmentNo === installmentNo);
       if (!targetRow) return;
       const lateFee = pendingPinAction.lateFee ?? 0;
+      const interestDiscount = pendingPinAction.interestDiscount ?? 0;
       const paymentAmount = pendingPinAction.amount;
       const overpaymentRule = pendingPinAction.overpaymentRule ?? 'next_installment';
       const loanCurrency = resolveCurrency(loan.currency);
@@ -1451,6 +1864,7 @@ export default function App() {
         installmentNo,
         paymentAmount,
         lateFee,
+        interestDiscount,
         channel,
         overpaymentRule,
         receiptNo,
@@ -1462,6 +1876,8 @@ export default function App() {
         updatedLoan,
         principalPaid,
         interestPaid,
+        originalInterestDueTarget,
+        interestDiscountApplied,
         lateFeePaid,
         totalApplied,
         remainingInstallmentBalanceAfter,
@@ -1470,10 +1886,11 @@ export default function App() {
         excessAppliedNote,
       } = paymentResult;
 
+      const loanDocKey = getLoanDocKey(loan);
       const remainingPrincipalAfter = getRemainingPrincipal(updatedLoan);
 
       setLocalLoans((prev) =>
-        prev.map((item) => (item.id === loan.id ? updatedLoan : item))
+        prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
       );
 
       const installmentLabel = isPartialPayment
@@ -1492,6 +1909,12 @@ export default function App() {
         installmentLabel,
         principalPaid,
         interestPaid,
+        ...(interestDiscountApplied > 0
+          ? {
+              originalInterest: originalInterestDueTarget,
+              interestDiscount: interestDiscountApplied,
+            }
+          : {}),
         ...(lateFeePaid > 0 ? { lateFeePaid } : {}),
         totalPaid: totalApplied,
         remainingPrincipalAfter,
@@ -1505,6 +1928,10 @@ export default function App() {
 
       const lateFeeNote =
         lateFeePaid > 0 ? ` (ລວມຄ່າປັບຊ້າ ${formatCurrency(lateFeePaid, loanCurrency)})` : '';
+      const discountNote =
+        interestDiscountApplied > 0
+          ? ` · ຫຼຸດດອກເບ້ຍ ${formatCurrency(interestDiscountApplied, loanCurrency)}`
+          : '';
       const partialNote = isPartialPayment
         ? ` · ຄ້າງງວດ ${formatCurrency(remainingInstallmentBalanceAfter, loanCurrency)}`
         : excessAppliedNote
@@ -1520,7 +1947,7 @@ export default function App() {
         actionType: 'COLLECT_PAYMENT',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}${partialNote}`,
+        summary: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}${discountNote}${partialNote}`,
         amount: totalApplied,
         currency: loanCurrency,
         verifiedMethod: method,
@@ -1532,15 +1959,16 @@ export default function App() {
             id: `OFF-${Date.now()}`,
             queuedAt: nowIso,
             type: 'PAYMENT',
-            loanId: loan.id,
+            loanId: loanDocKey,
             customerName: loan.customerName,
             amount: totalApplied,
             currency: loanCurrency,
-            description: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}${partialNote}`,
+            description: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}${discountNote}${partialNote}`,
             payload: {
               installmentNo,
               channel,
               paymentAmount: totalApplied,
+              ...(interestDiscountApplied > 0 ? { interestDiscount: interestDiscountApplied } : {}),
               overpaymentRule,
               receipt,
               verifiedMethod: method,
@@ -1563,31 +1991,88 @@ export default function App() {
       setPendingPinAction(null);
       setActiveReceipt(receipt);
     } else if (type === 'EARLY_PAYOFF' && loan && channel) {
-      const calc = calculateEarlyPayoff(loan, todayIso);
+      const discountCfg = pendingPinAction.earlyPayoffDiscount;
+      const calc = calculateEarlyPayoff(loan, todayIso, discountCfg);
       const loanCurrency = resolveCurrency(loan.currency);
-      const updatedSchedule = loan.schedule.map((row) =>
-        row.status === 'paid'
-          ? row
-          : {
-              ...row,
-              status: 'paid' as const,
-              paidPrincipal: row.principalDue,
-              paidAmount: (row.paidAmount ?? 0) + getRowRemainingPrincipal(row),
-              paidAt: nowIso,
-            }
+
+      let remainingNetInterest = calc.currentPeriodInterest;
+      const updatedSchedule = loan.schedule.map((row) => {
+        if (row.status === 'paid') return row;
+        const origRowInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+        const remRowPrincipal = getRowRemainingPrincipal(row);
+        const remRowInterest = getRowRemainingInterest(row);
+        const paidRowInterestBefore = getRowPaidInterest(row);
+        const payIntHere = Math.min(remainingNetInterest, remRowInterest);
+        remainingNetInterest = Math.max(0, remainingNetInterest - payIntHere);
+        const nextInterestDue = paidRowInterestBefore + payIntHere;
+        const totalRowDiscount = Math.max(0, origRowInt - nextInterestDue);
+        const txDiscountHere = Math.max(0, Math.round(row.interestDue) - nextInterestDue);
+        const rowPaidNow = remRowPrincipal + payIntHere;
+        const existingRecords = row.partialPayments ? [...row.partialPayments] : [];
+        if (rowPaidNow > 0 || txDiscountHere > 0) {
+          existingRecords.push({
+            id: `PMT-${Date.now()}-${row.installmentNo}-${Math.floor(Math.random() * 1000)}`,
+            timestamp: nowIso,
+            amount: rowPaidNow,
+            principalPaid: remRowPrincipal,
+            interestPaid: payIntHere,
+            ...(txDiscountHere > 0
+              ? {
+                  originalInterestDueBefore: row.interestDue,
+                  interestDiscountApplied: txDiscountHere,
+                }
+              : {}),
+            channel,
+            receiptNo,
+            note: 'ປິດບັນຊີກ່ອນກຳນົດ',
+          });
+        }
+        return {
+          ...row,
+          originalInterestDue: origRowInt,
+          interestDue: nextInterestDue,
+          interestDiscountAmount: totalRowDiscount,
+          totalDue: Math.round(row.principalDue) + nextInterestDue,
+          status: 'paid' as const,
+          paidPrincipal: row.principalDue,
+          paidInterest: nextInterestDue,
+          paidAmount: (row.paidAmount ?? 0) + rowPaidNow,
+          paidAt: nowIso,
+          partialPayments: existingRecords,
+        };
+      });
+
+      const nextTotalOriginalInterest = updatedSchedule.reduce(
+        (s, r) => s + Math.max(0, Math.round(r.originalInterestDue ?? r.interestDue)),
+        0
       );
+      const nextTotalDiscountAmount = updatedSchedule.reduce(
+        (s, r) => s + Math.max(0, Math.round(r.interestDiscountAmount ?? 0)),
+        0
+      );
+
       const updatedLoan: LoanContract = {
         ...loan,
         schedule: updatedSchedule,
-        totalPrincipalPaid: loan.totalPrincipalPaid + calc.remainingPrincipal,
-        totalInterestPaid: loan.totalInterestPaid + calc.currentPeriodInterest,
+        totalPrincipalPaid: getLoanTotalPaidPrincipal(updatedSchedule),
+        totalInterestPaid: getLoanTotalPaidInterest(updatedSchedule),
+        originalTotalInterest: nextTotalOriginalInterest,
+        interestDiscountAmount: nextTotalDiscountAmount,
+        ...(discountCfg?.enabled
+          ? {
+              interestDiscountEnabled: true,
+              interestDiscountMode: discountCfg.mode,
+              interestDiscountValue: discountCfg.value,
+            }
+          : {}),
         status: 'closed',
         earlyPayoffClosed: true,
         earlyPayoffRebate: calc.interestRebate,
       };
 
+      const loanDocKey = getLoanDocKey(loan);
       setLocalLoans((prev) =>
-        prev.map((item) => (item.id === loan.id ? updatedLoan : item))
+        prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
       );
 
       const receipt: PaymentReceipt = {
@@ -1600,7 +2085,13 @@ export default function App() {
         installmentLabel: `ຊຳລະປິດບັນຊີກ່ອນກຳນົດ (${calc.remainingInstallmentsCount} ງວດທີ່ເຫຼືອ)`,
         principalPaid: calc.remainingPrincipal,
         interestPaid: calc.currentPeriodInterest,
-        rebateGiven: calc.interestRebate,
+        ...(calc.interestRebate > 0
+          ? {
+              originalInterest: calc.originalRemainingInterest,
+              interestDiscount: calc.interestRebate,
+              rebateGiven: calc.interestRebate,
+            }
+          : {}),
         totalPaid: calc.netPayoffAmount,
         remainingPrincipalAfter: 0,
         channel,
@@ -1618,7 +2109,10 @@ export default function App() {
         actionType: 'EARLY_PAYOFF',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `ປິດບັນຊີກ່ອນກຳນົດ ສ່ວນຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}`,
+        summary:
+          calc.interestRebate > 0
+            ? `ປິດບັນຊີກ່ອນກຳນົດ ສ່ວນຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}`
+            : `ປິດບັນຊີກ່ອນກຳນົດ (ບໍ່ຫຼຸດດອກເບ້ຍ) ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}`,
         amount: calc.netPayoffAmount,
         currency: loanCurrency,
         verifiedMethod: method,
@@ -1630,12 +2124,26 @@ export default function App() {
             id: `OFF-${Date.now()}`,
             queuedAt: nowIso,
             type: 'EARLY_PAYOFF',
-            loanId: loan.id,
+            loanId: loanDocKey,
             customerName: loan.customerName,
             amount: calc.netPayoffAmount,
             currency: loanCurrency,
-            description: `ປິດບັນຊີກ່ອນກຳນົດ (ຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)})`,
-            payload: { channel, receipt, verifiedMethod: method },
+            description:
+              calc.interestRebate > 0
+                ? `ປິດບັນຊີກ່ອນກຳນົດ (ຫຼຸດດອກເບ້ຍ ${formatCurrency(calc.interestRebate, loanCurrency)})`
+                : 'ປິດບັນຊີກ່ອນກຳນົດ (ບໍ່ຫຼຸດດອກເບ້ຍ)',
+            payload: {
+              channel,
+              receipt,
+              verifiedMethod: method,
+              ...(calc.interestRebate > 0
+                ? {
+                    interestDiscount: calc.interestRebate,
+                    interestDiscountMode: discountCfg?.mode,
+                    interestDiscountValue: discountCfg?.value,
+                  }
+                : {}),
+            },
           },
           ...prev,
         ]);
@@ -1692,6 +2200,7 @@ export default function App() {
       setLocalAuditLogs(nextLocalAudits);
 
       if (scope === 'all') {
+        setLocalOperatingExpenses({});
         setInspectedLoanId(null);
         setCollectLoan(null);
         setEarlyPayoffLoan(null);
@@ -1755,30 +2264,35 @@ export default function App() {
     if (offlineQueue.length === 0 || isOfflineMode) return;
     const nowIso = new Date().toISOString();
 
-    const syncedLogs: AuditEntry[] = offlineQueue.map((item, idx) => ({
-      id: `AUD-${Date.now()}-${idx}`,
-      timestamp: nowIso,
-      officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
-      officerRole: currentOfficer.role,
-      actionType: item.type === 'RESET_DATA' ? 'RESET_DATA' : 'OFFLINE_SYNC',
-      loanId: item.loanId,
-      customerName: item.customerName,
-      summary:
-        item.type === 'RESET_DATA'
-          ? `${item.description} (ຊິ້ງຈາກໂໝດອອບລາຍ · ${formatDateTimeLao(nowIso)})`
-          : `ຊິ້ງຂໍ້ມູນຈາກໂໝດອອບລາຍ: ${item.description}`,
-      amount: item.amount,
-      ...(item.type !== 'RESET_DATA'
-        ? {
-            currency: resolveCurrency(
-              item.currency ?? localLoans.find((l) => l.id === item.loanId)?.currency
-            ),
-          }
-        : {}),
-      verifiedMethod: item.payload.verifiedMethod,
-      syncedFromOffline: true,
-    }));
+    const syncedLogs: AuditEntry[] = offlineQueue.map((item, idx) => {
+      const matched = localLoans.find(
+        (l) => getLoanDocKey(l) === item.loanId || l.id === item.loanId
+      );
+      const displayLoanId =
+        item.payload.newLoan?.id ?? matched?.id ?? item.loanId;
+      return {
+        id: `AUD-${Date.now()}-${idx}`,
+        timestamp: nowIso,
+        officerId: currentOfficer.id,
+        officerName: currentOfficer.name,
+        officerRole: currentOfficer.role,
+        actionType: item.type === 'RESET_DATA' ? 'RESET_DATA' : 'OFFLINE_SYNC',
+        loanId: displayLoanId,
+        customerName: item.customerName,
+        summary:
+          item.type === 'RESET_DATA'
+            ? `${item.description} (ຊິ້ງຈາກໂໝດອອບລາຍ · ${formatDateTimeLao(nowIso)})`
+            : `ຊິ້ງຂໍ້ມູນຈາກໂໝດອອບລາຍ: ${item.description}`,
+        amount: item.amount,
+        ...(item.type !== 'RESET_DATA'
+          ? {
+              currency: resolveCurrency(item.currency ?? matched?.currency),
+            }
+          : {}),
+        verifiedMethod: item.payload.verifiedMethod,
+        syncedFromOffline: true,
+      };
+    });
 
     setLocalAuditLogs((prev) => [...syncedLogs, ...prev]);
 
@@ -1786,7 +2300,9 @@ export default function App() {
       setIsCloudBusy(true);
       try {
         for (const item of offlineQueue) {
-          const matchingLoan = localLoans.find((l) => l.id === item.loanId);
+          const matchingLoan = localLoans.find(
+            (l) => getLoanDocKey(l) === item.loanId || l.id === item.loanId
+          );
           if (item.type === 'RESET_DATA' && item.payload.resetScope) {
             await resetCloudWorkspaceData(
               activeWorkspaceId,
@@ -1794,6 +2310,24 @@ export default function App() {
               SEED_LOAN_IDS,
               SEED_AUDIT_IDS
             );
+          } else if (item.type === 'UPDATE_CAPITAL' && item.payload.capitalSettings) {
+            if (isAdminManager) {
+              await saveWorkspaceCapitalSettings(
+                activeWorkspaceId,
+                cloudUser.uid,
+                item.payload.capitalSettings,
+                currentOfficer.name
+              );
+            }
+          } else if (item.type === 'UPDATE_OPERATING_EXPENSE' && item.payload.operatingExpense) {
+            if (isAdminManager) {
+              await saveWorkspaceOperatingExpense(
+                activeWorkspaceId,
+                cloudUser.uid,
+                item.payload.operatingExpense,
+                currentOfficer.name
+              );
+            }
           } else if (item.type === 'EDIT_LOAN' && item.payload.newLoan) {
             await updateCloudLoan(activeWorkspaceId, item.payload.newLoan, true);
           } else if (
@@ -1802,13 +2336,28 @@ export default function App() {
           ) {
             await updateCloudLoan(activeWorkspaceId, item.payload.newLoan, true);
           } else if (item.type === 'DELETE_LOAN' || item.type === 'PERMANENT_DELETE_LOAN') {
-            await deleteCloudLoan(activeWorkspaceId, item.loanId);
+            await deleteCloudLoan(
+              activeWorkspaceId,
+              matchingLoan ? getLoanDocKey(matchingLoan) : item.loanId
+            );
           } else if (item.type === 'EDIT_AUDIT' && item.payload.auditEntry) {
             await updateCloudAuditEntry(activeWorkspaceId, item.payload.auditEntry);
           } else if (item.type === 'DELETE_AUDIT') {
             await deleteCloudAuditEntry(activeWorkspaceId, item.loanId);
           } else if (item.type === 'NEW_LOAN' && item.payload.newLoan) {
             await createCloudLoan(activeWorkspaceId, cloudUser.uid, item.payload.newLoan);
+            const linkedInternalId = item.payload.newLoan.internalId;
+            if (linkedInternalId) {
+              const recycledSource = localLoans.find(
+                (l) => l.recycledToInternalId === linkedInternalId
+              );
+              if (recycledSource) {
+                await archiveCloudLoan(activeWorkspaceId, getLoanDocKey(recycledSource), {
+                  archivedAt: recycledSource.archivedAt || nowIso,
+                  recycledToInternalId: linkedInternalId,
+                });
+              }
+            }
           } else if (matchingLoan) {
             await updateCloudLoan(activeWorkspaceId, matchingLoan);
           }
@@ -1881,6 +2430,33 @@ export default function App() {
       row.paidAmount ??
       principalPaid + interestPaid + lateFeePaid;
 
+    const rowOrigInt =
+      latestPartial?.originalInterestDueBefore ??
+      (typeof row.originalInterestDue === 'number' && row.originalInterestDue > row.interestDue
+        ? row.originalInterestDue
+        : undefined);
+    const rowDiscount =
+      latestPartial?.interestDiscountApplied ??
+      (typeof row.interestDiscountAmount === 'number' && row.interestDiscountAmount > 0
+        ? row.interestDiscountAmount
+        : undefined);
+    const hasRowLevelDiscount = typeof rowDiscount === 'number' && rowDiscount > 0;
+    const isLegacyEarlyPayoffSummary =
+      Boolean(loan.earlyPayoffClosed) &&
+      !targetRow &&
+      !hasRowLevelDiscount &&
+      (loan.earlyPayoffRebate ?? 0) > 0;
+    const effectiveDiscount = hasRowLevelDiscount
+      ? rowDiscount
+      : isLegacyEarlyPayoffSummary
+        ? loan.earlyPayoffRebate
+        : undefined;
+    const effectiveOriginalInterest = hasRowLevelDiscount
+      ? rowOrigInt ?? interestPaid + rowDiscount!
+      : isLegacyEarlyPayoffSummary && effectiveDiscount
+        ? interestPaid + effectiveDiscount
+        : undefined;
+
     setActiveReceipt({
       receiptNo,
       timestamp,
@@ -1888,17 +2464,20 @@ export default function App() {
       customerName: loan.customerName,
       customerPhone: loan.customerPhone,
       currency: cur,
-      installmentLabel: loan.earlyPayoffClosed
-        ? 'ຊຳລະປິດບັນຊີກ່ອນກຳນົດ'
-        : isPartialRow
-          ? `ງວດທີ ${row.installmentNo} / ${loan.termCount} (ຈ່າຍບາງສ່ວນ)`
-          : `ງວດທີ ${row.installmentNo} / ${loan.termCount}`,
+      installmentLabel:
+        loan.earlyPayoffClosed && !targetRow
+          ? 'ຊຳລະປິດບັນຊີກ່ອນກຳນົດ'
+          : isPartialRow
+            ? `ງວດທີ ${row.installmentNo} / ${loan.termCount} (ຈ່າຍບາງສ່ວນ)`
+            : `ງວດທີ ${row.installmentNo} / ${loan.termCount}`,
       principalPaid,
       interestPaid,
+      ...(effectiveOriginalInterest !== undefined ? { originalInterest: effectiveOriginalInterest } : {}),
+      ...(effectiveDiscount && effectiveDiscount > 0 ? { interestDiscount: effectiveDiscount } : {}),
       lateFeePaid: lateFeePaid > 0 ? lateFeePaid : undefined,
       rebateGiven:
-        loan.earlyPayoffClosed && loan.earlyPayoffRebate && loan.earlyPayoffRebate > 0
-          ? loan.earlyPayoffRebate
+        effectiveDiscount && effectiveDiscount > 0 && loan.earlyPayoffClosed
+          ? effectiveDiscount
           : undefined,
       totalPaid,
       remainingPrincipalAfter: remPrincipalAfter,
@@ -2198,10 +2777,14 @@ export default function App() {
           {activeTab === 'dashboard' && (
             <DashboardView
               loans={loans}
+              capitalSettings={capitalSettings}
+              canEditCapital={!cloudUser || isAdminManager}
               isAdminManager={isAdminManager}
+              onUpdateCapitalSettings={handleUpdateCapitalSettings}
+              onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={(loan) => setCollectLoan(loan)}
               onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
-              onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+              onInspectLoan={(loan) => setInspectedLoanId(getLoanDocKey(loan))}
               onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
               onPrintContract={(loan) => setPrintContractLoan(loan)}
               onEditLoan={(loan) => setEditingLoan(loan)}
@@ -2213,10 +2796,14 @@ export default function App() {
           {activeTab === 'contracts' && (
             <DashboardView
               loans={loans}
+              capitalSettings={capitalSettings}
+              canEditCapital={!cloudUser || isAdminManager}
               isAdminManager={isAdminManager}
+              onUpdateCapitalSettings={handleUpdateCapitalSettings}
+              onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={(loan) => setCollectLoan(loan)}
               onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
-              onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+              onInspectLoan={(loan) => setInspectedLoanId(getLoanDocKey(loan))}
               onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
               onPrintContract={(loan) => setPrintContractLoan(loan)}
               onEditLoan={(loan) => setEditingLoan(loan)}
@@ -2235,13 +2822,23 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'reports' && <ReportsView loans={loans} />}
+          {activeTab === 'reports' && (
+            <ReportsView
+              loans={loans}
+              capitalSettings={capitalSettings}
+              operatingExpenses={operatingExpenses}
+              canEditCapital={!cloudUser || isAdminManager}
+              onUpdateCapitalSettings={handleUpdateCapitalSettings}
+              onUpdateActualBalance={handleUpdateActualBalance}
+              onSaveOperatingExpense={handleSaveOperatingExpense}
+            />
+          )}
 
           {activeTab === 'notifications' && (
             <NotificationsView
               loans={loans}
               onCollectPayment={(loan) => setCollectLoan(loan)}
-              onInspectLoan={(loan) => setInspectedLoanId(loan.id)}
+              onInspectLoan={(loan) => setInspectedLoanId(getLoanDocKey(loan))}
             />
           )}
 

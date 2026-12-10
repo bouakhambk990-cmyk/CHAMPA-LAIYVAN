@@ -18,6 +18,18 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
   if (!receipt) return null;
 
   const cur = resolveCurrency(receipt.currency);
+  const discountShown =
+    typeof receipt.interestDiscount === 'number' && receipt.interestDiscount > 0
+      ? receipt.interestDiscount
+      : typeof receipt.rebateGiven === 'number' && receipt.rebateGiven > 0
+        ? receipt.rebateGiven
+        : 0;
+  const origInterestShown =
+    typeof receipt.originalInterest === 'number' && receipt.originalInterest > 0
+      ? receipt.originalInterest
+      : discountShown > 0
+        ? receipt.interestPaid + discountShown
+        : undefined;
 
   const receiptText = [
     `ໃບຮັບເງິນ — ຈຳປາ ລາຍວັນ`,
@@ -27,12 +39,15 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     `ຊື່ລູກຄ້າ: ${receipt.customerName}`,
     `ລາຍການ: ${receipt.installmentLabel}`,
     `ຕົ້ນທຶນ: ${formatCurrency(receipt.principalPaid, cur)}`,
-    `ດອກເບ້ຍ: ${formatCurrency(receipt.interestPaid, cur)}`,
+    ...(discountShown > 0 && origInterestShown !== undefined
+      ? [
+          `ດອກເບ້ຍເດີມ: ${formatCurrency(origInterestShown, cur)}`,
+          `ສ່ວນຫຼຸດດອກເບ້ຍ: -${formatCurrency(discountShown, cur)}`,
+          `ດອກເບ້ຍສຸດທິ: ${formatCurrency(receipt.interestPaid, cur)}`,
+        ]
+      : [`ດອກເບ້ຍ: ${formatCurrency(receipt.interestPaid, cur)}`]),
     receipt.lateFeePaid && receipt.lateFeePaid > 0
       ? `ຄ່າປັບໃໝ: +${formatCurrency(receipt.lateFeePaid, cur)}`
-      : null,
-    receipt.rebateGiven && receipt.rebateGiven > 0
-      ? `ສ່ວນຫຼຸດດອກເບ້ຍ: -${formatCurrency(receipt.rebateGiven, cur)}`
       : null,
     `ຍອດທີ່ຈ່າຍຄັ້ງນີ້: ${formatCurrency(receipt.totalPaid, cur)}`,
     receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number'
@@ -77,20 +92,33 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
       { label: 'ຊື່ລູກຄ້າ', value: receipt.customerName },
       { label: 'ລາຍການ', value: receipt.installmentLabel },
       { label: 'ຕົ້ນທຶນ', value: formatCurrency(receipt.principalPaid, cur) },
-      { label: 'ດອກເບ້ຍ', value: formatCurrency(receipt.interestPaid, cur) },
     ];
+    if (discountShown > 0 && origInterestShown !== undefined) {
+      rows.push({
+        label: 'ດອກເບ້ຍເດີມ',
+        value: formatCurrency(origInterestShown, cur),
+      });
+      rows.push({
+        label: 'ສ່ວນຫຼຸດດອກເບ້ຍ',
+        value: `-${formatCurrency(discountShown, cur)}`,
+        accent: '#047857',
+      });
+      rows.push({
+        label: 'ດອກເບ້ຍສຸດທິ',
+        value: formatCurrency(receipt.interestPaid, cur),
+        accent: '#047857',
+      });
+    } else {
+      rows.push({
+        label: 'ດອກເບ້ຍ',
+        value: formatCurrency(receipt.interestPaid, cur),
+      });
+    }
     if (typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0) {
       rows.push({
         label: 'ຄ່າປັບໃໝ',
         value: `+${formatCurrency(receipt.lateFeePaid, cur)}`,
         accent: '#B91C1C',
-      });
-    }
-    if (typeof receipt.rebateGiven === 'number' && receipt.rebateGiven > 0) {
-      rows.push({
-        label: 'ສ່ວນຫຼຸດ',
-        value: `-${formatCurrency(receipt.rebateGiven, cur)}`,
-        accent: '#047857',
       });
     }
     if (receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number') {
@@ -306,25 +334,40 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
                 {formatCurrency(receipt.principalPaid, cur)}
               </span>
             </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-zinc-600 shrink-0">ດອກເບ້ຍ</span>
-              <span className="font-num tabular-nums font-medium text-emerald-700">
-                {formatCurrency(receipt.interestPaid, cur)}
-              </span>
-            </div>
+            {discountShown > 0 && origInterestShown !== undefined ? (
+              <>
+                <div className="flex justify-between gap-4">
+                  <span className="text-zinc-600 shrink-0">ດອກເບ້ຍເດີມ</span>
+                  <span className="font-num tabular-nums font-medium text-zinc-700">
+                    {formatCurrency(origInterestShown, cur)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4 text-emerald-700">
+                  <span className="shrink-0">ສ່ວນຫຼຸດດອກເບ້ຍ</span>
+                  <span className="font-num tabular-nums font-semibold">
+                    -{formatCurrency(discountShown, cur)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-zinc-700 font-medium shrink-0">ດອກເບ້ຍສຸດທິ</span>
+                  <span className="font-num tabular-nums font-semibold text-emerald-700">
+                    {formatCurrency(receipt.interestPaid, cur)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-between gap-4">
+                <span className="text-zinc-600 shrink-0">ດອກເບ້ຍ</span>
+                <span className="font-num tabular-nums font-medium text-emerald-700">
+                  {formatCurrency(receipt.interestPaid, cur)}
+                </span>
+              </div>
+            )}
             {typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0 && (
               <div className="flex justify-between gap-4 text-red-700">
                 <span>ຄ່າປັບໃໝ</span>
                 <span className="font-num tabular-nums font-semibold">
                   +{formatCurrency(receipt.lateFeePaid, cur)}
-                </span>
-              </div>
-            )}
-            {typeof receipt.rebateGiven === 'number' && receipt.rebateGiven > 0 && (
-              <div className="flex justify-between gap-4 text-emerald-700">
-                <span>ສ່ວນຫຼຸດ</span>
-                <span className="font-num tabular-nums font-semibold">
-                  -{formatCurrency(receipt.rebateGiven, cur)}
                 </span>
               </div>
             )}

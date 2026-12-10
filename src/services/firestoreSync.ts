@@ -19,8 +19,10 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AuditEntry,
+  CapitalSettings,
   CurrencyCode,
   LoanContract,
+  OperatingExpenseRecord,
   ResetDataScope,
   WorkspaceMember,
   WorkspaceMemberRole,
@@ -29,6 +31,7 @@ import {
 import {
   buildLegacyLoanIdMap,
   convertLegacyLoanId,
+  getLoanDocKey,
   isLegacyLoanId,
   normalizeCustomIntervalDays,
   replaceLegacyLoanIdsInText,
@@ -329,6 +332,12 @@ function serializeScheduleRow(r: LoanContract['schedule'][number]) {
     beginningBalance: Math.round(r.beginningBalance),
     principalDue: Math.round(r.principalDue),
     interestDue: Math.round(r.interestDue),
+    ...(typeof r.originalInterestDue === 'number'
+      ? { originalInterestDue: Math.round(r.originalInterestDue) }
+      : {}),
+    ...(typeof r.interestDiscountAmount === 'number' && r.interestDiscountAmount > 0
+      ? { interestDiscountAmount: Math.round(r.interestDiscountAmount) }
+      : {}),
     totalDue: Math.round(r.totalDue),
     endingBalance: Math.round(r.endingBalance),
     status: r.status,
@@ -347,6 +356,12 @@ function serializeScheduleRow(r: LoanContract['schedule'][number]) {
             interestPaid: Math.round(p.interestPaid),
             ...(typeof p.lateFeePaid === 'number' && p.lateFeePaid > 0
               ? { lateFeePaid: Math.round(p.lateFeePaid) }
+              : {}),
+            ...(typeof p.originalInterestDueBefore === 'number'
+              ? { originalInterestDueBefore: Math.round(p.originalInterestDueBefore) }
+              : {}),
+            ...(typeof p.interestDiscountApplied === 'number' && p.interestDiscountApplied > 0
+              ? { interestDiscountApplied: Math.round(p.interestDiscountApplied) }
               : {}),
             channel: p.channel,
             ...(p.receiptNo ? { receiptNo: clampString(p.receiptNo, 64) } : {}),
@@ -372,6 +387,9 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   if (typeof loan.earlyPayoffRebate === 'number') {
     updatePayload.earlyPayoffRebate = loan.earlyPayoffRebate;
   }
+  if (typeof loan.interestDiscountAmount === 'number') {
+    updatePayload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount));
+  }
   if (loan.approvalStatus) {
     updatePayload.approvalStatus = loan.approvalStatus;
   }
@@ -383,6 +401,16 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   }
   if (loan.approvedAt) {
     updatePayload.approvedAt = clampString(loan.approvedAt, 64);
+  }
+
+  if (typeof loan.isArchived === 'boolean') {
+    updatePayload.isArchived = loan.isArchived;
+  }
+  if (loan.archivedAt) {
+    updatePayload.archivedAt = clampString(loan.archivedAt, 64);
+  }
+  if (loan.recycledToInternalId) {
+    updatePayload.recycledToInternalId = clampString(loan.recycledToInternalId, 128);
   }
 
   if (fullEdit) {
@@ -405,6 +433,18 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
     if (typeof loan.dailyPenaltyAmount === 'number') {
       updatePayload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
     }
+    updatePayload.interestDiscountEnabled = Boolean(loan.interestDiscountEnabled);
+    if (loan.interestDiscountEnabled && loan.interestDiscountMode) {
+      updatePayload.interestDiscountMode = loan.interestDiscountMode;
+      updatePayload.interestDiscountValue = Math.max(0, Number(loan.interestDiscountValue ?? 0));
+    } else {
+      updatePayload.interestDiscountMode = deleteField();
+      updatePayload.interestDiscountValue = deleteField();
+    }
+    if (typeof loan.originalTotalInterest === 'number') {
+      updatePayload.originalTotalInterest = Math.max(0, Number(loan.originalTotalInterest));
+    }
+    updatePayload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount ?? 0));
     updatePayload.creditAnalysis = loan.creditAnalysis ? loan.creditAnalysis : deleteField();
     updatePayload.collateral = loan.collateral ? loan.collateral : deleteField();
     if (loan.isDeleted) {
@@ -449,6 +489,18 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
     updatedAt: serverTimestamp(),
   };
 
+  if (loan.internalId && loan.internalId.trim()) {
+    payload.internalId = clampString(loan.internalId, 128);
+  }
+  if (typeof loan.isArchived === 'boolean') {
+    payload.isArchived = loan.isArchived;
+  }
+  if (loan.archivedAt) {
+    payload.archivedAt = clampString(loan.archivedAt, 64);
+  }
+  if (loan.recycledToInternalId) {
+    payload.recycledToInternalId = clampString(loan.recycledToInternalId, 128);
+  }
   if (loan.frequency === 'custom') {
     payload.customIntervalDays = normalizeCustomIntervalDays(loan.customIntervalDays);
   }
@@ -460,6 +512,21 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
   }
   if (typeof loan.earlyPayoffRebate === 'number') {
     payload.earlyPayoffRebate = loan.earlyPayoffRebate;
+  }
+  if (typeof loan.interestDiscountEnabled === 'boolean') {
+    payload.interestDiscountEnabled = loan.interestDiscountEnabled;
+  }
+  if (loan.interestDiscountEnabled && loan.interestDiscountMode) {
+    payload.interestDiscountMode = loan.interestDiscountMode;
+  }
+  if (loan.interestDiscountEnabled && typeof loan.interestDiscountValue === 'number') {
+    payload.interestDiscountValue = Math.max(0, Number(loan.interestDiscountValue));
+  }
+  if (typeof loan.originalTotalInterest === 'number') {
+    payload.originalTotalInterest = Math.max(0, Number(loan.originalTotalInterest));
+  }
+  if (typeof loan.interestDiscountAmount === 'number') {
+    payload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount));
   }
   if (loan.creditAnalysis) {
     payload.creditAnalysis = loan.creditAnalysis;
@@ -499,10 +566,11 @@ export async function createCloudLoan(
   ownerId: string,
   loan: LoanContract
 ): Promise<void> {
-  const path = `workspaces/${workspaceId}/loans/${loan.id}`;
+  const docKey = getLoanDocKey(loan);
+  const path = `workspaces/${workspaceId}/loans/${docKey}`;
   try {
     await setDoc(
-      doc(db, 'workspaces', workspaceId, 'loans', loan.id),
+      doc(db, 'workspaces', workspaceId, 'loans', docKey),
       serializeLoanForCreate(loan, ownerId)
     );
   } catch (error) {
@@ -515,10 +583,11 @@ export async function updateCloudLoan(
   loan: LoanContract,
   fullEdit = false
 ): Promise<void> {
-  const path = `workspaces/${workspaceId}/loans/${loan.id}`;
+  const docKey = getLoanDocKey(loan);
+  const path = `workspaces/${workspaceId}/loans/${docKey}`;
   try {
     await updateDoc(
-      doc(db, 'workspaces', workspaceId, 'loans', loan.id),
+      doc(db, 'workspaces', workspaceId, 'loans', docKey),
       buildLoanUpdatePayload(loan, fullEdit)
     );
   } catch (error) {
@@ -526,10 +595,30 @@ export async function updateCloudLoan(
   }
 }
 
-export async function deleteCloudLoan(workspaceId: string, loanId: string): Promise<void> {
-  const path = `workspaces/${workspaceId}/loans/${loanId}`;
+export async function archiveCloudLoan(
+  workspaceId: string,
+  loanDocKey: string,
+  params: { archivedAt: string; recycledToInternalId?: string }
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
   try {
-    await deleteDoc(doc(db, 'workspaces', workspaceId, 'loans', loanId));
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
+      isArchived: true,
+      archivedAt: clampString(params.archivedAt, 64),
+      ...(params.recycledToInternalId
+        ? { recycledToInternalId: clampString(params.recycledToInternalId, 128) }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudLoan(workspaceId: string, loanDocKey: string): Promise<void> {
+  const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
+  try {
+    await deleteDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -537,12 +626,12 @@ export async function deleteCloudLoan(workspaceId: string, loanId: string): Prom
 
 export async function softDeleteCloudLoan(
   workspaceId: string,
-  loanId: string,
+  loanDocKey: string,
   params: { deletedAt: string; deletedBy: string; expiresAt: string }
 ): Promise<void> {
-  const path = `workspaces/${workspaceId}/loans/${loanId}`;
+  const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanId), {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
       isDeleted: true,
       deletedAt: clampString(params.deletedAt, 64),
       deletedBy: clampString(params.deletedBy, 120) || 'Admin',
@@ -554,10 +643,10 @@ export async function softDeleteCloudLoan(
   }
 }
 
-export async function restoreCloudLoan(workspaceId: string, loanId: string): Promise<void> {
-  const path = `workspaces/${workspaceId}/loans/${loanId}`;
+export async function restoreCloudLoan(workspaceId: string, loanDocKey: string): Promise<void> {
+  const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanId), {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
       isDeleted: false,
       deletedAt: deleteField(),
       deletedBy: deleteField(),
@@ -653,8 +742,9 @@ export async function uploadLocalPortfolioToCloud(
 
     const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
     for (const loan of loans) {
-      const ref = doc(db, 'workspaces', workspaceId, 'loans', loan.id);
-      if (existingLoanIds.has(loan.id)) {
+      const docKey = getLoanDocKey(loan);
+      const ref = doc(db, 'workspaces', workspaceId, 'loans', docKey);
+      if (existingLoanIds.has(docKey)) {
         ops.push((b) => b.update(ref, buildLoanUpdatePayload(loan, true)));
       } else {
         ops.push((b) => b.set(ref, serializeLoanForCreate(loan, ownerId)));
@@ -688,9 +778,12 @@ export async function resetCloudWorkspaceData(
 ): Promise<{ deletedLoans: number; deletedAudits: number }> {
   const path = `workspaces/${workspaceId}`;
   try {
-    const [loansSnap, auditsSnap] = await Promise.all([
+    const [loansSnap, auditsSnap, expensesSnap] = await Promise.all([
       getDocs(collection(db, 'workspaces', workspaceId, 'loans')),
       getDocs(collection(db, 'workspaces', workspaceId, 'auditLogs')),
+      scope === 'all'
+        ? getDocs(collection(db, 'workspaces', workspaceId, 'operatingExpenses'))
+        : Promise.resolve(null),
     ]);
 
     const seedLoanSet = new Set(seedLoanIds);
@@ -710,7 +803,14 @@ export async function resetCloudWorkspaceData(
       }
     });
 
-    const allRefs = [...loanRefsToDelete, ...auditRefsToDelete];
+    const expenseRefsToDelete: DocumentReference[] = [];
+    if (expensesSnap) {
+      expensesSnap.forEach((docSnap) => {
+        expenseRefsToDelete.push(docSnap.ref);
+      });
+    }
+
+    const allRefs = [...loanRefsToDelete, ...auditRefsToDelete, ...expenseRefsToDelete];
     const CHUNK_SIZE = 400;
     for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
       const batch = writeBatch(db);
@@ -730,8 +830,20 @@ export async function resetCloudWorkspaceData(
 }
 
 function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContract {
+  const rawId = (raw.id as string) ?? docId;
+  const resolvedInternalId =
+    typeof raw.internalId === 'string' && raw.internalId
+      ? raw.internalId
+      : rawId !== docId
+        ? docId
+        : undefined;
   return {
-    id: (raw.id as string) ?? docId,
+    id: rawId,
+    ...(resolvedInternalId ? { internalId: resolvedInternalId } : {}),
+    isArchived: raw.isArchived === true,
+    archivedAt: typeof raw.archivedAt === 'string' ? raw.archivedAt : undefined,
+    recycledToInternalId:
+      typeof raw.recycledToInternalId === 'string' ? raw.recycledToInternalId : undefined,
     customerName: raw.customerName as string,
     customerPhone: (raw.customerPhone as string) ?? '',
     villageDistrict: (raw.villageDistrict as string) ?? '',
@@ -760,6 +872,18 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
       typeof raw.dailyPenaltyAmount === 'number' ? raw.dailyPenaltyAmount : undefined,
     earlyPayoffClosed: raw.earlyPayoffClosed as boolean | undefined,
     earlyPayoffRebate: raw.earlyPayoffRebate as number | undefined,
+    interestDiscountEnabled:
+      typeof raw.interestDiscountEnabled === 'boolean' ? raw.interestDiscountEnabled : undefined,
+    interestDiscountMode:
+      raw.interestDiscountMode === 'amount' || raw.interestDiscountMode === 'percent'
+        ? raw.interestDiscountMode
+        : undefined,
+    interestDiscountValue:
+      typeof raw.interestDiscountValue === 'number' ? raw.interestDiscountValue : undefined,
+    originalTotalInterest:
+      typeof raw.originalTotalInterest === 'number' ? raw.originalTotalInterest : undefined,
+    interestDiscountAmount:
+      typeof raw.interestDiscountAmount === 'number' ? raw.interestDiscountAmount : undefined,
     creditAnalysis: raw.creditAnalysis as LoanContract['creditAnalysis'],
     collateral: raw.collateral as LoanContract['collateral'],
     approvalStatus: raw.approvalStatus as LoanContract['approvalStatus'],
@@ -859,7 +983,7 @@ export function subscribeWorkspaceLoans(
   const q = query(
     collection(db, 'workspaces', workspaceId, 'loans'),
     orderBy('createdAt', 'desc'),
-    limit(100)
+    limit(250)
   );
   return onSnapshot(
     q,
@@ -886,7 +1010,7 @@ export function subscribeWorkspaceAuditLogs(
   const q = query(
     collection(db, 'workspaces', workspaceId, 'auditLogs'),
     orderBy('createdAt', 'desc'),
-    limit(100)
+    limit(200)
   );
   return onSnapshot(
     q,
@@ -919,4 +1043,168 @@ export function subscribeWorkspaceAuditLogs(
       }
     }
   );
+}
+
+function sanitizeCurrencyMap(raw: unknown): Record<CurrencyCode, number> {
+  const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    LAK: typeof obj.LAK === 'number' && Number.isFinite(obj.LAK) && obj.LAK >= 0 ? obj.LAK : 0,
+    THB: typeof obj.THB === 'number' && Number.isFinite(obj.THB) && obj.THB >= 0 ? obj.THB : 0,
+    USD: typeof obj.USD === 'number' && Number.isFinite(obj.USD) && obj.USD >= 0 ? obj.USD : 0,
+  };
+}
+
+function sanitizeOptionalCurrencyMap(raw: unknown): Partial<Record<CurrencyCode, number>> {
+  const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const result: Partial<Record<CurrencyCode, number>> = {};
+  for (const code of ['LAK', 'THB', 'USD'] as const) {
+    const v = obj[code];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      result[code] = v;
+    }
+  }
+  return result;
+}
+
+export function subscribeWorkspaceCapitalSettings(
+  workspaceId: string,
+  onData: (settings: CapitalSettings | null) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = `workspaces/${workspaceId}/settings/capital`;
+  return onSnapshot(
+    doc(db, 'workspaces', workspaceId, 'settings', 'capital'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const raw = snap.data();
+      onData({
+        id: 'capital',
+        capitalByCurrency: sanitizeCurrencyMap(raw.capitalByCurrency),
+        actualBalanceByCurrency: sanitizeOptionalCurrencyMap(raw.actualBalanceByCurrency),
+        updatedAt: raw.updatedAt ? toIsoString(raw.updatedAt) : undefined,
+        updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveWorkspaceCapitalSettings(
+  workspaceId: string,
+  ownerId: string,
+  settings: CapitalSettings,
+  updatedBy: string
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/settings/capital`;
+  const ref = doc(db, 'workspaces', workspaceId, 'settings', 'capital');
+  const cleanCapital = sanitizeCurrencyMap(settings.capitalByCurrency);
+  const cleanActual = sanitizeOptionalCurrencyMap(settings.actualBalanceByCurrency);
+  const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        id: 'capital',
+        ownerId,
+        capitalByCurrency: cleanCapital,
+        ...(Object.keys(cleanActual).length > 0 ? { actualBalanceByCurrency: cleanActual } : {}),
+        updatedBy: cleanUpdatedBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        capitalByCurrency: cleanCapital,
+        actualBalanceByCurrency: cleanActual,
+        updatedBy: cleanUpdatedBy,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeWorkspaceOperatingExpenses(
+  workspaceId: string,
+  onData: (expenses: Record<string, OperatingExpenseRecord>) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = `workspaces/${workspaceId}/operatingExpenses`;
+  const q = query(collection(db, 'workspaces', workspaceId, 'operatingExpenses'), limit(240));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, OperatingExpenseRecord> = {};
+      snapshot.forEach((docSnap) => {
+        const raw = docSnap.data();
+        const periodKey = typeof raw.periodKey === 'string' ? raw.periodKey : docSnap.id;
+        map[periodKey] = {
+          id: docSnap.id,
+          periodKey,
+          amountsByCurrency: sanitizeOptionalCurrencyMap(raw.amountsByCurrency),
+          note: typeof raw.note === 'string' ? raw.note : undefined,
+          updatedAt: raw.updatedAt ? toIsoString(raw.updatedAt) : undefined,
+          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+        };
+      });
+      onData(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveWorkspaceOperatingExpense(
+  workspaceId: string,
+  ownerId: string,
+  record: OperatingExpenseRecord,
+  updatedBy: string
+): Promise<void> {
+  const periodKey = clampString(record.periodKey, 7);
+  const path = `workspaces/${workspaceId}/operatingExpenses/${periodKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'operatingExpenses', periodKey);
+  const cleanAmounts = sanitizeOptionalCurrencyMap(record.amountsByCurrency);
+  const cleanNote = clampString(record.note ?? '', 200);
+  const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        id: periodKey,
+        ownerId,
+        periodKey,
+        amountsByCurrency: cleanAmounts,
+        ...(cleanNote ? { note: cleanNote } : {}),
+        updatedBy: cleanUpdatedBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        amountsByCurrency: cleanAmounts,
+        note: cleanNote,
+        updatedBy: cleanUpdatedBy,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }

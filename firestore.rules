@@ -13,6 +13,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidYearMonthKey(id) {
+      return id is string && id.size() == 7 && id.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
     function isValidEmailKey(id) {
       return id is string
         && id.size() >= 3
@@ -124,16 +128,24 @@ service cloud.firestore {
           'totalPrincipalPaid', 'schedule', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
+          'id', 'internalId', 'isArchived', 'archivedAt', 'recycledToInternalId',
+          'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
           'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
           'customIntervalDays', 'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
           'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate', 'dailyPenaltyAmount',
-          'earlyPayoffClosed', 'earlyPayoffRebate', 'creditAnalysis', 'collateral',
+          'earlyPayoffClosed', 'earlyPayoffRebate',
+          'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
+          'originalTotalInterest', 'interestDiscountAmount',
+          'creditAnalysis', 'collateral',
           'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt',
           'isDeleted', 'deletedAt', 'deletedBy', 'expiresAt',
           'schedule', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
+        && (!('internalId' in data) || isValidId(data.internalId))
+        && (!('isArchived' in data) || data.isArchived is bool)
+        && (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() >= 8 && data.archivedAt.size() <= 64))
+        && (!('recycledToInternalId' in data) || isValidId(data.recycledToInternalId))
         && isValidId(data.ownerId)
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
         && data.customerPhone is string && data.customerPhone.size() <= 40
@@ -157,6 +169,11 @@ service cloud.firestore {
         && (!('dailyPenaltyAmount' in data) || (data.dailyPenaltyAmount is number && data.dailyPenaltyAmount >= 0))
         && (!('earlyPayoffClosed' in data) || data.earlyPayoffClosed is bool)
         && (!('earlyPayoffRebate' in data) || (data.earlyPayoffRebate is number && data.earlyPayoffRebate >= 0))
+        && (!('interestDiscountEnabled' in data) || data.interestDiscountEnabled is bool)
+        && (!('interestDiscountMode' in data) || data.interestDiscountMode in ['amount', 'percent'])
+        && (!('interestDiscountValue' in data) || (data.interestDiscountValue is number && data.interestDiscountValue >= 0))
+        && (!('originalTotalInterest' in data) || (data.originalTotalInterest is number && data.originalTotalInterest >= 0))
+        && (!('interestDiscountAmount' in data) || (data.interestDiscountAmount is number && data.interestDiscountAmount >= 0))
         && (!('creditAnalysis' in data) || data.creditAnalysis is map)
         && (!('collateral' in data) || data.collateral is map)
         && (!('approvalStatus' in data) || data.approvalStatus in ['pending_review', 'reviewed', 'approved', 'rejected'])
@@ -189,7 +206,7 @@ service cloud.firestore {
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
         && data.actionType in [
           'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
-          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN',
+          'COLLECT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'UPDATE_CAPITAL', 'UPDATE_OPERATING_EXPENSE',
           'SOFT_DELETE_LOAN', 'RESTORE_LOAN', 'PERMANENT_DELETE_LOAN',
           'AUTO_PURGE_LOAN', 'DELETE_AUDIT', 'DELETE_MEMBER', 'MIGRATE_CONTRACT_IDS',
           'OFFLINE_SYNC', 'RESET_DATA'
@@ -202,6 +219,40 @@ service cloud.firestore {
         && (!('verifiedMethod' in data) || data.verifiedMethod in ['PIN', 'BIOMETRIC', 'SYSTEM'])
         && (!('syncedFromOffline' in data) || data.syncedFromOffline is bool)
         && data.createdAt is timestamp;
+    }
+
+    function isValidCurrencyNumberMap(m) {
+      return m is map
+        && m.keys().hasOnly(['LAK', 'THB', 'USD'])
+        && (!('LAK' in m) || (m.LAK is number && m.LAK >= 0))
+        && (!('THB' in m) || (m.THB is number && m.THB >= 0))
+        && (!('USD' in m) || (m.USD is number && m.USD >= 0));
+    }
+
+    function isValidCapitalSettings(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'capitalByCurrency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'capitalByCurrency', 'actualBalanceByCurrency', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.id == 'capital'
+        && isValidId(data.ownerId)
+        && isValidCurrencyNumberMap(data.capitalByCurrency)
+        && (!('actualBalanceByCurrency' in data) || isValidCurrencyNumberMap(data.actualBalanceByCurrency))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperatingExpense(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'periodKey', 'amountsByCurrency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'periodKey', 'amountsByCurrency', 'note', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidYearMonthKey(data.id)
+        && isValidId(data.ownerId)
+        && isValidYearMonthKey(data.periodKey)
+        && data.periodKey == data.id
+        && isValidCurrencyNumberMap(data.amountsByCurrency)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Connection test helper document
@@ -299,7 +350,10 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && isValidId(loanId)
           && isValidLoanContract(incoming())
-          && incoming().id == loanId
+          && (
+            ('internalId' in incoming() && incoming().internalId == loanId) ||
+            (!('internalId' in incoming()) && incoming().id == loanId)
+          )
           && incoming().ownerId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
@@ -310,18 +364,36 @@ service cloud.firestore {
           && isValidLoanContract(incoming())
           && isWorkspaceMember(workspaceId)
           && incoming().id == existing().id
+          && (
+            (!('internalId' in existing()) && !('internalId' in incoming())) ||
+            ('internalId' in existing() && 'internalId' in incoming() && incoming().internalId == existing().internalId)
+          )
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && (existing().status != 'closed' || isWorkspaceManagerOrOwner(workspaceId))
           && (!('isDeleted' in existing()) || existing().isDeleted == false || isWorkspaceManagerOrOwner(workspaceId))
           && (
-            isWorkspaceManagerOrOwner(workspaceId) ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
-              'earlyPayoffClosed', 'earlyPayoffRebate', 'approvalStatus', 'reviewedBy',
-              'approvedBy', 'approvedAt', 'updatedAt'
-            ])
+            (
+              existing().status != 'closed' && (
+                isWorkspaceManagerOrOwner(workspaceId) ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
+                  'earlyPayoffClosed', 'earlyPayoffRebate', 'interestDiscountAmount',
+                  'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
+                ])
+              )
+            ) || (
+              existing().status == 'closed' && (
+                isWorkspaceManagerOrOwner(workspaceId) ||
+                (
+                  (!('isArchived' in existing()) || existing().isArchived == false)
+                  && incoming().isArchived == true
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'isArchived', 'archivedAt', 'recycledToInternalId', 'updatedAt'
+                  ])
+                )
+              )
+            )
           );
 
         allow delete: if isValidId(loanId) && isWorkspaceManagerOrOwner(workspaceId);
@@ -351,6 +423,66 @@ service cloud.firestore {
             'loanId', 'customerName', 'summary', 'amount', 'currency', 'officerName', 'officerRole'
           ]);
         allow delete: if isValidId(auditId) && isWorkspaceManagerOrOwner(workspaceId);
+      }
+
+      // Capital settings & reconciliation subcollection
+      match /settings/{settingId} {
+        allow get: if isValidId(settingId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+
+        allow create: if isSignedIn()
+          && isValidId(settingId)
+          && settingId == 'capital'
+          && isValidCapitalSettings(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceManagerOrOwner(workspaceId);
+
+        allow update: if isSignedIn()
+          && isValidId(settingId)
+          && settingId == 'capital'
+          && isValidCapitalSettings(incoming())
+          && isWorkspaceManagerOrOwner(workspaceId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'capitalByCurrency', 'actualBalanceByCurrency', 'updatedBy', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      // Operating expenses subcollection keyed by YYYY-MM for Profit & Loss (P&L) reporting
+      match /operatingExpenses/{periodKey} {
+        allow get: if isValidYearMonthKey(periodKey) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+
+        allow create: if isSignedIn()
+          && isValidYearMonthKey(periodKey)
+          && isValidOperatingExpense(incoming())
+          && incoming().id == periodKey
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceManagerOrOwner(workspaceId);
+
+        allow update: if isSignedIn()
+          && isValidYearMonthKey(periodKey)
+          && isValidOperatingExpense(incoming())
+          && isWorkspaceManagerOrOwner(workspaceId)
+          && incoming().id == existing().id
+          && incoming().periodKey == existing().periodKey
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'amountsByCurrency', 'note', 'updatedBy', 'updatedAt'
+          ]);
+
+        allow delete: if isValidYearMonthKey(periodKey) && isWorkspaceManagerOrOwner(workspaceId);
       }
     }
   }

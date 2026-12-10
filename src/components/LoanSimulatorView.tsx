@@ -16,15 +16,18 @@ import { FormEvent, useMemo, useRef, useState } from 'react';
 import {
   CollateralType,
   CurrencyCode,
+  InterestDiscountMode,
   InterestMethod,
   LoanContract,
   PaymentFrequency,
   StaffOfficer,
 } from '../types/loan';
 import {
+  applyScheduleInterestDiscount,
   calculateCreditAnalysis,
   calculatePenaltyPercent,
   COLLATERAL_LABELS,
+  createInternalLoanId,
   CURRENCY_CODES,
   CURRENCY_CONFIG,
   formatCurrency,
@@ -34,9 +37,10 @@ import {
   FREQUENCY_LABELS,
   FREQUENCY_OPTIONS,
   generateAmortizationSchedule,
-  generateUniqueContractId,
+  generateRecycledContractId,
   getAutoTermCount,
   getFrequencyShortLabel,
+  getLoanDocKey,
   getMonthlyInstallmentEquivalent,
   getPeriodsPerMonth,
   getTodayIso,
@@ -44,13 +48,14 @@ import {
   parseMoneyInputText,
   resolveCurrency,
 } from '../utils/loanMath';
+import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface LoanSimulatorViewProps {
   currentOfficer: StaffOfficer;
   isOfflineMode: boolean;
   existingLoans?: LoanContract[];
-  onCreateLoan: (loan: LoanContract) => Promise<void> | void;
+  onCreateLoan: (loan: LoanContract, recycledFromLoan?: LoanContract) => Promise<void> | void;
 }
 
 const RECENT_DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -107,6 +112,11 @@ export function LoanSimulatorView({
   const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
   const [startDate, setStartDate] = useState<string>(todayIso);
 
+  // Interest Discount inputs
+  const [interestDiscountEnabled, setInterestDiscountEnabled] = useState(false);
+  const [interestDiscountMode, setInterestDiscountMode] = useState<InterestDiscountMode>('amount');
+  const [interestDiscountValueInput, setInterestDiscountValueInput] = useState('');
+
   // Credit Scoring & DTI inputs
   const [monthlyIncomeInput, setMonthlyIncomeInput] = useState('');
   const [monthlyExpensesInput, setMonthlyExpensesInput] = useState('');
@@ -138,6 +148,9 @@ export function LoanSimulatorView({
     setCurrency(nextCur);
     setPrincipalInput((prev) => formatMoneyInputText(prev, false));
     setPenaltyAmountInput((prev) => formatMoneyInputText(prev, false));
+    if (interestDiscountMode === 'amount') {
+      setInterestDiscountValueInput((prev) => formatMoneyInputText(prev, false));
+    }
     setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, false));
     setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, false));
     setCollateralValueInput((prev) => formatMoneyInputText(prev, false));
@@ -149,7 +162,7 @@ export function LoanSimulatorView({
       : undefined;
   const termCount = getAutoTermCount(frequency, customIntervalDays);
 
-  const simulatedSchedule = useMemo(() => {
+  const baseSimulatedSchedule = useMemo(() => {
     if (principalAmount <= 0 || termCount <= 0) return [];
     return generateAmortizationSchedule({
       principalAmount,
@@ -173,13 +186,45 @@ export function LoanSimulatorView({
     currency,
   ]);
 
+  const parsedDiscountValue = parseInterestDiscountInput(
+    interestDiscountMode,
+    interestDiscountValueInput
+  );
+
+  const discountedScheduleResult = useMemo(
+    () =>
+      applyScheduleInterestDiscount({
+        schedule: baseSimulatedSchedule,
+        enabled: interestDiscountEnabled,
+        mode: interestDiscountMode,
+        value: parsedDiscountValue,
+        currency,
+      }),
+    [
+      baseSimulatedSchedule,
+      interestDiscountEnabled,
+      interestDiscountMode,
+      parsedDiscountValue,
+      currency,
+    ]
+  );
+
+  const simulatedSchedule = discountedScheduleResult.schedule;
+
   const totals = useMemo(() => {
     const totalPrincipal = simulatedSchedule.reduce((s, r) => s + r.principalDue, 0);
     const totalInterest = simulatedSchedule.reduce((s, r) => s + r.interestDue, 0);
     const totalPayable = simulatedSchedule.reduce((s, r) => s + r.totalDue, 0);
     const firstInstallment = simulatedSchedule[0]?.totalDue ?? 0;
-    return { totalPrincipal, totalInterest, totalPayable, firstInstallment };
-  }, [simulatedSchedule]);
+    return {
+      totalPrincipal,
+      totalInterest,
+      originalTotalInterest: discountedScheduleResult.originalTotalInterest,
+      discountAmount: discountedScheduleResult.discountAmount,
+      totalPayable,
+      firstInstallment,
+    };
+  }, [simulatedSchedule, discountedScheduleResult]);
 
   const penaltyReferenceAmount =
     totals.firstInstallment > 0 ? totals.firstInstallment : principalAmount;
@@ -227,15 +272,21 @@ export function LoanSimulatorView({
   const allKnownLoans = useMemo(() => {
     const map = new Map<string, LoanContract>();
     for (const loan of recentSavedLoans) {
-      map.set(loan.id, loan);
+      map.set(getLoanDocKey(loan), loan);
     }
     for (const loan of existingLoans) {
-      if (!map.has(loan.id)) {
-        map.set(loan.id, loan);
+      const key = getLoanDocKey(loan);
+      if (!map.has(key)) {
+        map.set(key, loan);
       }
     }
     return Array.from(map.values());
   }, [existingLoans, recentSavedLoans]);
+
+  const nextContractIdInfo = useMemo(
+    () => generateRecycledContractId(allKnownLoans),
+    [allKnownLoans]
+  );
 
   const recentDuplicateMatch = useMemo(() => {
     const normalizedName = normalizeText(customerName);
@@ -302,6 +353,9 @@ export function LoanSimulatorView({
     setFrequency('monthly');
     setCustomIntervalDaysInput('20');
     setStartDate(todayIso);
+    setInterestDiscountEnabled(false);
+    setInterestDiscountMode('amount');
+    setInterestDiscountValueInput('');
     setMonthlyIncomeInput('');
     setMonthlyExpensesInput('');
     setCollateralType('none');
@@ -360,7 +414,7 @@ export function LoanSimulatorView({
     setIsSaving(true);
 
     try {
-      const freshSchedule = generateAmortizationSchedule({
+      const rawSchedule = generateAmortizationSchedule({
         principalAmount,
         monthlyInterestRate,
         termCount,
@@ -371,7 +425,18 @@ export function LoanSimulatorView({
         currency,
       });
 
-      const newId = generateUniqueContractId(allKnownLoans);
+      const discountAppliedResult = applyScheduleInterestDiscount({
+        schedule: rawSchedule,
+        enabled: interestDiscountEnabled,
+        mode: interestDiscountMode,
+        value: parsedDiscountValue,
+        currency,
+      });
+      const freshSchedule = discountAppliedResult.schedule;
+
+      const recycledResult = generateRecycledContractId(allKnownLoans);
+      const newId = recycledResult.id;
+      const internalId = createInternalLoanId();
       const nowIso = new Date().toISOString();
       const firstDueAmount = freshSchedule[0]?.totalDue ?? principalAmount;
       const computedPenaltyPct = Math.min(
@@ -385,6 +450,7 @@ export function LoanSimulatorView({
 
       const newLoan: LoanContract = {
         id: newId,
+        internalId,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         villageDistrict: villageDistrict.trim(),
@@ -407,6 +473,15 @@ export function LoanSimulatorView({
         totalLateFeePaid: 0,
         dailyPenaltyAmount: penaltyAmount,
         dailyPenaltyRate: computedPenaltyPct,
+        interestDiscountEnabled,
+        ...(interestDiscountEnabled
+          ? {
+              interestDiscountMode,
+              interestDiscountValue: parsedDiscountValue,
+            }
+          : {}),
+        originalTotalInterest: discountAppliedResult.originalTotalInterest,
+        interestDiscountAmount: discountAppliedResult.discountAmount,
         ...(hasCreditInputs ? { creditAnalysis: liveCreditAnalysis } : {}),
         ...(hasCollateralInput
           ? {
@@ -424,14 +499,32 @@ export function LoanSimulatorView({
         approvedAt: nowIso,
       };
 
-      await onCreateLoan(newLoan);
-      setRecentSavedLoans((prev) => [newLoan, ...prev]);
+      await onCreateLoan(newLoan, recycledResult.recycledFromLoan);
+      setRecentSavedLoans((prev) => {
+        const archivedKey = recycledResult.recycledFromLoan
+          ? getLoanDocKey(recycledResult.recycledFromLoan)
+          : null;
+        const nextPrev = archivedKey
+          ? prev.map((item) =>
+              getLoanDocKey(item) === archivedKey
+                ? {
+                    ...item,
+                    isArchived: true,
+                    archivedAt: nowIso,
+                    recycledToInternalId: internalId,
+                  }
+                : item
+            )
+          : prev;
+        return [newLoan, ...nextPrev];
+      });
       const createdAmountText = formatCurrency(principalAmount, currency);
       resetFormFields();
+      const recycledTag = recycledResult.isRecycled ? ' (ນຳໃຊ້ລະຫັດປິດສັນຍາຄືນ)' : '';
       setSaveMessage(
         isOfflineMode
-          ? `ບັນທຶກສັນຍາ ${newId} (${createdAmountText}) ໄວ້ໃນຄິວອອບລາຍ ແລະ ລ້າງຟອມແລ້ວ`
-          : `ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${newId} (${createdAmountText}) ສຳເລັດແລ້ວ — ຟອມຖືກລ້າງພ້ອມສ້າງສັນຍາໃໝ່`
+          ? `ບັນທຶກສັນຍາ ${newId}${recycledTag} (${createdAmountText}) ໄວ້ໃນຄິວອອບລາຍ ແລະ ລ້າງຟອມແລ້ວ`
+          : `ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${newId}${recycledTag} (${createdAmountText}) ສຳເລັດແລ້ວ — ຟອມຖືກລ້າງພ້ອມສ້າງສັນຍາໃໝ່`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -510,11 +603,23 @@ export function LoanSimulatorView({
           onSubmit={handleCreateSubmit}
           className="lg:col-span-5 glass-surface rounded-3xl p-5 space-y-4"
         >
-          <div className="flex items-center gap-2.5">
-            <TactileIconBadge icon={UserCheck} tone="amber" size="sm" />
-            <h2 className="text-base font-semibold text-zinc-900">
-              1. ຂໍ້ມູນລູກຄ້າ & ເງື່ອນໄຂ
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <TactileIconBadge icon={UserCheck} tone="amber" size="sm" />
+              <h2 className="text-base font-semibold text-zinc-900">
+                1. ຂໍ້ມູນລູກຄ້າ & ເງື່ອນໄຂ
+              </h2>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-num tabular-nums font-semibold border whitespace-nowrap ${
+                nextContractIdInfo.isRecycled
+                  ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-800'
+                  : 'bg-amber-500/12 border-amber-500/25 text-amber-900'
+              }`}
+            >
+              {nextContractIdInfo.id}
+              {nextContractIdInfo.isRecycled ? ' · ນຳໃຊ້ຄືນ' : ''}
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -730,6 +835,21 @@ export function LoanSimulatorView({
                   ອັດຕາຕໍ່ງວດ ({frequencyShortLabel}) ≈ {periodRatePct.toFixed(3)}%/ງວດ
                 </p>
               )}
+            </div>
+
+            {/* Interest Discount Control */}
+            <div className="sm:col-span-3">
+              <InterestDiscountControl
+                currency={currency}
+                maxInterest={totals.originalTotalInterest}
+                enabled={interestDiscountEnabled}
+                mode={interestDiscountMode}
+                valueInput={interestDiscountValueInput}
+                onChangeEnabled={setInterestDiscountEnabled}
+                onChangeMode={setInterestDiscountMode}
+                onChangeValueInput={setInterestDiscountValueInput}
+                compact
+              />
             </div>
 
             {/* Penalty Fee Input (Money -> Live Percentage) */}
@@ -1042,10 +1162,22 @@ export function LoanSimulatorView({
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">ດອກເບ້ຍລວມ</div>
+                  <div className="text-xs text-zinc-500">
+                    {totals.discountAmount > 0 ? 'ດອກເບ້ຍສຸດທິ' : 'ດອກເບ້ຍລວມ'}
+                  </div>
                   <div className="text-sm font-bold text-emerald-700 font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.totalInterest, currency)}
                   </div>
+                  {totals.discountAmount > 0 && (
+                    <div className="text-[11px] font-num tabular-nums text-zinc-500 mt-0.5 space-y-0.5">
+                      <div className="line-through">
+                        ເດີມ: {formatCurrency(totals.originalTotalInterest, currency)}
+                      </div>
+                      <div className="text-emerald-700 font-semibold">
+                        ສ່ວນຫຼຸດ: -{formatCurrency(totals.discountAmount, currency)}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="text-xs text-zinc-500">ຍອດຊຳລະລວມ</div>
@@ -1072,62 +1204,76 @@ export function LoanSimulatorView({
                   <div className="col-span-2 text-right">ຄົງເຫຼືອ</div>
                 </div>
 
-                {simulatedSchedule.map((row) => (
-                  <div
-                    key={row.installmentNo}
-                    className="glass-card-hover rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 p-3 sm:px-3.5 sm:py-2.5 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.85)]"
-                  >
-                    {/* Mobile Compact Glass Row Card (Zero Horizontal Overflow) */}
-                    <div className="md:hidden space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-900/6 text-xs font-num tabular-nums font-bold text-zinc-900">
-                            #{row.installmentNo}
-                          </span>
-                          <span className="text-xs font-num tabular-nums text-zinc-600">
-                            {formatDateLao(row.dueDate)}
+                {simulatedSchedule.map((row) => {
+                  const rowDisc = row.interestDiscountAmount ?? 0;
+                  const rowOrigInt = row.originalInterestDue ?? row.interestDue;
+                  return (
+                    <div
+                      key={row.installmentNo}
+                      className="glass-card-hover rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 p-3 sm:px-3.5 sm:py-2.5 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.85)]"
+                    >
+                      {/* Mobile Compact Glass Row Card (Zero Horizontal Overflow) */}
+                      <div className="md:hidden space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-900/6 text-xs font-num tabular-nums font-bold text-zinc-900">
+                              #{row.installmentNo}
+                            </span>
+                            <span className="text-xs font-num tabular-nums text-zinc-600">
+                              {formatDateLao(row.dueDate)}
+                            </span>
+                          </div>
+                          <span className="text-sm font-bold font-num tabular-nums text-zinc-900 whitespace-nowrap">
+                            {formatCurrency(row.totalDue, currency)}
                           </span>
                         </div>
-                        <span className="text-sm font-bold font-num tabular-nums text-zinc-900 whitespace-nowrap">
-                          {formatCurrency(row.totalDue, currency)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-num tabular-nums">
-                        <span>
-                          ຕົ້ນ {formatCurrency(row.principalDue, currency)} · ດອກ{' '}
-                          <span className="text-emerald-700 font-medium">
-                            {formatCurrency(row.interestDue, currency)}
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-num tabular-nums">
+                          <span>
+                            ຕົ້ນ {formatCurrency(row.principalDue, currency)} · ດອກ{' '}
+                            {rowDisc > 0 && (
+                              <span className="line-through text-zinc-400 mr-1">
+                                {formatCurrency(rowOrigInt, currency)}
+                              </span>
+                            )}
+                            <span className="text-emerald-700 font-medium">
+                              {formatCurrency(row.interestDue, currency)}
+                            </span>
                           </span>
-                        </span>
-                        <span className="whitespace-nowrap">
-                          ເຫຼືອ {formatCurrency(row.endingBalance, currency)}
-                        </span>
+                          <span className="whitespace-nowrap">
+                            ເຫຼືອ {formatCurrency(row.endingBalance, currency)}
+                          </span>
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Desktop Airy Glass Row */}
-                    <div className="hidden md:grid md:grid-cols-12 gap-2 items-center text-xs sm:text-[13px]">
-                      <div className="col-span-1 font-num tabular-nums font-bold text-zinc-900">
-                        #{row.installmentNo}
-                      </div>
-                      <div className="col-span-3 font-num tabular-nums text-zinc-600 whitespace-nowrap">
-                        {formatDateLao(row.dueDate)}
-                      </div>
-                      <div className="col-span-2 text-right font-num tabular-nums text-zinc-800 whitespace-nowrap">
-                        {formatCurrency(row.principalDue, currency)}
-                      </div>
-                      <div className="col-span-2 text-right font-num tabular-nums text-emerald-700 whitespace-nowrap">
-                        {formatCurrency(row.interestDue, currency)}
-                      </div>
-                      <div className="col-span-2 text-right font-num tabular-nums font-bold text-zinc-900 whitespace-nowrap">
-                        {formatCurrency(row.totalDue, currency)}
-                      </div>
-                      <div className="col-span-2 text-right font-num tabular-nums text-zinc-500 whitespace-nowrap">
-                        {formatCurrency(row.endingBalance, currency)}
+                      {/* Desktop Airy Glass Row */}
+                      <div className="hidden md:grid md:grid-cols-12 gap-2 items-center text-xs sm:text-[13px]">
+                        <div className="col-span-1 font-num tabular-nums font-bold text-zinc-900">
+                          #{row.installmentNo}
+                        </div>
+                        <div className="col-span-3 font-num tabular-nums text-zinc-600 whitespace-nowrap">
+                          {formatDateLao(row.dueDate)}
+                        </div>
+                        <div className="col-span-2 text-right font-num tabular-nums text-zinc-800 whitespace-nowrap">
+                          {formatCurrency(row.principalDue, currency)}
+                        </div>
+                        <div className="col-span-2 text-right font-num tabular-nums text-emerald-700 whitespace-nowrap">
+                          <div>{formatCurrency(row.interestDue, currency)}</div>
+                          {rowDisc > 0 && (
+                            <div className="text-[10px] text-zinc-400 line-through">
+                              {formatCurrency(rowOrigInt, currency)}
+                            </div>
+                          )}
+                        </div>
+                        <div className="col-span-2 text-right font-num tabular-nums font-bold text-zinc-900 whitespace-nowrap">
+                          {formatCurrency(row.totalDue, currency)}
+                        </div>
+                        <div className="col-span-2 text-right font-num tabular-nums text-zinc-500 whitespace-nowrap">
+                          {formatCurrency(row.endingBalance, currency)}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

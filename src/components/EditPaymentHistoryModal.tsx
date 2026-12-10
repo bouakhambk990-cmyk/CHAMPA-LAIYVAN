@@ -216,10 +216,20 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
           ? Math.min(cleanPrincipal, Math.max(0, paidBase - paidInterest))
           : 0;
 
+    const prevOrigInterest = Math.max(
+      0,
+      Math.round(row.originalInterestDue ?? row.interestDue)
+    );
+    const nextOrigInterest =
+      cleanInterest < prevOrigInterest ? prevOrigInterest : cleanInterest;
+    const nextRowDiscount = Math.max(0, nextOrigInterest - cleanInterest);
+
     const updatedRow: InstallmentRow = {
       ...row,
       dueDate: dueDate || row.dueDate,
       principalDue: cleanPrincipal,
+      originalInterestDue: nextOrigInterest,
+      interestDiscountAmount: nextRowDiscount,
       interestDue: cleanInterest,
       totalDue,
       status,

@@ -113,6 +113,23 @@
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "internalId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isArchived": {
+          "type": "boolean"
+        },
+        "archivedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "recycledToInternalId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,
@@ -209,6 +226,22 @@
           "type": "boolean"
         },
         "earlyPayoffRebate": {
+          "type": "number"
+        },
+        "interestDiscountEnabled": {
+          "type": "boolean"
+        },
+        "interestDiscountMode": {
+          "type": "string",
+          "enum": ["amount", "percent"]
+        },
+        "interestDiscountValue": {
+          "type": "number"
+        },
+        "originalTotalInterest": {
+          "type": "number"
+        },
+        "interestDiscountAmount": {
           "type": "number"
         },
         "creditAnalysis": {
@@ -325,6 +358,8 @@
             "COLLECT_PAYMENT",
             "EARLY_PAYOFF",
             "EDIT_LOAN",
+            "UPDATE_CAPITAL",
+            "UPDATE_OPERATING_EXPENSE",
             "SOFT_DELETE_LOAN",
             "RESTORE_LOAN",
             "PERMANENT_DELETE_LOAN",
@@ -382,6 +417,89 @@
         "summary",
         "createdAt"
       ]
+    },
+    "CapitalSettings": {
+      "title": "CapitalSettings",
+      "description": "Initial capital and cash reconciliation settings per currency for a workspace",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "capitalByCurrency": {
+          "type": "object"
+        },
+        "actualBalanceByCurrency": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "capitalByCurrency", "createdAt", "updatedAt"]
+    },
+    "OperatingExpense": {
+      "title": "OperatingExpense",
+      "description": "Monthly operating expenses per currency for Profit & Loss (P&L) reporting",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periodKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+        },
+        "amountsByCurrency": {
+          "type": "object"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "periodKey", "amountsByCurrency", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -404,6 +522,14 @@
     "/workspaces/{workspaceId}/auditLogs/{auditId}": {
       "schema": { "$ref": "#/entities/AuditEntry" },
       "description": "Financial audit log entries"
+    },
+    "/workspaces/{workspaceId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CapitalSettings" },
+      "description": "Workspace capital settings and reconciliation configuration"
+    },
+    "/workspaces/{workspaceId}/operatingExpenses/{periodKey}": {
+      "schema": { "$ref": "#/entities/OperatingExpense" },
+      "description": "Monthly operating expenses by currency for Profit & Loss reporting"
     }
   }
 }

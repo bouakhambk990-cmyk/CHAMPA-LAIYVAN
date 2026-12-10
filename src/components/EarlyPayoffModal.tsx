@@ -1,14 +1,25 @@
 import { Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
-import { useState } from 'react';
-import { LoanContract, PaymentChannel } from '../types/loan';
+import { useEffect, useState } from 'react';
+import { InterestDiscountMode, LoanContract, PaymentChannel } from '../types/loan';
 import { calculateEarlyPayoff, formatCurrency, getTodayIso, resolveCurrency } from '../utils/loanMath';
+import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 import { TactileIconBadge } from './TactileIconBadge';
+
+export interface EarlyPayoffDiscountConfig {
+  enabled: boolean;
+  mode: InterestDiscountMode;
+  value: number;
+}
 
 interface EarlyPayoffModalProps {
   loan: LoanContract | null;
   isOfflineMode: boolean;
   onClose: () => void;
-  onProceedToPin: (loan: LoanContract, channel: PaymentChannel) => void;
+  onProceedToPin: (
+    loan: LoanContract,
+    channel: PaymentChannel,
+    discountConfig: EarlyPayoffDiscountConfig
+  ) => void;
 }
 
 export function EarlyPayoffModal({
@@ -18,10 +29,25 @@ export function EarlyPayoffModal({
   onProceedToPin,
 }: EarlyPayoffModalProps) {
   const [channel, setChannel] = useState<PaymentChannel>('cash');
+  const [discountEnabled, setDiscountEnabled] = useState(false);
+  const [discountMode, setDiscountMode] = useState<InterestDiscountMode>('amount');
+  const [discountValueInput, setDiscountValueInput] = useState('');
+
+  useEffect(() => {
+    if (!loan) return;
+    setDiscountEnabled(false);
+    setDiscountMode('amount');
+    setDiscountValueInput('');
+  }, [loan?.id]);
 
   if (!loan) return null;
   const cur = resolveCurrency(loan.currency);
-  const calc = calculateEarlyPayoff(loan, getTodayIso());
+  const parsedDiscountVal = parseInterestDiscountInput(discountMode, discountValueInput);
+  const calc = calculateEarlyPayoff(loan, getTodayIso(), {
+    enabled: discountEnabled,
+    mode: discountMode,
+    value: parsedDiscountVal,
+  });
 
   return (
     <div
@@ -30,7 +56,7 @@ export function EarlyPayoffModal({
       aria-modal="true"
       aria-labelledby="payoff-modal-title"
     >
-      <div className="w-[95vw] sm:w-full sm:max-w-md bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-5 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl">
+      <div className="w-[95vw] sm:w-full sm:max-w-md bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <TactileIconBadge icon={Sparkles} tone="emerald" size="md" rounded="2xl" />
@@ -62,7 +88,7 @@ export function EarlyPayoffModal({
           </div>
         )}
 
-        <div className="bg-white/60 border border-white/80 rounded-2xl p-4 space-y-3 text-sm shadow-2xs">
+        <div className="bg-white/60 border border-white/80 rounded-2xl p-4 space-y-2.5 text-sm shadow-2xs">
           <div className="flex justify-between">
             <span className="text-zinc-600">ງວດທີ່ເຫຼືອທັງໝົດ</span>
             <span className="font-num font-medium text-zinc-900 tabular-nums">
@@ -76,21 +102,31 @@ export function EarlyPayoffModal({
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-600">ດອກເບ້ຍຕາມສັນຍາສ່ວນທີ່ເຫຼືອ</span>
-            <span className="font-num text-zinc-500 line-through tabular-nums">
-              {formatCurrency(calc.unearnedInterestTotal, cur)}
+            <span className="text-zinc-600">ດອກເບ້ຍເດີມ (ຄົງເຫຼືອຕາມສັນຍາ)</span>
+            <span
+              className={`font-num tabular-nums ${
+                calc.interestRebate > 0 ? 'text-zinc-500 line-through' : 'text-zinc-900'
+              }`}
+            >
+              {formatCurrency(calc.originalRemainingInterest, cur)}
             </span>
           </div>
-          <div className="flex justify-between text-emerald-700">
-            <span className="inline-flex items-center gap-1 font-medium">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>ຫຼຸດດອກເບ້ຍສ່ວນທີ່ຍັງບໍ່ທອດຜົນ</span>
-            </span>
-            <span className="font-num font-semibold tabular-nums">-{formatCurrency(calc.interestRebate, cur)}</span>
-          </div>
+          {calc.interestRebate > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <span className="inline-flex items-center gap-1 font-medium">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>ສ່ວນຫຼຸດດອກເບ້ຍ</span>
+              </span>
+              <span className="font-num font-semibold tabular-nums">
+                -{formatCurrency(calc.interestRebate, cur)}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between">
-            <span className="text-zinc-600">ດອກເບ້ຍງວດປັດຈຸບັນ</span>
-            <span className="font-num text-zinc-900 tabular-nums">{formatCurrency(calc.currentPeriodInterest, cur)}</span>
+            <span className="text-zinc-700 font-medium">ດອກເບ້ຍສຸດທິທີ່ຕ້ອງຈ່າຍ</span>
+            <span className="font-num font-semibold text-emerald-700 tabular-nums">
+              {formatCurrency(calc.currentPeriodInterest, cur)}
+            </span>
           </div>
           <div className="pt-2.5 border-t border-zinc-200/60 flex justify-between items-baseline">
             <span className="font-semibold text-zinc-900">ຍອດຕ້ອງຊຳລະປິດບັນຊີສຸດທິ</span>
@@ -99,6 +135,20 @@ export function EarlyPayoffModal({
             </span>
           </div>
         </div>
+
+        {/* User-configurable Interest Discount Toggle & Amount/% */}
+        <InterestDiscountControl
+          title="ຕົວເລືອກການຫຼຸດດອກເບ້ຍປິດບັນຊີ"
+          currency={cur}
+          maxInterest={calc.originalRemainingInterest}
+          enabled={discountEnabled}
+          mode={discountMode}
+          valueInput={discountValueInput}
+          onChangeEnabled={setDiscountEnabled}
+          onChangeMode={setDiscountMode}
+          onChangeValueInput={setDiscountValueInput}
+          compact
+        />
 
         <div>
           <label className="block text-xs font-medium text-zinc-700 mb-2">
@@ -159,7 +209,13 @@ export function EarlyPayoffModal({
           </button>
           <button
             type="button"
-            onClick={() => onProceedToPin(loan, channel)}
+            onClick={() =>
+              onProceedToPin(loan, channel, {
+                enabled: discountEnabled,
+                mode: discountMode,
+                value: parsedDiscountVal,
+              })
+            }
             className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
           >
             <Lock className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />

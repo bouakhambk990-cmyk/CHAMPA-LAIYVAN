@@ -7,27 +7,90 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { CurrencyCode, LoanContract } from '../types/loan';
+import {
+  CapitalSettings,
+  CurrencyCode,
+  LoanContract,
+  OperatingExpenseRecord,
+  PnLPeriodMode,
+} from '../types/loan';
 import {
   calculatePortfolioAnalytics,
+  calculateProfitAndLossReport,
   CURRENCY_CONFIG,
   formatCurrency,
   getActiveCurrenciesFromLoans,
+  getAvailablePnLYears,
   getContractPhoneDisplay,
   getTodayIso,
   hasContractCollateral,
+  LAO_MONTH_NAMES,
   resolveCurrency,
 } from '../utils/loanMath';
+import { CapitalReconciliationPanel } from './CapitalReconciliationPanel';
+import { ProfitLossSection } from './ProfitLossSection';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface ReportsViewProps {
   loans: LoanContract[];
+  capitalSettings: CapitalSettings;
+  operatingExpenses: Record<string, OperatingExpenseRecord>;
+  canEditCapital?: boolean;
+  onUpdateCapitalSettings: (params: {
+    currency: CurrencyCode;
+    newCapital: number;
+    note?: string;
+  }) => Promise<void> | void;
+  onUpdateActualBalance: (
+    currency: CurrencyCode,
+    actualAmount: number | null
+  ) => Promise<void> | void;
+  onSaveOperatingExpense: (params: {
+    periodKey: string;
+    currency: CurrencyCode;
+    amount: number;
+    note?: string;
+  }) => Promise<void> | void;
 }
 
-export function ReportsView({ loans }: ReportsViewProps) {
+export function ReportsView({
+  loans,
+  capitalSettings,
+  operatingExpenses,
+  canEditCapital = true,
+  onUpdateCapitalSettings,
+  onUpdateActualBalance,
+  onSaveOperatingExpense,
+}: ReportsViewProps) {
   const todayIso = getTodayIso();
   const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>('LAK');
+
+  const currentYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
+  const currentMonth = Number(todayIso.slice(5, 7)) || new Date().getMonth() + 1;
+  const [pnlMode, setPnlMode] = useState<PnLPeriodMode>('monthly');
+  const [pnlYear, setPnlYear] = useState<number>(currentYear);
+  const [pnlMonth, setPnlMonth] = useState<number>(currentMonth);
+  const [pnlCurrency, setPnlCurrency] = useState<CurrencyCode>('LAK');
+
+  const availablePnlYears = useMemo(
+    () => getAvailablePnLYears(loans, operatingExpenses, todayIso),
+    [loans, operatingExpenses, todayIso]
+  );
+
+  const pnlReport = useMemo(
+    () =>
+      calculateProfitAndLossReport({
+        loans,
+        operatingExpenses,
+        mode: pnlMode,
+        year: pnlYear,
+        month: pnlMonth,
+        currency: pnlCurrency,
+        todayIso,
+      }),
+    [loans, operatingExpenses, pnlMode, pnlYear, pnlMonth, pnlCurrency, todayIso]
+  );
 
   const effectiveCurrency = activeCurrencies.includes(selectedCurrency)
     ? selectedCurrency
@@ -76,7 +139,47 @@ export function ReportsView({ loans }: ReportsViewProps) {
       ].join(',');
     });
 
-    const csv = '\uFEFF' + [header, ...rows].join('\n');
+    const pnlHeader = [
+      `ສະຫຼຸບຜົນກຳໄລ-ຂາດທຶນ (${pnlReport.current.periodLabel} - ${pnlCurrency})`,
+      'ດອກເບ້ຍຮັບ',
+      'ຄ່າປັບ/ທຳນຽມ',
+      'ລວມລາຍຮັບ',
+      'ໜີ້ສູນ (>90 ມື້)',
+      'ສຳຮອງໜີ້ສູນເພີ່ມ',
+      'ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ',
+      'ລວມລາຍຈ່າຍ',
+      'ກຳໄລ/ຂາດທຶນສຸດທິ',
+    ].join(',');
+
+    const pnlMonthCsvRows = pnlReport.monthlyRows.map((m, idx) =>
+      [
+        `${LAO_MONTH_NAMES[idx]} ${pnlYear}`,
+        m.interestCollected,
+        m.penaltyCollected,
+        m.totalIncome,
+        m.badDebtLoss,
+        m.provisionImpact,
+        m.operatingExpenses,
+        m.totalExpenses,
+        m.netProfitLoss,
+      ].join(',')
+    );
+
+    const pnlYearRow = [
+      `ລວມທັງໝົດປີ ${pnlYear}`,
+      pnlReport.yearlyTotals.interestCollected,
+      pnlReport.yearlyTotals.penaltyCollected,
+      pnlReport.yearlyTotals.totalIncome,
+      pnlReport.yearlyTotals.badDebtLoss,
+      pnlReport.yearlyTotals.provisionImpact,
+      pnlReport.yearlyTotals.operatingExpenses,
+      pnlReport.yearlyTotals.totalExpenses,
+      pnlReport.yearlyTotals.netProfitLoss,
+    ].join(',');
+
+    const csv =
+      '\uFEFF' +
+      [pnlHeader, ...pnlMonthCsvRows, pnlYearRow, '', header, ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -111,6 +214,28 @@ export function ReportsView({ loans }: ReportsViewProps) {
           </button>
         </div>
       </div>
+
+      {/* Capital Balance & Cash Flow Reconciliation Panel */}
+      <CapitalReconciliationPanel
+        loans={loans}
+        capitalSettings={capitalSettings}
+        canEditCapital={canEditCapital}
+        onUpdateCapitalSettings={onUpdateCapitalSettings}
+        onUpdateActualBalance={onUpdateActualBalance}
+      />
+
+      {/* Profit & Loss (Monthly / Yearly) Analytics */}
+      <ProfitLossSection
+        report={pnlReport}
+        availableYears={availablePnlYears}
+        operatingExpenses={operatingExpenses}
+        canEdit={canEditCapital}
+        onChangeMode={setPnlMode}
+        onChangeYear={setPnlYear}
+        onChangeMonth={setPnlMonth}
+        onChangeCurrency={setPnlCurrency}
+        onSaveOperatingExpense={onSaveOperatingExpense}
+      />
 
       {/* Multi-Currency Selector & Overview Strip */}
       {activeCurrencies.length > 1 && (

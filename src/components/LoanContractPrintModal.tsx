@@ -9,6 +9,7 @@ import {
   getContractPhoneDisplay,
   getContractPurposeDisplay,
   getFrequencyShortLabel,
+  getLoanInterestSummary,
   getRowPaidBaseTotal,
   getRowRemainingDue,
   hasContractCollateral,
@@ -26,7 +27,9 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
   if (!loan) return null;
 
   const cur = resolveCurrency(loan.currency);
-  const totalScheduledInterest = loan.schedule.reduce((s, r) => s + r.interestDue, 0);
+  const interestSummary = getLoanInterestSummary(loan);
+  const hasInterestDiscount = interestSummary.discountAmount > 0;
+  const totalScheduledInterest = interestSummary.netTotalInterest;
   const totalScheduledPayable = loan.schedule.reduce((s, r) => s + r.totalDue, 0);
   const frequencyShortLabel = getFrequencyShortLabel(loan.frequency, loan.customIntervalDays);
   const phoneDisplay = getContractPhoneDisplay(loan.customerPhone);
@@ -142,10 +145,31 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                   {loan.termCount} ງວດ ({frequencyShortLabel})
                 </span>
               </div>
-              <div>
-                ດອກເບ້ຍທັງໝົດ: <span className="font-num tabular-nums">{formatCurrency(totalScheduledInterest, cur)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
-                <span className="font-num tabular-nums font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
-              </div>
+              {hasInterestDiscount ? (
+                <>
+                  <div>
+                    ດອກເບ້ຍເດີມ:{' '}
+                    <span className="font-num tabular-nums">{formatCurrency(interestSummary.originalTotalInterest, cur)}</span> ·{' '}
+                    ສ່ວນຫຼຸດດອກເບ້ຍ:{' '}
+                    <span className="font-num tabular-nums font-semibold text-emerald-700">
+                      -{formatCurrency(interestSummary.discountAmount, cur)}
+                    </span>
+                  </div>
+                  <div>
+                    ດອກເບ້ຍສຸດທິ:{' '}
+                    <span className="font-num tabular-nums font-semibold text-emerald-700">
+                      {formatCurrency(totalScheduledInterest, cur)}
+                    </span>{' '}
+                    · ລວມຕ້ອງຊຳລະ:{' '}
+                    <span className="font-num tabular-nums font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  ດອກເບ້ຍທັງໝົດ: <span className="font-num tabular-nums">{formatCurrency(totalScheduledInterest, cur)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
+                  <span className="font-num tabular-nums font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -203,6 +227,8 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
               {loan.schedule.map((r) => {
                 const paidBase = getRowPaidBaseTotal(r);
                 const remDue = getRowRemainingDue(r);
+                const rowOrigInt = r.originalInterestDue ?? r.interestDue;
+                const rowDiscount = r.interestDiscountAmount ?? Math.max(0, rowOrigInt - r.interestDue);
                 return (
                   <div
                     key={r.installmentNo}
@@ -224,8 +250,18 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums text-zinc-600">
                       <span>
-                        ຕົ້ນ {formatCurrency(r.principalDue, cur)} · ດອກ{' '}
-                        <span className="text-emerald-700">{formatCurrency(r.interestDue, cur)}</span>{' '}
+                        ຕົ້ນ {formatCurrency(r.principalDue, cur)} ·{' '}
+                        {rowDiscount > 0 ? (
+                          <>
+                            ດອກສຸດທິ{' '}
+                            <span className="text-emerald-700 font-semibold">{formatCurrency(r.interestDue, cur)}</span>
+                          </>
+                        ) : (
+                          <>
+                            ດອກ{' '}
+                            <span className="text-emerald-700">{formatCurrency(r.interestDue, cur)}</span>
+                          </>
+                        )}{' '}
                         · ເຫຼືອ {formatCurrency(r.endingBalance, cur)}
                       </span>
                       {r.status === 'paid' ? (
@@ -236,6 +272,12 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                         <span className="text-zinc-500">ລໍຖ້າ</span>
                       )}
                     </div>
+                    {rowDiscount > 0 && (
+                      <div className="text-[10px] font-num tabular-nums text-zinc-500">
+                        ດອກເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
+                        <span className="text-emerald-700 font-semibold">-{formatCurrency(rowDiscount, cur)}</span>
+                      </div>
+                    )}
 
                     {r.status === 'partial' && (
                       <div className="text-[11px] font-num tabular-nums text-amber-800 space-y-0.5 pt-0.5">
@@ -272,12 +314,22 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                   {loan.schedule.map((r) => {
                     const paidBase = getRowPaidBaseTotal(r);
                     const remDue = getRowRemainingDue(r);
+                    const rowOrigInt = r.originalInterestDue ?? r.interestDue;
+                    const rowDiscount = r.interestDiscountAmount ?? Math.max(0, rowOrigInt - r.interestDue);
                     return (
                       <tr key={r.installmentNo} className="hover:bg-white/60 print:hover:bg-transparent">
                         <td className="py-2 px-3 font-num tabular-nums align-top">#{r.installmentNo}</td>
                         <td className="py-2 px-3 font-num tabular-nums whitespace-nowrap align-top">{formatDateLao(r.dueDate)}</td>
                         <td className="py-2 px-3 text-right font-num tabular-nums whitespace-nowrap align-top">{formatCurrency(r.principalDue, cur)}</td>
-                        <td className="py-2 px-3 text-right font-num tabular-nums whitespace-nowrap align-top">{formatCurrency(r.interestDue, cur)}</td>
+                        <td className="py-2 px-3 text-right font-num tabular-nums whitespace-nowrap align-top">
+                          <div>{formatCurrency(r.interestDue, cur)}</div>
+                          {rowDiscount > 0 && (
+                            <div className="text-[10px] text-zinc-500">
+                              ເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
+                              <span className="text-emerald-700">-{formatCurrency(rowDiscount, cur)}</span>
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2 px-3 text-right font-num tabular-nums font-semibold whitespace-nowrap align-top">
                           <div>{formatCurrency(r.totalDue, cur)}</div>
                           {r.status === 'partial' && (

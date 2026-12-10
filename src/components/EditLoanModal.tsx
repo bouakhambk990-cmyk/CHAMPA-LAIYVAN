@@ -3,11 +3,13 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   CollateralType,
   CurrencyCode,
+  InterestDiscountMode,
   InterestMethod,
   LoanContract,
   PaymentFrequency,
 } from '../types/loan';
 import {
+  applyScheduleInterestDiscount,
   calculateCreditAnalysis,
   calculatePenaltyPercent,
   COLLATERAL_LABELS,
@@ -25,6 +27,8 @@ import {
   getContractPhoneDisplay,
   getContractPurposeDisplay,
   getFrequencyShortLabel,
+  getLoanTotalPaidInterest,
+  getLoanTotalPaidPrincipal,
   getMonthlyInstallmentEquivalent,
   getTodayIso,
   normalizeCustomIntervalDays,
@@ -32,6 +36,7 @@ import {
   resolveCurrency,
   roundForCurrency,
 } from '../utils/loanMath';
+import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 
 interface EditLoanModalProps {
   loan: LoanContract | null;
@@ -71,6 +76,10 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
   const [startDate, setStartDate] = useState('');
 
+  const [interestDiscountEnabled, setInterestDiscountEnabled] = useState(false);
+  const [interestDiscountMode, setInterestDiscountMode] = useState<InterestDiscountMode>('amount');
+  const [interestDiscountValueInput, setInterestDiscountValueInput] = useState('');
+
   const [collateralType, setCollateralType] = useState<CollateralType>('land_title');
   const [collateralDesc, setCollateralDesc] = useState('');
   const [collateralValueInput, setCollateralValueInput] = useState('');
@@ -104,6 +113,21 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       String(loan.customIntervalDays ? normalizeCustomIntervalDays(loan.customIntervalDays) : 20)
     );
     setStartDate(loan.startDate);
+
+    const discEnabled = Boolean(loan.interestDiscountEnabled);
+    const discMode: InterestDiscountMode =
+      loan.interestDiscountMode === 'percent' ? 'percent' : 'amount';
+    const discVal = loan.interestDiscountValue ?? 0;
+    setInterestDiscountEnabled(discEnabled);
+    setInterestDiscountMode(discMode);
+    setInterestDiscountValueInput(
+      discEnabled && discVal > 0
+        ? discMode === 'percent'
+          ? String(discVal)
+          : formatNumberToInputText(discVal, cur)
+        : ''
+    );
+
     setCollateralType(loan.collateral?.type ?? 'none');
     setCollateralDesc(loan.collateral?.description ?? '');
     setCollateralValueInput(formatNumberToInputText(loan.collateral?.estimatedValue, cur));
@@ -126,8 +150,15 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const autoTermCount = getAutoTermCount(frequency, activeCustomDays);
   const frequencyShortLabel = getFrequencyShortLabel(frequency, activeCustomDays);
 
-  const previewFirstInstallment = useMemo(() => {
-    if (parsedPrincipal <= 0) return 0;
+  const parsedDiscountValue = parseInterestDiscountInput(
+    interestDiscountMode,
+    interestDiscountValueInput
+  );
+
+  const previewScheduleResult = useMemo(() => {
+    if (parsedPrincipal <= 0) {
+      return { firstInstallment: 0, originalTotalInterest: 0 };
+    }
     const rows = generateAmortizationSchedule({
       principalAmount: parsedPrincipal,
       monthlyInterestRate: parsedRate,
@@ -138,19 +169,46 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       startDate: startDate || getTodayIso(),
       currency,
     });
-    return rows[0]?.totalDue ?? 0;
-  }, [parsedPrincipal, parsedRate, autoTermCount, interestMethod, frequency, activeCustomDays, startDate, currency]);
+    const discounted = applyScheduleInterestDiscount({
+      schedule: rows,
+      enabled: interestDiscountEnabled,
+      mode: interestDiscountMode,
+      value: parsedDiscountValue,
+      currency,
+    });
+    return {
+      firstInstallment: discounted.schedule[0]?.totalDue ?? 0,
+      originalTotalInterest: discounted.originalTotalInterest,
+    };
+  }, [
+    parsedPrincipal,
+    parsedRate,
+    autoTermCount,
+    interestMethod,
+    frequency,
+    activeCustomDays,
+    startDate,
+    currency,
+    interestDiscountEnabled,
+    interestDiscountMode,
+    parsedDiscountValue,
+  ]);
 
   if (!loan) return null;
 
   const penaltyReferenceAmount =
-    previewFirstInstallment > 0 ? previewFirstInstallment : parsedPrincipal || loan.principalAmount;
+    previewScheduleResult.firstInstallment > 0
+      ? previewScheduleResult.firstInstallment
+      : parsedPrincipal || loan.principalAmount;
   const livePenaltyRatePct = calculatePenaltyPercent(parsedPenaltyAmount, penaltyReferenceAmount);
 
   const handleCurrencyChange = (nextCur: CurrencyCode) => {
     setCurrency(nextCur);
     setPrincipalInput((prev) => formatMoneyInputText(prev, false));
     setPenaltyAmountInput((prev) => formatMoneyInputText(prev, false));
+    if (interestDiscountMode === 'amount') {
+      setInterestDiscountValueInput((prev) => formatMoneyInputText(prev, false));
+    }
     setCollateralValueInput((prev) => formatMoneyInputText(prev, false));
     setMonthlyIncomeInput((prev) => formatMoneyInputText(prev, false));
     setMonthlyExpensesInput((prev) => formatMoneyInputText(prev, false));
@@ -173,9 +231,17 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       startDate !== loan.startDate ||
       currency !== resolveCurrency(loan.currency);
 
+    const discountChanged =
+      Boolean(interestDiscountEnabled) !== Boolean(loan.interestDiscountEnabled) ||
+      (interestDiscountEnabled &&
+        (interestDiscountMode !== (loan.interestDiscountMode ?? 'amount') ||
+          parsedDiscountValue !== (loan.interestDiscountValue ?? 0)));
+
     let nextSchedule = loan.schedule;
     let totalPrincipalPaid = loan.totalPrincipalPaid;
     let totalInterestPaid = loan.totalInterestPaid;
+    let nextOriginalTotalInterest = loan.originalTotalInterest;
+    let nextInterestDiscountAmount = loan.interestDiscountAmount;
 
     if (termsChanged) {
       const previouslyPaidCount = loan.schedule.filter((r) => r.status === 'paid').length;
@@ -190,18 +256,26 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
         currency,
       });
 
-      totalPrincipalPaid = 0;
-      totalInterestPaid = 0;
+      const discounted = applyScheduleInterestDiscount({
+        schedule: regenerated,
+        enabled: interestDiscountEnabled,
+        mode: interestDiscountMode,
+        value: parsedDiscountValue,
+        currency,
+      });
 
-      nextSchedule = regenerated.map((row, idx) => {
+      nextOriginalTotalInterest = discounted.originalTotalInterest;
+      nextInterestDiscountAmount = discounted.discountAmount;
+
+      nextSchedule = discounted.schedule.map((row, idx) => {
         const prevRow = loan.schedule[idx];
         if (idx < previouslyPaidCount && prevRow?.status === 'paid') {
-          totalPrincipalPaid = roundForCurrency(totalPrincipalPaid + row.principalDue, currency);
-          totalInterestPaid = roundForCurrency(totalInterestPaid + row.interestDue, currency);
           return {
             ...row,
             status: 'paid' as const,
             paidAmount: prevRow.paidAmount ?? row.totalDue,
+            paidPrincipal: row.principalDue,
+            paidInterest: row.interestDue,
             ...(typeof prevRow.lateFeePaid === 'number' ? { lateFeePaid: prevRow.lateFeePaid } : {}),
             paidAt: prevRow.paidAt ?? `${row.dueDate}T10:00:00`,
           };
@@ -211,6 +285,21 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
         }
         return row;
       });
+      totalPrincipalPaid = getLoanTotalPaidPrincipal(nextSchedule);
+      totalInterestPaid = getLoanTotalPaidInterest(nextSchedule);
+    } else if (discountChanged) {
+      const discounted = applyScheduleInterestDiscount({
+        schedule: loan.schedule,
+        enabled: interestDiscountEnabled,
+        mode: interestDiscountMode,
+        value: parsedDiscountValue,
+        currency,
+      });
+      nextSchedule = discounted.schedule;
+      nextOriginalTotalInterest = discounted.originalTotalInterest;
+      nextInterestDiscountAmount = discounted.discountAmount;
+      totalPrincipalPaid = getLoanTotalPaidPrincipal(nextSchedule);
+      totalInterestPaid = getLoanTotalPaidInterest(nextSchedule);
     }
 
     const firstDue = nextSchedule[0]?.totalDue ?? cleanPrincipal;
@@ -255,6 +344,15 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       startDate: startDate || loan.startDate,
       dailyPenaltyAmount: parsedPenaltyAmount,
       dailyPenaltyRate: computedPenaltyPct,
+      interestDiscountEnabled,
+      interestDiscountMode: interestDiscountEnabled ? interestDiscountMode : undefined,
+      interestDiscountValue: interestDiscountEnabled ? parsedDiscountValue : undefined,
+      ...(typeof nextOriginalTotalInterest === 'number'
+        ? { originalTotalInterest: nextOriginalTotalInterest }
+        : {}),
+      ...(typeof nextInterestDiscountAmount === 'number'
+        ? { interestDiscountAmount: nextInterestDiscountAmount }
+        : {}),
       approvalStatus: 'approved',
       schedule: nextSchedule,
       totalPrincipalPaid,
@@ -465,6 +563,20 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 </p>
               </div>
             )}
+
+            <div className="sm:col-span-2">
+              <InterestDiscountControl
+                currency={currency}
+                maxInterest={previewScheduleResult.originalTotalInterest}
+                enabled={interestDiscountEnabled}
+                mode={interestDiscountMode}
+                valueInput={interestDiscountValueInput}
+                onChangeEnabled={setInterestDiscountEnabled}
+                onChangeMode={setInterestDiscountMode}
+                onChangeValueInput={setInterestDiscountValueInput}
+                compact
+              />
+            </div>
 
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between gap-2 mb-1">

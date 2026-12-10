@@ -6,6 +6,7 @@ import {
   formatCurrency,
   formatDateTimeLao,
   getContractPhoneDisplay,
+  getLoanDocKey,
   getTrashRemainingDays,
   resolveCurrency,
   TRASH_RETENTION_DAYS,
@@ -104,7 +105,7 @@ export function TrashView({
 
               return (
                 <div
-                  key={loan.id}
+                  key={getLoanDocKey(loan)}
                   className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/60 transition-colors"
                 >
                   <div className="space-y-1.5 min-w-0">

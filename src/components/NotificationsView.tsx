@@ -7,6 +7,7 @@ import {
   formatCurrency,
   formatDateLao,
   getContractPhoneDisplay,
+  getLoanDocKey,
   getNextUnpaidInstallment,
   getRowRemainingDue,
   getTodayIso,
@@ -62,7 +63,7 @@ export function NotificationsView({
     lateFee: number
   ) => {
     const cur = resolveCurrency(loan.currency);
-    setSentReminderIds((prev) => ({ ...prev, [loan.id]: true }));
+    setSentReminderIds((prev) => ({ ...prev, [getLoanDocKey(loan)]: true }));
     const lateLine =
       lateFee > 0
         ? `\nຄ່າປັບໃໝຊັກຊ້າ: ${formatCurrency(lateFee, cur)}\nລວມທັງໝົດ: ${formatCurrency(amount + lateFee, cur)}`
@@ -112,8 +113,9 @@ export function NotificationsView({
           </div>
         ) : (
           filteredAlerts.map(({ loan, next, daysDelta }) => {
+            const docKey = getLoanDocKey(loan);
             const cur = resolveCurrency(loan.currency);
-            const reminderSent = !!sentReminderIds[loan.id];
+            const reminderSent = !!sentReminderIds[docKey];
             const phoneDisplay = getContractPhoneDisplay(loan.customerPhone);
             const { lateFee } = calculateInstallmentLateFee(
               next,
@@ -124,7 +126,7 @@ export function NotificationsView({
             );
             return (
               <div
-                key={loan.id}
+                key={docKey}
                 className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/70 transition-colors"
               >
                 <div className="flex items-start gap-3 min-w-0">

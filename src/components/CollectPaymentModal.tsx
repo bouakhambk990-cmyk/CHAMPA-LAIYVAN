@@ -1,15 +1,20 @@
 import { AlertCircle, Banknote, Building2, CheckCircle2, Lock, QrCode, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { LoanContract, OverpaymentRule, PaymentChannel } from '../types/loan';
+import {
+  InterestDiscountMode,
+  LoanContract,
+  OverpaymentRule,
+  PaymentChannel,
+} from '../types/loan';
 import {
   calculateInstallmentLateFee,
+  computeInterestDiscountAmount,
   formatCurrency,
   formatDateLao,
   formatMoneyInputText,
   formatNumberToInputText,
   getNextUnpaidInstallment,
   getRowPaidBaseTotal,
-  getRowRemainingDue,
   getRowRemainingInterest,
   getRowRemainingPrincipal,
   getTodayIso,
@@ -17,6 +22,7 @@ import {
   parseMoneyInputText,
   resolveCurrency,
 } from '../utils/loanMath';
+import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface CollectPaymentModalProps {
@@ -29,7 +35,8 @@ interface CollectPaymentModalProps {
     channel: PaymentChannel,
     lateFee: number,
     paymentAmount: number,
-    overpaymentRule: OverpaymentRule
+    overpaymentRule: OverpaymentRule,
+    interestDiscount: number
   ) => void;
 }
 
@@ -41,7 +48,12 @@ export function CollectPaymentModal({
 }: CollectPaymentModalProps) {
   const [channel, setChannel] = useState<PaymentChannel>('cash');
   const [amountInput, setAmountInput] = useState('');
+  const [hasEditedAmount, setHasEditedAmount] = useState(false);
   const [overpaymentRule, setOverpaymentRule] = useState<OverpaymentRule>('next_installment');
+
+  const [discountEnabled, setDiscountEnabled] = useState(false);
+  const [discountMode, setDiscountMode] = useState<InterestDiscountMode>('amount');
+  const [discountValueInput, setDiscountValueInput] = useState('');
 
   const cur = resolveCurrency(loan?.currency);
   const next = loan ? getNextUnpaidInstallment(loan) : undefined;
@@ -59,27 +71,48 @@ export function CollectPaymentModal({
 
   const remainingPrincipal = next ? getRowRemainingPrincipal(next) : 0;
   const remainingInterest = next ? getRowRemainingInterest(next) : 0;
-  const remainingDue = next ? getRowRemainingDue(next) : 0;
   const alreadyPaidBase = next ? getRowPaidBaseTotal(next) : 0;
-  const grandTotal = remainingDue + lateFee;
+
+  const parsedDiscountVal = parseInterestDiscountInput(discountMode, discountValueInput);
+  const interestDiscountApplied = discountEnabled
+    ? computeInterestDiscountAmount(remainingInterest, discountMode, parsedDiscountVal, cur)
+    : 0;
+  const netRemainingInterest = Math.max(0, remainingInterest - interestDiscountApplied);
+  const netRemainingDue = remainingPrincipal + netRemainingInterest;
+  const grandTotal = netRemainingDue + lateFee;
 
   useEffect(() => {
     if (!loan || !next) return;
-    setAmountInput(formatNumberToInputText(grandTotal, cur));
+    setDiscountEnabled(false);
+    setDiscountMode('amount');
+    setDiscountValueInput('');
+    setHasEditedAmount(false);
     setOverpaymentRule('next_installment');
-  }, [loan?.id, next?.installmentNo, grandTotal, cur]);
+    const baseGrand = remainingPrincipal + remainingInterest + lateFee;
+    setAmountInput(baseGrand > 0 ? formatNumberToInputText(baseGrand, cur) : '0');
+  }, [loan?.id, next?.installmentNo]);
+
+  useEffect(() => {
+    if (!loan || !next || hasEditedAmount) return;
+    setAmountInput(grandTotal > 0 ? formatNumberToInputText(grandTotal, cur) : '0');
+  }, [grandTotal, cur, hasEditedAmount, loan, next]);
 
   if (!loan || !next) return null;
 
   const unitName = cur === 'LAK' ? 'ກີບ' : cur === 'THB' ? 'ບາດ' : 'ໂດລາ';
   const enteredAmount = parseMoneyInputText(amountInput, false);
   const halfGrandTotal = Math.max(1, Math.round(grandTotal / 2));
-  const totalContractPayable = getTotalRemainingContractPayable(loan, todayIso);
+  const totalContractPayable = Math.max(
+    0,
+    getTotalRemainingContractPayable(loan, todayIso) - interestDiscountApplied
+  );
+  const isZeroInterestWaiverOnly = grandTotal === 0 && interestDiscountApplied > 0 && enteredAmount === 0;
   const isPartial = enteredAmount > 0 && enteredAmount < grandTotal;
   const isOverpayment = enteredAmount > grandTotal;
   const remainingAfterPartial = Math.max(0, grandTotal - enteredAmount);
   const excessAmount = Math.max(0, enteredAmount - grandTotal);
   const changeAmount = Math.max(0, enteredAmount - totalContractPayable);
+  const canSubmit = enteredAmount > 0 || isZeroInterestWaiverOnly;
 
   const penaltyRateLabel =
     typeof loan.dailyPenaltyAmount === 'number' && loan.dailyPenaltyAmount > 0
@@ -156,9 +189,37 @@ export function CollectPaymentModal({
             <span className="font-num text-zinc-900 tabular-nums">{formatCurrency(remainingPrincipal, cur)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-600">{alreadyPaidBase > 0 ? 'ດອກເບ້ຍຄ້າງງວດນີ້' : 'ຊຳລະດອກເບ້ຍ'}</span>
-            <span className="font-num text-emerald-700 tabular-nums">{formatCurrency(remainingInterest, cur)}</span>
+            <span className="text-zinc-600">
+              {interestDiscountApplied > 0
+                ? 'ດອກເບ້ຍເດີມງວດນີ້'
+                : alreadyPaidBase > 0
+                  ? 'ດອກເບ້ຍຄ້າງງວດນີ້'
+                  : 'ຊຳລະດອກເບ້ຍ'}
+            </span>
+            <span
+              className={`font-num tabular-nums ${
+                interestDiscountApplied > 0 ? 'text-zinc-500 line-through' : 'text-emerald-700'
+              }`}
+            >
+              {formatCurrency(remainingInterest, cur)}
+            </span>
           </div>
+          {interestDiscountApplied > 0 && (
+            <>
+              <div className="flex justify-between text-emerald-700">
+                <span>ສ່ວນຫຼຸດດອກເບ້ຍ</span>
+                <span className="font-num font-semibold tabular-nums">
+                  -{formatCurrency(interestDiscountApplied, cur)}
+                </span>
+              </div>
+              <div className="flex justify-between font-medium">
+                <span className="text-zinc-700">ດອກເບ້ຍສຸດທິທີ່ຕ້ອງຈ່າຍ</span>
+                <span className="font-num text-emerald-700 font-bold tabular-nums">
+                  {formatCurrency(netRemainingInterest, cur)}
+                </span>
+              </div>
+            </>
+          )}
           {lateFee > 0 && (
             <div className="flex justify-between text-red-700">
               <span>
@@ -176,6 +237,29 @@ export function CollectPaymentModal({
           </div>
         </div>
 
+        {/* Interest Discount Control */}
+        <InterestDiscountControl
+          title="ຕົວເລືອກການຫຼຸດດອກເບ້ຍງວດນີ້"
+          currency={cur}
+          maxInterest={remainingInterest}
+          enabled={discountEnabled}
+          mode={discountMode}
+          valueInput={discountValueInput}
+          onChangeEnabled={(nextEnabled) => {
+            setDiscountEnabled(nextEnabled);
+            setHasEditedAmount(false);
+          }}
+          onChangeMode={(nextMode) => {
+            setDiscountMode(nextMode);
+            setHasEditedAmount(false);
+          }}
+          onChangeValueInput={(nextVal) => {
+            setDiscountValueInput(nextVal);
+            setHasEditedAmount(false);
+          }}
+          compact
+        />
+
         {/* Flexible Actual Payment Amount Input & Presets */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -190,7 +274,10 @@ export function CollectPaymentModal({
             type="text"
             inputMode="numeric"
             value={amountInput}
-            onChange={(e) => setAmountInput(formatMoneyInputText(e.target.value, false))}
+            onChange={(e) => {
+              setHasEditedAmount(true);
+              setAmountInput(formatMoneyInputText(e.target.value, false));
+            }}
             placeholder={`ປ້ອນຍອດເງິນທີ່ຮັບຕົວຈິງ (${unitName})`}
             className="w-full px-4 py-2.5 min-h-[48px] text-base font-num font-bold text-zinc-900 bg-white/80 border border-white/95 rounded-2xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-sm tabular-nums"
           />
@@ -198,7 +285,10 @@ export function CollectPaymentModal({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setAmountInput(formatNumberToInputText(grandTotal, cur))}
+              onClick={() => {
+                setHasEditedAmount(true);
+                setAmountInput(grandTotal > 0 ? formatNumberToInputText(grandTotal, cur) : '0');
+              }}
               className={`btn-tactile min-h-[44px] px-3 py-2 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
                 enteredAmount === grandTotal
                   ? 'bg-zinc-900 text-amber-50 border-zinc-900 shadow-sm'
@@ -209,19 +299,23 @@ export function CollectPaymentModal({
             </button>
             <button
               type="button"
-              onClick={() => setAmountInput(formatNumberToInputText(halfGrandTotal, cur))}
-              className={`btn-tactile min-h-[44px] px-3 py-2 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
+              disabled={grandTotal <= 0}
+              onClick={() => {
+                setHasEditedAmount(true);
+                setAmountInput(formatNumberToInputText(halfGrandTotal, cur));
+              }}
+              className={`btn-tactile min-h-[44px] px-3 py-2 text-xs font-semibold rounded-full border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                 enteredAmount === halfGrandTotal && halfGrandTotal < grandTotal
                   ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
                   : 'bg-amber-500/12 hover:bg-amber-500/22 text-amber-900 border-amber-500/25'
               }`}
             >
-              ຈ່າຍເຄິ່ງ ({formatCurrency(halfGrandTotal, cur)})
+              ຈ່າຍເຄິ່ງ ({formatCurrency(grandTotal > 0 ? halfGrandTotal : 0, cur)})
             </button>
           </div>
 
           {/* Live Payment Impact Feedback */}
-          {enteredAmount <= 0 ? (
+          {!canSubmit ? (
             <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-red-500/10 border border-red-500/25 text-xs text-red-800">
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>ກະລຸນາປ້ອນຈຳນວນເງິນທີ່ລູກຄ້າຈ່າຍຫຼາຍກວ່າ 0</span>
@@ -284,7 +378,11 @@ export function CollectPaymentModal({
           ) : (
             <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-800 font-medium">
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>ຊຳລະຄົບຍອດງວດທີ {next.installmentNo} ພ້ອມປິດງວດສຳເລັດ</span>
+              <span>
+                {isZeroInterestWaiverOnly
+                  ? `ຫຼຸດດອກເບ້ຍ 100% ພ້ອມປິດງວດທີ ${next.installmentNo}`
+                  : `ຊຳລະຄົບຍອດງວດທີ ${next.installmentNo} ພ້ອມປິດງວດສຳເລັດ`}
+              </span>
             </div>
           )}
         </div>
@@ -348,7 +446,7 @@ export function CollectPaymentModal({
           </button>
           <button
             type="button"
-            disabled={enteredAmount <= 0}
+            disabled={!canSubmit}
             onClick={() =>
               onProceedToPin(
                 loan,
@@ -356,7 +454,8 @@ export function CollectPaymentModal({
                 channel,
                 lateFee,
                 enteredAmount,
-                overpaymentRule
+                overpaymentRule,
+                interestDiscountApplied
               )
             }
             className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md"

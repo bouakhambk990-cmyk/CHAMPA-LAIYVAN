@@ -25,6 +25,7 @@ import {
   getContractAddressDisplay,
   getContractPhoneDisplay,
   getFrequencyShortLabel,
+  getLoanInterestSummary,
   getNextUnpaidInstallment,
   getRemainingPrincipal,
   getRowPaidBaseTotal,
@@ -79,6 +80,8 @@ export function LoanDetailDrawer({
   const paidCount = loan.schedule.filter((r) => r.status === 'paid').length;
   const progressPct = Math.round((paidCount / Math.max(1, loan.termCount)) * 100);
   const frequencyShortLabel = getFrequencyShortLabel(loan.frequency, loan.customIntervalDays);
+  const interestSummary = getLoanInterestSummary(loan);
+  const hasInterestDiscount = interestSummary.discountAmount > 0;
   const phoneDisplay = getContractPhoneDisplay(loan.customerPhone);
   const addressDisplay = getContractAddressDisplay(loan.villageDistrict);
   const showCreditCard = hasContractCreditAnalysis(loan);
@@ -95,7 +98,7 @@ export function LoanDetailDrawer({
     const width = 1080;
     const pad = 36;
     const cardW = width - pad * 2;
-    const headerCardH = 224;
+    const headerCardH = hasInterestDiscount ? 248 : 224;
     const colHeaderH = 44;
     const rowGap = 10;
     const footerH = 74;
@@ -119,7 +122,13 @@ export function LoanDetailDrawer({
             )
           : [];
       const hasPartialSummary = row.status === 'partial' || (paidBase > 0 && remDue > 0);
-      const extraLines = (hasPartialSummary ? 1 : 0) + historyLines.length + (lateFee > 0 ? 1 : 0);
+      const rowOrigInt = row.originalInterestDue ?? row.interestDue;
+      const rowDiscount =
+        row.interestDiscountAmount ?? Math.max(0, rowOrigInt - row.interestDue);
+      const extraLines = Math.max(
+        (hasPartialSummary ? 1 : 0) + historyLines.length + (lateFee > 0 ? 1 : 0),
+        rowDiscount > 0 ? 1 : 0
+      );
       const height = 58 + extraLines * 21;
       return {
         row,
@@ -127,6 +136,8 @@ export function LoanDetailDrawer({
         lateFee,
         paidBase,
         remDue,
+        rowOrigInt,
+        rowDiscount,
         historyLines,
         hasPartialSummary,
         height,
@@ -220,6 +231,16 @@ export function LoanDetailDrawer({
       pad + 198
     );
 
+    if (hasInterestDiscount) {
+      ctx.fillStyle = '#047857';
+      ctx.font = 'bold 16px Phetsarath, sans-serif';
+      ctx.fillText(
+        `ດອກເບ້ຍເດີມ: ${formatCurrency(interestSummary.originalTotalInterest, cur)}   ·   ສ່ວນຫຼຸດດອກເບ້ຍ: -${formatCurrency(interestSummary.discountAmount, cur)}   ·   ດອກເບ້ຍສຸດທິ: ${formatCurrency(interestSummary.netTotalInterest, cur)}`,
+        pad + 26,
+        pad + 226
+      );
+    }
+
     // Column Headers
     const colX = {
       no: pad + 22,
@@ -256,7 +277,7 @@ export function LoanDetailDrawer({
     // Airy Glass Row Cards
     let y = colHeaderTop + colHeaderH + 8;
     rowLayouts.forEach(
-      ({ row, overdueDays, lateFee, paidBase, remDue, historyLines, hasPartialSummary, height: rHeight }) => {
+      ({ row, overdueDays, lateFee, paidBase, remDue, rowOrigInt, rowDiscount, historyLines, hasPartialSummary, height: rHeight }) => {
         const isPaid = row.status === 'paid';
         const isPartial = row.status === 'partial';
         const isOverdue = !isPaid && (row.status === 'overdue' || overdueDays > 0);
@@ -306,6 +327,15 @@ export function LoanDetailDrawer({
 
         ctx.fillStyle = '#047857';
         ctx.fillText(formatCurrency(row.interestDue, cur), colX.interest, textY);
+        if (rowDiscount > 0) {
+          ctx.fillStyle = '#52525B';
+          ctx.font = '12px Phetsarath, sans-serif';
+          ctx.fillText(
+            `ເດີມ ${formatCurrency(rowOrigInt, cur)} (ຫຼຸດ -${formatCurrency(rowDiscount, cur)})`,
+            colX.interest,
+            textY + 20
+          );
+        }
 
         ctx.fillStyle = lateFee > 0 ? '#B91C1C' : '#18181B';
         ctx.font = 'bold 17px Phetsarath, sans-serif';
@@ -551,6 +581,29 @@ export function LoanDetailDrawer({
               </div>
             </div>
 
+            {hasInterestDiscount && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-emerald-500/8 border border-emerald-500/20 rounded-2xl p-3 text-xs">
+                <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                  <span className="text-zinc-600">ດອກເບ້ຍເດີມ</span>
+                  <span className="font-num tabular-nums font-semibold text-zinc-900">
+                    {formatCurrency(interestSummary.originalTotalInterest, cur)}
+                  </span>
+                </div>
+                <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                  <span className="text-emerald-800">ສ່ວນຫຼຸດດອກເບ້ຍ</span>
+                  <span className="font-num tabular-nums font-bold text-emerald-700">
+                    -{formatCurrency(interestSummary.discountAmount, cur)}
+                  </span>
+                </div>
+                <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                  <span className="text-zinc-700">ດອກເບ້ຍສຸດທິ</span>
+                  <span className="font-num tabular-nums font-bold text-emerald-800">
+                    {formatCurrency(interestSummary.netTotalInterest, cur)}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Credit Score & Collateral Compact Row (Only shown when real data was entered) */}
             {(showCreditCard || showCollateralCard) && (
               <div
@@ -677,6 +730,9 @@ export function LoanDetailDrawer({
                 );
                 const paidBase = getRowPaidBaseTotal(row);
                 const remDue = getRowRemainingDue(row);
+                const rowOrigInt = row.originalInterestDue ?? row.interestDue;
+                const rowDiscount =
+                  row.interestDiscountAmount ?? Math.max(0, rowOrigInt - row.interestDue);
                 const hasPaidActivity =
                   row.status === 'paid' ||
                   row.status === 'partial' ||
@@ -746,13 +802,34 @@ export function LoanDetailDrawer({
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] text-zinc-500 font-num tabular-nums">
-                          ຕົ້ນ {formatCurrency(row.principalDue, cur)} · ດອກ{' '}
-                          <span className="text-emerald-700 font-medium">
-                            {formatCurrency(row.interestDue, cur)}
-                          </span>
+                          ຕົ້ນ {formatCurrency(row.principalDue, cur)} ·{' '}
+                          {rowDiscount > 0 ? (
+                            <>
+                              ດອກສຸດທິ{' '}
+                              <span className="text-emerald-700 font-semibold">
+                                {formatCurrency(row.interestDue, cur)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              ດອກ{' '}
+                              <span className="text-emerald-700 font-medium">
+                                {formatCurrency(row.interestDue, cur)}
+                              </span>
+                            </>
+                          )}
                         </span>
                         {statusBadge}
                       </div>
+
+                      {rowDiscount > 0 && (
+                        <div className="text-[11px] text-zinc-500 font-num tabular-nums">
+                          ດອກເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
+                          <span className="text-emerald-700 font-semibold">
+                            -{formatCurrency(rowDiscount, cur)}
+                          </span>
+                        </div>
+                      )}
 
                       {((paidBase > 0 && row.status !== 'paid') || lateFee > 0) && (
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums pt-0.5">
@@ -835,11 +912,31 @@ export function LoanDetailDrawer({
                           {formatCurrency(row.totalDue, cur)}
                         </div>
                         <div className="text-[11px] text-zinc-500">
-                          ຕົ້ນ {formatCurrency(row.principalDue, cur)} · ດອກ{' '}
-                          <span className="text-emerald-700">
-                            {formatCurrency(row.interestDue, cur)}
-                          </span>
+                          ຕົ້ນ {formatCurrency(row.principalDue, cur)} ·{' '}
+                          {rowDiscount > 0 ? (
+                            <>
+                              ດອກສຸດທິ{' '}
+                              <span className="text-emerald-700 font-semibold">
+                                {formatCurrency(row.interestDue, cur)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              ດອກ{' '}
+                              <span className="text-emerald-700">
+                                {formatCurrency(row.interestDue, cur)}
+                              </span>
+                            </>
+                          )}
                         </div>
+                        {rowDiscount > 0 && (
+                          <div className="text-[10px] text-zinc-500">
+                            ເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
+                            <span className="text-emerald-700 font-semibold">
+                              -{formatCurrency(rowDiscount, cur)}
+                            </span>
+                          </div>
+                        )}
                         {paidBase > 0 && row.status !== 'paid' && (
                           <div className="text-[11px] text-amber-800 font-medium">
                             ຈ່າຍ {formatCurrency(paidBase, cur)} · ຄ້າງ {formatCurrency(remDue, cur)}

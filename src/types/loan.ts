@@ -16,6 +16,7 @@ export type CollateralType = 'land_title' | 'vehicle_reg' | 'savings_asset' | 'g
 export type RiskGrade = 'A' | 'B' | 'C' | 'D';
 export type ApprovalStatus = 'pending_review' | 'reviewed' | 'approved' | 'rejected';
 export type WorkspaceMemberRole = 'owner' | 'manager' | 'reviewer' | 'officer';
+export type InterestDiscountMode = 'amount' | 'percent';
 
 export interface WorkspaceMember {
   id: string;
@@ -70,6 +71,8 @@ export interface PartialPaymentRecord {
   principalPaid: number;
   interestPaid: number;
   lateFeePaid?: number;
+  originalInterestDueBefore?: number;
+  interestDiscountApplied?: number;
   channel: PaymentChannel;
   receiptNo?: string;
   note?: string;
@@ -81,6 +84,8 @@ export interface InstallmentRow {
   beginningBalance: number;
   principalDue: number;
   interestDue: number;
+  originalInterestDue?: number;
+  interestDiscountAmount?: number;
   totalDue: number;
   endingBalance: number;
   status: 'paid' | 'partial' | 'pending' | 'overdue';
@@ -94,6 +99,10 @@ export interface InstallmentRow {
 
 export interface LoanContract {
   id: string;
+  internalId?: string;
+  isArchived?: boolean;
+  archivedAt?: string;
+  recycledToInternalId?: string;
   customerName: string;
   customerPhone: string;
   villageDistrict: string;
@@ -118,6 +127,11 @@ export interface LoanContract {
   dailyPenaltyAmount?: number; // fixed penalty amount per overdue day in contract currency
   earlyPayoffClosed?: boolean;
   earlyPayoffRebate?: number;
+  interestDiscountEnabled?: boolean;
+  interestDiscountMode?: InterestDiscountMode;
+  interestDiscountValue?: number;
+  originalTotalInterest?: number;
+  interestDiscountAmount?: number;
   creditAnalysis?: CreditAnalysis;
   collateral?: CollateralInfo;
   approvalStatus?: ApprovalStatus;
@@ -130,8 +144,32 @@ export interface LoanContract {
   expiresAt?: string;
 }
 
+export interface CapitalSettings {
+  id: 'capital';
+  capitalByCurrency: Record<CurrencyCode, number>;
+  actualBalanceByCurrency?: Partial<Record<CurrencyCode, number>>;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface CapitalReconciliationSummary {
+  currency: CurrencyCode;
+  initialCapital: number;
+  totalDisbursed: number;
+  totalPrincipalCollected: number;
+  totalInterestCollected: number;
+  totalLateFeeCollected: number;
+  totalCollected: number;
+  expectedBalance: number;
+  actualBalance: number | null;
+  discrepancy: number | null;
+  contractCount: number;
+  activePrincipalOutstanding: number;
+}
+
 export interface EarlyPayoffCalculation {
   remainingPrincipal: number;
+  originalRemainingInterest: number;
   currentPeriodInterest: number;
   unearnedInterestTotal: number;
   interestRebate: number;
@@ -149,6 +187,8 @@ export type AuditActionType =
   | 'COLLECT_PAYMENT'
   | 'EARLY_PAYOFF'
   | 'EDIT_LOAN'
+  | 'UPDATE_CAPITAL'
+  | 'UPDATE_OPERATING_EXPENSE'
   | 'SOFT_DELETE_LOAN'
   | 'RESTORE_LOAN'
   | 'PERMANENT_DELETE_LOAN'
@@ -185,6 +225,8 @@ export interface PaymentReceipt {
   currency?: CurrencyCode;
   principalPaid: number;
   interestPaid: number;
+  originalInterest?: number;
+  interestDiscount?: number;
   lateFeePaid?: number;
   rebateGiven?: number;
   totalPaid: number;
@@ -212,7 +254,9 @@ export interface OfflineQueueItem {
     | 'RESTORE_LOAN'
     | 'PERMANENT_DELETE_LOAN'
     | 'EDIT_AUDIT'
-    | 'DELETE_AUDIT';
+    | 'DELETE_AUDIT'
+    | 'UPDATE_CAPITAL'
+    | 'UPDATE_OPERATING_EXPENSE';
   loanId: string;
   customerName: string;
   amount: number;
@@ -222,11 +266,16 @@ export interface OfflineQueueItem {
     installmentNo?: number;
     channel?: PaymentChannel;
     paymentAmount?: number;
+    interestDiscount?: number;
+    interestDiscountMode?: InterestDiscountMode;
+    interestDiscountValue?: number;
     overpaymentRule?: OverpaymentRule;
     receipt?: PaymentReceipt;
     newLoan?: LoanContract;
     auditEntry?: AuditEntry;
     resetScope?: ResetDataScope;
+    capitalSettings?: CapitalSettings;
+    operatingExpense?: OperatingExpenseRecord;
     verifiedMethod: 'PIN' | 'BIOMETRIC';
   };
 }
@@ -257,4 +306,44 @@ export interface PortfolioAnalytics {
   onTimeInstallmentPct: number;
   totalLateFeesAccrued: number;
   agingBuckets: AgingBucketSummary[];
+}
+
+export interface OperatingExpenseRecord {
+  id: string; // YYYY-MM e.g. 2026-12
+  periodKey: string; // YYYY-MM
+  amountsByCurrency: Partial<Record<CurrencyCode, number>>;
+  note?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type PnLPeriodMode = 'monthly' | 'yearly';
+
+export interface ProfitAndLossBreakdown {
+  periodKey: string; // YYYY-MM or YYYY
+  periodLabel: string;
+  monthNumber?: number; // 1..12
+  currency: CurrencyCode;
+  interestCollected: number;
+  penaltyCollected: number;
+  totalIncome: number;
+  badDebtLoss: number;
+  provisionImpact: number;
+  operatingExpenses: number;
+  operatingExpenseNote?: string;
+  totalExpenses: number;
+  netProfitLoss: number;
+  previousNetProfitLoss: number | null;
+  previousChangePct: number | null;
+  hasPreviousData: boolean;
+}
+
+export interface ProfitAndLossReport {
+  mode: PnLPeriodMode;
+  year: number;
+  month: number;
+  currency: CurrencyCode;
+  current: ProfitAndLossBreakdown;
+  monthlyRows: ProfitAndLossBreakdown[];
+  yearlyTotals: ProfitAndLossBreakdown;
 }

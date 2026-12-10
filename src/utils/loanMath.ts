@@ -1,20 +1,26 @@
 import {
   AgingBucketSummary,
   AuditEntry,
+  CapitalReconciliationSummary,
   CollateralType,
   CreditAnalysis,
   CurrencyCode,
   EarlyPayoffCalculation,
   InstallmentRow,
+  InterestDiscountMode,
   InterestMethod,
   LoanContract,
   LoanStatus,
   OfflineQueueItem,
+  OperatingExpenseRecord,
   OverpaymentRule,
   PartialPaymentRecord,
   PaymentChannel,
   PaymentFrequency,
+  PnLPeriodMode,
   PortfolioAnalytics,
+  ProfitAndLossBreakdown,
+  ProfitAndLossReport,
   RiskGrade,
 } from '../types/loan';
 
@@ -541,12 +547,210 @@ export function calculatePenaltyPercent(penaltyAmount: number, referenceAmount: 
   return Math.round(pct * 100) / 100;
 }
 
-export function calculateEarlyPayoff(loan: LoanContract, todayIso: string): EarlyPayoffCalculation {
+export function computeInterestDiscountAmount(
+  maxInterest: number,
+  mode: InterestDiscountMode,
+  rawValue: number,
+  currency: CurrencyCode = 'LAK'
+): number {
+  const cleanMax = Math.max(0, roundForCurrency(maxInterest, currency));
+  if (cleanMax <= 0 || !Number.isFinite(rawValue) || rawValue <= 0) return 0;
+  if (mode === 'percent') {
+    const pct = Math.min(100, Math.max(0, rawValue));
+    return Math.min(cleanMax, roundForCurrency((cleanMax * pct) / 100, currency));
+  }
+  return Math.min(cleanMax, roundForCurrency(Math.max(0, rawValue), currency));
+}
+
+export function applyScheduleInterestDiscount(params: {
+  schedule: InstallmentRow[];
+  enabled: boolean;
+  mode: InterestDiscountMode;
+  value: number;
+  currency?: CurrencyCode;
+}): {
+  schedule: InstallmentRow[];
+  originalTotalInterest: number;
+  discountAmount: number;
+  netTotalInterest: number;
+} {
+  const cur = resolveCurrency(params.currency);
+  const { schedule, enabled, mode, value } = params;
+
+  const baseOriginalTotal = roundForCurrency(
+    schedule.reduce(
+      (sum, row) => sum + Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue)),
+      0
+    ),
+    cur
+  );
+
+  if (!enabled || value <= 0) {
+    const restoredSchedule = schedule.map((row) => {
+      const baseInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+      const paidInt = getRowPaidInterest(row);
+      const nextInt = Math.max(paidInt, baseInt);
+      const nextDiscount = Math.max(0, baseInt - nextInt);
+      return {
+        ...row,
+        originalInterestDue: baseInt,
+        interestDue: nextInt,
+        interestDiscountAmount: nextDiscount,
+        totalDue: Math.round(row.principalDue) + nextInt,
+      };
+    });
+    const netTotalInterest = restoredSchedule.reduce((s, r) => s + Math.round(r.interestDue), 0);
+    const actualDiscount = Math.max(0, baseOriginalTotal - netTotalInterest);
+    return {
+      schedule: restoredSchedule,
+      originalTotalInterest: baseOriginalTotal,
+      discountAmount: actualDiscount,
+      netTotalInterest,
+    };
+  }
+
+  const rowEligibleMax = schedule.map((row) => {
+    const baseInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+    const paidInt = getRowPaidInterest(row);
+    return Math.max(0, baseInt - paidInt);
+  });
+  const totalEligible = rowEligibleMax.reduce((s, v) => s + v, 0);
+  const requestedDiscount = computeInterestDiscountAmount(baseOriginalTotal, mode, value, cur);
+  const targetDiscount = Math.min(totalEligible, requestedDiscount);
+
+  if (targetDiscount <= 0 || totalEligible <= 0) {
+    const restoredSchedule = schedule.map((row) => {
+      const baseInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+      const paidInt = getRowPaidInterest(row);
+      const nextInt = Math.max(paidInt, baseInt);
+      return {
+        ...row,
+        originalInterestDue: baseInt,
+        interestDue: nextInt,
+        interestDiscountAmount: Math.max(0, baseInt - nextInt),
+        totalDue: Math.round(row.principalDue) + nextInt,
+      };
+    });
+    const netTotalInterest = restoredSchedule.reduce((s, r) => s + Math.round(r.interestDue), 0);
+    return {
+      schedule: restoredSchedule,
+      originalTotalInterest: baseOriginalTotal,
+      discountAmount: Math.max(0, baseOriginalTotal - netTotalInterest),
+      netTotalInterest,
+    };
+  }
+
+  const rawAllocations = rowEligibleMax.map((eligible) => {
+    const exact = (eligible / totalEligible) * targetDiscount;
+    const floored = Math.min(eligible, Math.floor(exact));
+    return { eligible, floored, remainder: exact - floored };
+  });
+
+  let distributed = rawAllocations.reduce((s, item) => s + item.floored, 0);
+  let remaining = Math.max(0, targetDiscount - distributed);
+  const orderByRemainder = rawAllocations
+    .map((item, idx) => ({ idx, remainder: item.remainder }))
+    .sort((a, b) => b.remainder - a.remainder);
+
+  for (const { idx } of orderByRemainder) {
+    if (remaining <= 0) break;
+    if (rawAllocations[idx].floored < rawAllocations[idx].eligible) {
+      rawAllocations[idx].floored += 1;
+      remaining -= 1;
+      distributed += 1;
+    }
+  }
+
+  const nextSchedule = schedule.map((row, idx) => {
+    const baseInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+    const discountHere = rawAllocations[idx].floored;
+    const nextInt = Math.max(getRowPaidInterest(row), baseInt - discountHere);
+    const actualDiscountHere = Math.max(0, baseInt - nextInt);
+    return {
+      ...row,
+      originalInterestDue: baseInt,
+      interestDue: nextInt,
+      interestDiscountAmount: actualDiscountHere,
+      totalDue: Math.round(row.principalDue) + nextInt,
+    };
+  });
+
+  const netTotalInterest = nextSchedule.reduce((s, r) => s + Math.round(r.interestDue), 0);
+  const discountAmount = Math.max(0, baseOriginalTotal - netTotalInterest);
+
+  return {
+    schedule: nextSchedule,
+    originalTotalInterest: baseOriginalTotal,
+    discountAmount,
+    netTotalInterest,
+  };
+}
+
+export function getLoanInterestSummary(loan: LoanContract): {
+  originalTotalInterest: number;
+  discountAmount: number;
+  netTotalInterest: number;
+} {
+  const cur = resolveCurrency(loan.currency);
+  const scheduleOriginalSum = roundForCurrency(
+    loan.schedule.reduce(
+      (s, r) => s + Math.max(0, Math.round(r.originalInterestDue ?? r.interestDue)),
+      0
+    ),
+    cur
+  );
+  const scheduleNetSum = roundForCurrency(
+    loan.schedule.reduce((s, r) => s + Math.max(0, Math.round(r.interestDue)), 0),
+    cur
+  );
+  const rowDiscountSum = roundForCurrency(
+    loan.schedule.reduce(
+      (s, r) =>
+        s +
+        Math.max(
+          0,
+          Math.round(
+            r.interestDiscountAmount ??
+              Math.max(0, (r.originalInterestDue ?? r.interestDue) - r.interestDue)
+          )
+        ),
+      0
+    ),
+    cur
+  );
+
+  // Fallback for legacy early-payoff loans saved prior to row-level discount tracking
+  if (rowDiscountSum === 0 && loan.earlyPayoffClosed && (loan.earlyPayoffRebate ?? 0) > 0) {
+    const rebate = Math.min(scheduleOriginalSum, Math.round(loan.earlyPayoffRebate ?? 0));
+    return {
+      originalTotalInterest: scheduleOriginalSum,
+      discountAmount: rebate,
+      netTotalInterest: Math.max(0, scheduleOriginalSum - rebate),
+    };
+  }
+
+  return {
+    originalTotalInterest: Math.max(scheduleOriginalSum, loan.originalTotalInterest ?? 0),
+    discountAmount: Math.max(rowDiscountSum, loan.interestDiscountAmount ?? 0),
+    netTotalInterest: scheduleNetSum,
+  };
+}
+
+export function calculateEarlyPayoff(
+  loan: LoanContract,
+  _todayIso: string,
+  discountOptions?: {
+    enabled?: boolean;
+    mode?: InterestDiscountMode;
+    value?: number;
+  }
+): EarlyPayoffCalculation {
   const currency = resolveCurrency(loan.currency);
   const unpaid = loan.schedule.filter((r) => r.status !== 'paid');
   if (unpaid.length === 0) {
     return {
       remainingPrincipal: 0,
+      originalRemainingInterest: 0,
       currentPeriodInterest: 0,
       unearnedInterestTotal: 0,
       interestRebate: 0,
@@ -564,23 +768,26 @@ export function calculateEarlyPayoff(loan: LoanContract, todayIso: string): Earl
     currency
   );
 
-  const firstUnpaid = unpaid[0];
-  const firstRemInterest = getRowRemainingInterest(firstUnpaid);
-  const daysUntilFirst = daysBetweenIso(todayIso, firstUnpaid.dueDate);
-  const currentPeriodInterest =
-    daysUntilFirst <= 0
-      ? firstRemInterest
-      : roundForCurrency(firstRemInterest * 0.25, currency);
+  const interestRebate =
+    discountOptions?.enabled && (discountOptions.value ?? 0) > 0
+      ? computeInterestDiscountAmount(
+          totalScheduledRemainingInterest,
+          discountOptions.mode ?? 'amount',
+          discountOptions.value ?? 0,
+          currency
+        )
+      : 0;
 
-  const interestRebate = Math.max(
+  const netInterestPayable = Math.max(
     0,
-    roundForCurrency(totalScheduledRemainingInterest - currentPeriodInterest, currency)
+    roundForCurrency(totalScheduledRemainingInterest - interestRebate, currency)
   );
-  const netPayoffAmount = roundForCurrency(remainingPrincipal + currentPeriodInterest, currency);
+  const netPayoffAmount = roundForCurrency(remainingPrincipal + netInterestPayable, currency);
 
   return {
     remainingPrincipal,
-    currentPeriodInterest,
+    originalRemainingInterest: totalScheduledRemainingInterest,
+    currentPeriodInterest: netInterestPayable,
     unearnedInterestTotal: totalScheduledRemainingInterest,
     interestRebate,
     netPayoffAmount,
@@ -623,6 +830,7 @@ export interface ApplyLoanPaymentParams {
   installmentNo: number;
   paymentAmount: number;
   lateFee: number;
+  interestDiscount?: number;
   channel: PaymentChannel;
   overpaymentRule: OverpaymentRule;
   receiptNo: string;
@@ -634,6 +842,8 @@ export interface ApplyLoanPaymentResult {
   updatedLoan: LoanContract;
   principalPaid: number;
   interestPaid: number;
+  originalInterestDueTarget: number;
+  interestDiscountApplied: number;
   lateFeePaid: number;
   totalApplied: number;
   changeReturned: number;
@@ -649,6 +859,7 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     installmentNo,
     paymentAmount,
     lateFee,
+    interestDiscount = 0,
     channel,
     overpaymentRule,
     receiptNo,
@@ -665,11 +876,13 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
   }));
 
   const targetIdx = schedule.findIndex((r) => r.installmentNo === installmentNo);
-  if (targetIdx === -1 || remainingCash <= 0) {
+  if (targetIdx === -1) {
     return {
       updatedLoan: loan,
       principalPaid: 0,
       interestPaid: 0,
+      originalInterestDueTarget: 0,
+      interestDiscountApplied: 0,
       lateFeePaid: 0,
       totalApplied: 0,
       changeReturned: cleanPayment,
@@ -679,13 +892,60 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     };
   }
 
+  // Apply optional collection-time interest discount onto target installment first
+  const initialTargetRow = schedule[targetIdx];
+  const originalInterestDueTarget = getRowRemainingInterest(initialTargetRow);
+  const cleanDiscountApplied = Math.min(
+    originalInterestDueTarget,
+    Math.max(0, Math.round(interestDiscount))
+  );
+
+  if (remainingCash <= 0 && cleanDiscountApplied <= 0) {
+    return {
+      updatedLoan: loan,
+      principalPaid: 0,
+      interestPaid: 0,
+      originalInterestDueTarget,
+      interestDiscountApplied: 0,
+      lateFeePaid: 0,
+      totalApplied: 0,
+      changeReturned: 0,
+      remainingInstallmentBalanceAfter: getRowRemainingDue(initialTargetRow),
+      isPartialPayment: false,
+      affectedInstallments: [],
+    };
+  }
+
+  if (cleanDiscountApplied > 0) {
+    const baseOrigRowInt = Math.max(
+      0,
+      Math.round(initialTargetRow.originalInterestDue ?? initialTargetRow.interestDue)
+    );
+    const nextRowIntDue = Math.max(
+      getRowPaidInterest(initialTargetRow),
+      Math.round(initialTargetRow.interestDue) - cleanDiscountApplied
+    );
+    const prevDiscountAmt = Math.max(0, Math.round(initialTargetRow.interestDiscountAmount ?? 0));
+    schedule[targetIdx] = {
+      ...initialTargetRow,
+      originalInterestDue: baseOrigRowInt,
+      interestDiscountAmount: prevDiscountAmt + cleanDiscountApplied,
+      interestDue: nextRowIntDue,
+      totalDue: Math.round(initialTargetRow.principalDue) + nextRowIntDue,
+    };
+  }
+
   let txPrincipalPaid = 0;
   let txInterestPaid = 0;
   let txLateFeePaid = 0;
   const affectedInstallments: number[] = [];
 
-  const allocateToRow = (idx: number, rowLateFee: number, note?: string) => {
-    if (remainingCash <= 0) return;
+  const allocateToRow = (
+    idx: number,
+    rowLateFee: number,
+    note?: string,
+    discountMeta?: { origIntBefore: number; discountAmt: number }
+  ) => {
     const row = schedule[idx];
     const cleanLateFee = Math.max(0, Math.round(rowLateFee));
     const payLateFee = Math.min(remainingCash, cleanLateFee);
@@ -700,7 +960,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     remainingCash -= payPrincipal;
 
     const appliedOnRow = payLateFee + payInterest + payPrincipal;
-    if (appliedOnRow <= 0) return;
+    const hasDiscountWaiver = Boolean(discountMeta && discountMeta.discountAmt > 0);
+    if (appliedOnRow <= 0 && !hasDiscountWaiver) return;
 
     const nextPaidPrincipal = getRowPaidPrincipal(row) + payPrincipal;
     const nextPaidInterest = getRowPaidInterest(row) + payInterest;
@@ -727,6 +988,12 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
       principalPaid: payPrincipal,
       interestPaid: payInterest,
       ...(payLateFee > 0 ? { lateFeePaid: payLateFee } : {}),
+      ...(hasDiscountWaiver
+        ? {
+            originalInterestDueBefore: discountMeta!.origIntBefore,
+            interestDiscountApplied: discountMeta!.discountAmt,
+          }
+        : {}),
       channel,
       receiptNo,
       ...(note ? { note } : {}),
@@ -753,7 +1020,16 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
   };
 
   // 1. Apply to target installment
-  allocateToRow(targetIdx, lateFee);
+  allocateToRow(
+    targetIdx,
+    lateFee,
+    cleanDiscountApplied > 0
+      ? `ຫຼຸດດອກເບ້ຍ ${formatCurrency(cleanDiscountApplied, cur)}`
+      : undefined,
+    cleanDiscountApplied > 0
+      ? { origIntBefore: originalInterestDueTarget, discountAmt: cleanDiscountApplied }
+      : undefined
+  );
 
   const targetAfter = schedule[targetIdx];
   const remainingInstallmentBalanceAfter = getRowRemainingDue(targetAfter);
@@ -875,12 +1151,29 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
   }
 
   const totalApplied = txPrincipalPaid + txInterestPaid + txLateFeePaid;
+  const totalOriginalScheduleInterest = schedule.reduce(
+    (s, r) => s + Math.max(0, Math.round(r.originalInterestDue ?? r.interestDue)),
+    0
+  );
+  const totalScheduleDiscount = schedule.reduce(
+    (s, r) => s + Math.max(0, Math.round(r.interestDiscountAmount ?? 0)),
+    0
+  );
   const updatedLoan: LoanContract = {
     ...loan,
     schedule,
     totalPrincipalPaid: getLoanTotalPaidPrincipal(schedule),
     totalInterestPaid: getLoanTotalPaidInterest(schedule),
     totalLateFeePaid: getLoanTotalPaidLateFee(schedule),
+    ...(totalScheduleDiscount > 0
+      ? {
+          originalTotalInterest: Math.max(
+            loan.originalTotalInterest ?? 0,
+            totalOriginalScheduleInterest
+          ),
+          interestDiscountAmount: totalScheduleDiscount,
+        }
+      : {}),
     status: deriveLoanStatus(schedule, todayIso),
   };
 
@@ -888,6 +1181,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     updatedLoan,
     principalPaid: txPrincipalPaid,
     interestPaid: txInterestPaid,
+    originalInterestDueTarget,
+    interestDiscountApplied: cleanDiscountApplied,
     lateFeePaid: txLateFeePaid,
     totalApplied,
     changeReturned: Math.max(0, remainingCash),
@@ -1166,21 +1461,181 @@ export function calculatePortfolioAnalytics(
 export const TRASH_RETENTION_DAYS = 30;
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
-export function generateUniqueContractId(existingLoans: { id: string }[]): string {
-  const year = new Date().getFullYear();
-  const usedIds = new Set(existingLoans.map((l) => l.id.toUpperCase()));
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
-    const candidate = `CP-${year}-${code}`;
-    if (!usedIds.has(candidate.toUpperCase())) {
-      return candidate;
+export function createInternalLoanId(): string {
+  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `LID-${Date.now()}-${rand}`;
+}
+
+export function getLoanDocKey(loan: Pick<LoanContract, 'id' | 'internalId'>): string {
+  const internal = loan.internalId?.trim();
+  return internal ? internal : loan.id;
+}
+
+export function formatSequentialContractId(year: number, seq: number): string {
+  const safeSeq = Math.max(1, Math.floor(seq));
+  const seqStr = safeSeq < 100 ? String(safeSeq).padStart(2, '0') : String(safeSeq);
+  return `CP-${year}-${seqStr}`;
+}
+
+export interface RecycledContractIdResult {
+  id: string;
+  isRecycled: boolean;
+  recycledFromLoan?: LoanContract;
+}
+
+export function generateRecycledContractId(
+  existingLoans: LoanContract[],
+  targetYear: number = new Date().getFullYear()
+): RecycledContractIdResult {
+  const prefixRegex = new RegExp(`^CP-${targetYear}-(\\d+)$`, 'i');
+
+  const occupiedExactIds = new Set<string>();
+  const occupiedNormalizedCodes = new Set<string>();
+  let maxSequentialNum = 0;
+
+  for (const loan of existingLoans) {
+    const trimmedId = (loan.id || '').trim();
+    const match = prefixRegex.exec(trimmedId);
+    if (!match) continue;
+
+    const seqDigits = match[1];
+    const seqNum = parseInt(seqDigits, 10);
+    if (!Number.isFinite(seqNum) || seqNum <= 0) continue;
+
+    // Sequential IDs use 01..99, 100..; ignore legacy 4-digit zero-padded random codes like 0104
+    const isSequentialStyle = !/^0\d{2,}$/.test(seqDigits);
+    if (isSequentialStyle && seqNum > maxSequentialNum) {
+      maxSequentialNum = seqNum;
+    }
+
+    const isFreeClosedCandidate =
+      loan.status === 'closed' && !loan.isDeleted && loan.isArchived !== true;
+
+    if (!isFreeClosedCandidate && loan.isArchived !== true) {
+      occupiedExactIds.add(trimmedId.toUpperCase());
+      occupiedNormalizedCodes.add(formatSequentialContractId(targetYear, seqNum).toUpperCase());
     }
   }
-  let seq = 10000 + existingLoans.length + 1;
-  while (usedIds.has(`CP-${year}-${seq}`.toUpperCase())) {
-    seq += 1;
+
+  // 1. Reuse smallest-sequence closed (non-deleted, non-archived) contract ID in the current year
+  const recyclableCandidates = existingLoans
+    .filter((loan) => !loan.isDeleted && loan.isArchived !== true && loan.status === 'closed')
+    .map((loan) => {
+      const trimmedId = (loan.id || '').trim();
+      const match = prefixRegex.exec(trimmedId);
+      if (!match) return null;
+      const seqNum = parseInt(match[1], 10);
+      if (!Number.isFinite(seqNum) || seqNum <= 0) return null;
+      const exactUpper = trimmedId.toUpperCase();
+      const normUpper = formatSequentialContractId(targetYear, seqNum).toUpperCase();
+      if (occupiedExactIds.has(exactUpper) || occupiedNormalizedCodes.has(normUpper)) {
+        return null;
+      }
+      return { loan, seqNum };
+    })
+    .filter((item): item is { loan: LoanContract; seqNum: number } => item !== null)
+    .sort((a, b) => a.seqNum - b.seqNum);
+
+  if (recyclableCandidates.length > 0) {
+    const chosen = recyclableCandidates[0];
+    return {
+      id: chosen.loan.id.trim(),
+      isRecycled: true,
+      recycledFromLoan: chosen.loan,
+    };
   }
-  return `CP-${year}-${seq}`;
+
+  // 2. Otherwise generate next sequential contract ID (CP-YYYY-01, CP-YYYY-02, ...)
+  let nextSeq = maxSequentialNum + 1;
+  let candidate = formatSequentialContractId(targetYear, nextSeq);
+  while (
+    occupiedExactIds.has(candidate.toUpperCase()) ||
+    occupiedNormalizedCodes.has(candidate.toUpperCase())
+  ) {
+    nextSeq += 1;
+    candidate = formatSequentialContractId(targetYear, nextSeq);
+  }
+
+  return {
+    id: candidate,
+    isRecycled: false,
+  };
+}
+
+export function generateUniqueContractId(existingLoans: LoanContract[]): string {
+  return generateRecycledContractId(existingLoans).id;
+}
+
+export function calculateCapitalReconciliation(
+  loans: LoanContract[],
+  capitalByCurrency: Partial<Record<CurrencyCode, number>>,
+  actualBalanceByCurrency: Partial<Record<CurrencyCode, number>> | undefined,
+  currency: CurrencyCode
+): CapitalReconciliationSummary {
+  const scopedLoans = loans.filter(
+    (l) => !l.isDeleted && resolveCurrency(l.currency) === currency
+  );
+
+  let totalDisbursed = 0;
+  let totalPrincipalCollected = 0;
+  let totalInterestCollected = 0;
+  let totalLateFeeCollected = 0;
+  let activePrincipalOutstanding = 0;
+
+  for (const loan of scopedLoans) {
+    totalDisbursed = roundForCurrency(totalDisbursed + (loan.principalAmount || 0), currency);
+    totalPrincipalCollected = roundForCurrency(
+      totalPrincipalCollected + (loan.totalPrincipalPaid || 0),
+      currency
+    );
+    totalInterestCollected = roundForCurrency(
+      totalInterestCollected + (loan.totalInterestPaid || 0),
+      currency
+    );
+    totalLateFeeCollected = roundForCurrency(
+      totalLateFeeCollected + (loan.totalLateFeePaid || 0),
+      currency
+    );
+    if (loan.status !== 'closed') {
+      activePrincipalOutstanding = roundForCurrency(
+        activePrincipalOutstanding + getRemainingPrincipal(loan),
+        currency
+      );
+    }
+  }
+
+  const initialCapital = Math.max(0, roundForCurrency(capitalByCurrency[currency] ?? 0, currency));
+  const totalCollected = roundForCurrency(
+    totalPrincipalCollected + totalInterestCollected + totalLateFeeCollected,
+    currency
+  );
+  const expectedBalance = roundForCurrency(
+    initialCapital - totalDisbursed + totalCollected,
+    currency
+  );
+
+  const rawActual = actualBalanceByCurrency?.[currency];
+  const actualBalance =
+    typeof rawActual === 'number' && Number.isFinite(rawActual) && rawActual >= 0
+      ? roundForCurrency(rawActual, currency)
+      : null;
+  const discrepancy =
+    actualBalance !== null ? roundForCurrency(actualBalance - expectedBalance, currency) : null;
+
+  return {
+    currency,
+    initialCapital,
+    totalDisbursed,
+    totalPrincipalCollected,
+    totalInterestCollected,
+    totalLateFeeCollected,
+    totalCollected,
+    expectedBalance,
+    actualBalance,
+    discrepancy,
+    contractCount: scopedLoans.length,
+    activePrincipalOutstanding,
+  };
 }
 
 export function isLegacyLoanId(id: string): boolean {
@@ -1390,5 +1845,385 @@ export function hasContractCollateral(
     loan.collateral.description.trim() !== '' || loan.collateral.estimatedValue > 0
   );
 }
+
+export const LAO_MONTH_NAMES: readonly string[] = [
+  'ມັງກອນ',
+  'ກຸມພາ',
+  'ມີນາ',
+  'ເມສາ',
+  'ພຶດສະພາ',
+  'ມິຖຸນາ',
+  'ກໍລະກົດ',
+  'ສິງຫາ',
+  'ກັນຍາ',
+  'ຕຸລາ',
+  'ພະຈິກ',
+  'ທັນວາ',
+];
+
+export function formatYearMonthKey(year: number, month: number): string {
+  const safeMonth = Math.max(1, Math.min(12, Math.floor(month)));
+  return `${Math.floor(year)}-${String(safeMonth).padStart(2, '0')}`;
+}
+
+function toYearMonth(iso?: string): string | null {
+  if (!iso || typeof iso !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})/.exec(iso.trim());
+  if (!m) return null;
+  const mon = Number(m[2]);
+  if (mon < 1 || mon > 12) return null;
+  return `${m[1]}-${m[2]}`;
+}
+
+function shiftYearMonth(ym: string, deltaMonths: number): string {
+  const [yStr, mStr] = ym.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return ym;
+  const d = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getMonthEndIso(ym: string): string {
+  const [yStr, mStr] = ym.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(Date.UTC(y, m, 0));
+  return `${lastDay.getUTCFullYear()}-${String(lastDay.getUTCMonth() + 1).padStart(2, '0')}-${String(lastDay.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function getAvailablePnLYears(
+  loans: LoanContract[],
+  operatingExpenses: Record<string, OperatingExpenseRecord>,
+  todayIso: string
+): number[] {
+  const currentYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
+  const years = new Set<number>([currentYear, currentYear - 1]);
+
+  for (const loan of loans) {
+    if (loan.isDeleted) continue;
+    const sy = Number(loan.startDate?.slice(0, 4));
+    if (Number.isFinite(sy) && sy >= 2000 && sy <= 2100) years.add(sy);
+    for (const row of loan.schedule) {
+      const dy = Number(row.dueDate?.slice(0, 4));
+      if (Number.isFinite(dy) && dy >= 2000 && dy <= 2100) years.add(dy);
+      const py = Number(row.paidAt?.slice(0, 4));
+      if (Number.isFinite(py) && py >= 2000 && py <= 2100) years.add(py);
+      if (row.partialPayments) {
+        for (const p of row.partialPayments) {
+          const pmy = Number(p.timestamp?.slice(0, 4));
+          if (Number.isFinite(pmy) && pmy >= 2000 && pmy <= 2100) years.add(pmy);
+        }
+      }
+    }
+  }
+
+  for (const key of Object.keys(operatingExpenses)) {
+    const oy = Number(key.slice(0, 4));
+    if (Number.isFinite(oy) && oy >= 2000 && oy <= 2100) years.add(oy);
+  }
+
+  return Array.from(years).sort((a, b) => b - a);
+}
+
+function computePortfolioProvisionReserveAsOf(
+  scopedLoans: LoanContract[],
+  asOfIso: string,
+  currency: CurrencyCode
+): number {
+  let totalReserve = 0;
+
+  for (const loan of scopedLoans) {
+    if (loan.startDate && loan.startDate.slice(0, 10) > asOfIso) continue;
+
+    let remPrincipalAsOf = 0;
+    let earliestUnpaidDue: string | null = null;
+
+    for (const row of loan.schedule) {
+      const prinDue = Math.max(0, Math.round(row.principalDue));
+      let paidPrinByDate = 0;
+
+      if (row.partialPayments && row.partialPayments.length > 0) {
+        for (const p of row.partialPayments) {
+          const pDate = (p.timestamp || row.paidAt || row.dueDate).slice(0, 10);
+          if (pDate <= asOfIso) {
+            paidPrinByDate += Math.max(0, Math.round(p.principalPaid || 0));
+          }
+        }
+        paidPrinByDate = Math.min(prinDue, paidPrinByDate);
+      } else {
+        const paidDate = (row.paidAt || row.dueDate).slice(0, 10);
+        if (paidDate <= asOfIso) {
+          paidPrinByDate = getRowPaidPrincipal(row);
+        }
+      }
+
+      const rowRem = Math.max(0, prinDue - paidPrinByDate);
+      if (rowRem > 0) {
+        remPrincipalAsOf += rowRem;
+        if (!earliestUnpaidDue || row.dueDate < earliestUnpaidDue) {
+          earliestUnpaidDue = row.dueDate;
+        }
+      }
+    }
+
+    if (remPrincipalAsOf <= 0 || !earliestUnpaidDue) continue;
+
+    const dpd = Math.max(0, daysBetweenIso(earliestUnpaidDue, asOfIso));
+    // >90 days overdue is captured 100% in badDebtLoss (Write-off), so exclude from active reserve to prevent double-counting
+    if (dpd >= 91) continue;
+
+    const rate = dpd >= 31 ? 50 : dpd >= 8 ? 25 : dpd >= 1 ? 5 : 1;
+    totalReserve = roundForCurrency(totalReserve + (remPrincipalAsOf * rate) / 100, currency);
+  }
+
+  return totalReserve;
+}
+
+export function calculateProfitAndLossReport(params: {
+  loans: LoanContract[];
+  operatingExpenses: Record<string, OperatingExpenseRecord>;
+  mode: PnLPeriodMode;
+  year: number;
+  month: number;
+  currency: CurrencyCode;
+  todayIso: string;
+}): ProfitAndLossReport {
+  const { loans, operatingExpenses, mode, year, month, currency, todayIso } = params;
+  const scopedLoans = loans.filter(
+    (l) => !l.isDeleted && resolveCurrency(l.currency) === currency
+  );
+  const currentYm = toYearMonth(todayIso) ?? formatYearMonthKey(year, month);
+
+  const interestByYm: Record<string, number> = {};
+  const penaltyByYm: Record<string, number> = {};
+  const badDebtByYm: Record<string, number> = {};
+
+  const addToMap = (map: Record<string, number>, ym: string | null, amount: number) => {
+    if (!ym || amount <= 0) return;
+    map[ym] = roundForCurrency((map[ym] ?? 0) + amount, currency);
+  };
+
+  for (const loan of scopedLoans) {
+    let attributedInt = 0;
+    let attributedFee = 0;
+    let latestPaidYm: string | null = null;
+
+    for (const row of loan.schedule) {
+      const rowPaidYm = toYearMonth(row.paidAt);
+      if (rowPaidYm && (!latestPaidYm || rowPaidYm > latestPaidYm)) {
+        latestPaidYm = rowPaidYm;
+      }
+
+      if (row.partialPayments && row.partialPayments.length > 0) {
+        for (const pmt of row.partialPayments) {
+          const pYm = toYearMonth(pmt.timestamp) ?? rowPaidYm ?? toYearMonth(row.dueDate);
+          if (pYm && (!latestPaidYm || pYm > latestPaidYm)) {
+            latestPaidYm = pYm;
+          }
+          const intAmt = roundForCurrency(pmt.interestPaid || 0, currency);
+          const feeAmt = roundForCurrency(pmt.lateFeePaid || 0, currency);
+          addToMap(interestByYm, pYm, intAmt);
+          addToMap(penaltyByYm, pYm, feeAmt);
+          attributedInt += intAmt;
+          attributedFee += feeAmt;
+        }
+      } else {
+        const rowInt = roundForCurrency(getRowPaidInterest(row), currency);
+        const rowFee = roundForCurrency(Math.max(0, Math.round(row.lateFeePaid ?? 0)), currency);
+        if (rowInt > 0 || rowFee > 0) {
+          const targetYm = rowPaidYm ?? toYearMonth(row.dueDate);
+          addToMap(interestByYm, targetYm, rowInt);
+          addToMap(penaltyByYm, targetYm, rowFee);
+          attributedInt += rowInt;
+          attributedFee += rowFee;
+        }
+      }
+    }
+
+    // Reconcile any remaining loan-level interest/fees (e.g., early payoff interest)
+    const unattributedInt = roundForCurrency(
+      Math.max(0, (loan.totalInterestPaid || 0) - attributedInt),
+      currency
+    );
+    const unattributedFee = roundForCurrency(
+      Math.max(0, (loan.totalLateFeePaid || 0) - attributedFee),
+      currency
+    );
+    const fallbackYm =
+      latestPaidYm ??
+      toYearMonth(loan.createdAt) ??
+      toYearMonth(loan.startDate) ??
+      currentYm;
+    if (unattributedInt > 0) addToMap(interestByYm, fallbackYm, unattributedInt);
+    if (unattributedFee > 0) addToMap(penaltyByYm, fallbackYm, unattributedFee);
+
+    // Bad debt write-off (>90 days overdue uncollected principal)
+    if (loan.status !== 'closed') {
+      const remPrincipal = getRemainingPrincipal(loan);
+      const earliestUnpaid = getNextUnpaidInstallment(loan);
+      if (remPrincipal > 0 && earliestUnpaid) {
+        const lossTriggerDate = shiftDaysIso(earliestUnpaid.dueDate, 91);
+        if (lossTriggerDate <= todayIso) {
+          addToMap(badDebtByYm, toYearMonth(lossTriggerDate), remPrincipal);
+        }
+      }
+    }
+  }
+
+  const reserveCache = new Map<string, number>();
+  const getReserveAtEndOfMonth = (ym: string): number => {
+    if (ym > currentYm) return 0;
+    if (reserveCache.has(ym)) return reserveCache.get(ym)!;
+    const monthEnd = getMonthEndIso(ym);
+    const effectiveEnd = monthEnd > todayIso ? todayIso : monthEnd;
+    const val = computePortfolioProvisionReserveAsOf(scopedLoans, effectiveEnd, currency);
+    reserveCache.set(ym, val);
+    return val;
+  };
+
+  const buildRawMonth = (ym: string, monthNum: number): ProfitAndLossBreakdown => {
+    const interestCollected = interestByYm[ym] ?? 0;
+    const penaltyCollected = penaltyByYm[ym] ?? 0;
+    const totalIncome = roundForCurrency(interestCollected + penaltyCollected, currency);
+
+    const badDebtLoss = badDebtByYm[ym] ?? 0;
+    const provisionImpact =
+      ym <= currentYm
+        ? Math.max(
+            0,
+            roundForCurrency(
+              getReserveAtEndOfMonth(ym) - getReserveAtEndOfMonth(shiftYearMonth(ym, -1)),
+              currency
+            )
+          )
+        : 0;
+    const opRecord = operatingExpenses[ym];
+    const operatingExpenseVal = roundForCurrency(
+      Math.max(0, opRecord?.amountsByCurrency?.[currency] ?? 0),
+      currency
+    );
+    const totalExpenses = roundForCurrency(
+      badDebtLoss + provisionImpact + operatingExpenseVal,
+      currency
+    );
+    const netProfitLoss = roundForCurrency(totalIncome - totalExpenses, currency);
+
+    return {
+      periodKey: ym,
+      periodLabel: `${LAO_MONTH_NAMES[monthNum - 1]} ${ym.slice(0, 4)}`,
+      monthNumber: monthNum,
+      currency,
+      interestCollected,
+      penaltyCollected,
+      totalIncome,
+      badDebtLoss,
+      provisionImpact,
+      operatingExpenses: operatingExpenseVal,
+      operatingExpenseNote: opRecord?.note,
+      totalExpenses,
+      netProfitLoss,
+      previousNetProfitLoss: null,
+      previousChangePct: null,
+      hasPreviousData: false,
+    };
+  };
+
+  const computeComparison = (
+    current: ProfitAndLossBreakdown,
+    prev: ProfitAndLossBreakdown
+  ): ProfitAndLossBreakdown => {
+    const hasPrev = prev.totalIncome > 0 || prev.totalExpenses > 0;
+    const pct =
+      hasPrev && prev.netProfitLoss !== 0
+        ? Math.round(((current.netProfitLoss - prev.netProfitLoss) / Math.abs(prev.netProfitLoss)) * 1000) / 10
+        : null;
+    return {
+      ...current,
+      previousNetProfitLoss: hasPrev ? prev.netProfitLoss : null,
+      previousChangePct: pct,
+      hasPreviousData: hasPrev,
+    };
+  };
+
+  const buildYearMonths = (targetYear: number): ProfitAndLossBreakdown[] => {
+    const rows: ProfitAndLossBreakdown[] = [];
+    for (let m = 1; m <= 12; m++) {
+      const ym = formatYearMonthKey(targetYear, m);
+      const raw = buildRawMonth(ym, m);
+      const prevYm = shiftYearMonth(ym, -1);
+      const prevMonthNum = Number(prevYm.slice(5, 7)) || 12;
+      const prevRaw = buildRawMonth(prevYm, prevMonthNum);
+      rows.push(computeComparison(raw, prevRaw));
+    }
+    return rows;
+  };
+
+  const rollupYear = (targetYear: number, months: ProfitAndLossBreakdown[]): ProfitAndLossBreakdown => {
+    const interestCollected = roundForCurrency(
+      months.reduce((s, r) => s + r.interestCollected, 0),
+      currency
+    );
+    const penaltyCollected = roundForCurrency(
+      months.reduce((s, r) => s + r.penaltyCollected, 0),
+      currency
+    );
+    const totalIncome = roundForCurrency(interestCollected + penaltyCollected, currency);
+    const badDebtLoss = roundForCurrency(
+      months.reduce((s, r) => s + r.badDebtLoss, 0),
+      currency
+    );
+    const provisionImpact = roundForCurrency(
+      months.reduce((s, r) => s + r.provisionImpact, 0),
+      currency
+    );
+    const operatingExpenseTotal = roundForCurrency(
+      months.reduce((s, r) => s + r.operatingExpenses, 0),
+      currency
+    );
+    const totalExpenses = roundForCurrency(
+      badDebtLoss + provisionImpact + operatingExpenseTotal,
+      currency
+    );
+    const netProfitLoss = roundForCurrency(totalIncome - totalExpenses, currency);
+
+    return {
+      periodKey: String(targetYear),
+      periodLabel: `ປີ ${targetYear}`,
+      currency,
+      interestCollected,
+      penaltyCollected,
+      totalIncome,
+      badDebtLoss,
+      provisionImpact,
+      operatingExpenses: operatingExpenseTotal,
+      totalExpenses,
+      netProfitLoss,
+      previousNetProfitLoss: null,
+      previousChangePct: null,
+      hasPreviousData: false,
+    };
+  };
+
+  const monthlyRows = buildYearMonths(year);
+  const rawYearlyTotals = rollupYear(year, monthlyRows);
+  const prevYearMonths = buildYearMonths(year - 1);
+  const prevYearlyTotals = rollupYear(year - 1, prevYearMonths);
+  const yearlyTotals = computeComparison(rawYearlyTotals, prevYearlyTotals);
+
+  const safeMonth = Math.max(1, Math.min(12, Math.floor(month)));
+  const current = mode === 'monthly' ? monthlyRows[safeMonth - 1] : yearlyTotals;
+
+  return {
+    mode,
+    year,
+    month: safeMonth,
+    currency,
+    current,
+    monthlyRows,
+    yearlyTotals,
+  };
+}
+
 
 
