@@ -71,6 +71,8 @@ export interface PartialPaymentRecord {
   principalPaid: number;
   interestPaid: number;
   lateFeePaid?: number;
+  originalLateFeeBefore?: number;
+  lateFeeDiscountApplied?: number;
   originalInterestDueBefore?: number;
   interestDiscountApplied?: number;
   channel: PaymentChannel;
@@ -93,6 +95,7 @@ export interface InstallmentRow {
   paidPrincipal?: number;
   paidInterest?: number;
   lateFeePaid?: number;
+  lateFeeDiscountAmount?: number;
   paidAt?: string;
   partialPayments?: PartialPaymentRecord[];
 }
@@ -230,6 +233,8 @@ export interface PaymentReceipt {
   originalInterest?: number;
   interestDiscount?: number;
   lateFeePaid?: number;
+  originalLateFee?: number;
+  lateFeeDiscount?: number;
   rebateGiven?: number;
   totalPaid: number;
   remainingPrincipalAfter: number;
@@ -269,6 +274,7 @@ export interface OfflineQueueItem {
     channel?: PaymentChannel;
     paymentAmount?: number;
     interestDiscount?: number;
+    lateFeeDiscount?: number;
     interestDiscountMode?: InterestDiscountMode;
     interestDiscountValue?: number;
     overpaymentRule?: OverpaymentRule;

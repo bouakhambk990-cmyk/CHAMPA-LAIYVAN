@@ -519,6 +519,8 @@ export function calculateInstallmentLateFee(
     return { overdueDays: 0, lateFee: 0 };
   }
   const alreadyPaidFee = Math.max(0, Math.round(row.lateFeePaid ?? 0));
+  const alreadyDiscountedFee = Math.max(0, Math.round(row.lateFeeDiscountAmount ?? 0));
+  const alreadySettledFee = alreadyPaidFee + alreadyDiscountedFee;
   if (typeof dailyPenaltyAmount === 'number') {
     if (dailyPenaltyAmount <= 0) {
       return { overdueDays, lateFee: 0 };
@@ -526,12 +528,12 @@ export function calculateInstallmentLateFee(
     const accrued = roundForCurrency(dailyPenaltyAmount * overdueDays, currency);
     return {
       overdueDays,
-      lateFee: Math.max(0, accrued - alreadyPaidFee),
+      lateFee: Math.max(0, accrued - alreadySettledFee),
     };
   }
   const unpaidBase = getRowRemainingDue(row);
   const accrued = roundForCurrency(unpaidBase * (dailyPenaltyRate / 100) * overdueDays, currency);
-  return { overdueDays, lateFee: Math.max(0, accrued - alreadyPaidFee) };
+  return { overdueDays, lateFee: Math.max(0, accrued - alreadySettledFee) };
 }
 
 export function calculatePenaltyPercent(penaltyAmount: number, referenceAmount: number): number {
@@ -831,6 +833,7 @@ export interface ApplyLoanPaymentParams {
   paymentAmount: number;
   lateFee: number;
   interestDiscount?: number;
+  lateFeeDiscount?: number;
   channel: PaymentChannel;
   overpaymentRule: OverpaymentRule;
   receiptNo: string;
@@ -845,6 +848,8 @@ export interface ApplyLoanPaymentResult {
   originalInterestDueTarget: number;
   interestDiscountApplied: number;
   lateFeePaid: number;
+  originalLateFeeTarget: number;
+  lateFeeDiscountApplied: number;
   totalApplied: number;
   changeReturned: number;
   remainingInstallmentBalanceAfter: number;
@@ -860,6 +865,7 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     paymentAmount,
     lateFee,
     interestDiscount = 0,
+    lateFeeDiscount = 0,
     channel,
     overpaymentRule,
     receiptNo,
@@ -884,6 +890,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
       originalInterestDueTarget: 0,
       interestDiscountApplied: 0,
       lateFeePaid: 0,
+      originalLateFeeTarget: 0,
+      lateFeeDiscountApplied: 0,
       totalApplied: 0,
       changeReturned: cleanPayment,
       remainingInstallmentBalanceAfter: 0,
@@ -892,15 +900,21 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     };
   }
 
-  // Apply optional collection-time interest discount onto target installment first
+  // Apply optional collection-time interest discount & late fee discount onto target installment first
   const initialTargetRow = schedule[targetIdx];
   const originalInterestDueTarget = getRowRemainingInterest(initialTargetRow);
   const cleanDiscountApplied = Math.min(
     originalInterestDueTarget,
     Math.max(0, Math.round(interestDiscount))
   );
+  const originalLateFeeTarget = Math.max(0, Math.round(lateFee));
+  const cleanLateFeeDiscountApplied = Math.min(
+    originalLateFeeTarget,
+    Math.max(0, Math.round(lateFeeDiscount))
+  );
+  const netTargetLateFee = Math.max(0, originalLateFeeTarget - cleanLateFeeDiscountApplied);
 
-  if (remainingCash <= 0 && cleanDiscountApplied <= 0) {
+  if (remainingCash <= 0 && cleanDiscountApplied <= 0 && cleanLateFeeDiscountApplied <= 0) {
     return {
       updatedLoan: loan,
       principalPaid: 0,
@@ -908,6 +922,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
       originalInterestDueTarget,
       interestDiscountApplied: 0,
       lateFeePaid: 0,
+      originalLateFeeTarget,
+      lateFeeDiscountApplied: 0,
       totalApplied: 0,
       changeReturned: 0,
       remainingInstallmentBalanceAfter: getRowRemainingDue(initialTargetRow),
@@ -916,7 +932,7 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     };
   }
 
-  if (cleanDiscountApplied > 0) {
+  if (cleanDiscountApplied > 0 || cleanLateFeeDiscountApplied > 0) {
     const baseOrigRowInt = Math.max(
       0,
       Math.round(initialTargetRow.originalInterestDue ?? initialTargetRow.interestDue)
@@ -926,12 +942,25 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
       Math.round(initialTargetRow.interestDue) - cleanDiscountApplied
     );
     const prevDiscountAmt = Math.max(0, Math.round(initialTargetRow.interestDiscountAmount ?? 0));
+    const prevLateFeeDiscountAmt = Math.max(
+      0,
+      Math.round(initialTargetRow.lateFeeDiscountAmount ?? 0)
+    );
     schedule[targetIdx] = {
       ...initialTargetRow,
-      originalInterestDue: baseOrigRowInt,
-      interestDiscountAmount: prevDiscountAmt + cleanDiscountApplied,
-      interestDue: nextRowIntDue,
-      totalDue: Math.round(initialTargetRow.principalDue) + nextRowIntDue,
+      ...(cleanDiscountApplied > 0
+        ? {
+            originalInterestDue: baseOrigRowInt,
+            interestDiscountAmount: prevDiscountAmt + cleanDiscountApplied,
+            interestDue: nextRowIntDue,
+            totalDue: Math.round(initialTargetRow.principalDue) + nextRowIntDue,
+          }
+        : {}),
+      ...(cleanLateFeeDiscountApplied > 0
+        ? {
+            lateFeeDiscountAmount: prevLateFeeDiscountAmt + cleanLateFeeDiscountApplied,
+          }
+        : {}),
     };
   }
 
@@ -944,7 +973,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     idx: number,
     rowLateFee: number,
     note?: string,
-    discountMeta?: { origIntBefore: number; discountAmt: number }
+    discountMeta?: { origIntBefore: number; discountAmt: number },
+    lateFeeDiscountMeta?: { origLateFeeBefore: number; discountAmt: number }
   ) => {
     const row = schedule[idx];
     const cleanLateFee = Math.max(0, Math.round(rowLateFee));
@@ -960,8 +990,9 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     remainingCash -= payPrincipal;
 
     const appliedOnRow = payLateFee + payInterest + payPrincipal;
-    const hasDiscountWaiver = Boolean(discountMeta && discountMeta.discountAmt > 0);
-    if (appliedOnRow <= 0 && !hasDiscountWaiver) return;
+    const hasInterestWaiver = Boolean(discountMeta && discountMeta.discountAmt > 0);
+    const hasLateFeeWaiver = Boolean(lateFeeDiscountMeta && lateFeeDiscountMeta.discountAmt > 0);
+    if (appliedOnRow <= 0 && !hasInterestWaiver && !hasLateFeeWaiver) return;
 
     const nextPaidPrincipal = getRowPaidPrincipal(row) + payPrincipal;
     const nextPaidInterest = getRowPaidInterest(row) + payInterest;
@@ -988,7 +1019,13 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
       principalPaid: payPrincipal,
       interestPaid: payInterest,
       ...(payLateFee > 0 ? { lateFeePaid: payLateFee } : {}),
-      ...(hasDiscountWaiver
+      ...(hasLateFeeWaiver
+        ? {
+            originalLateFeeBefore: lateFeeDiscountMeta!.origLateFeeBefore,
+            lateFeeDiscountApplied: lateFeeDiscountMeta!.discountAmt,
+          }
+        : {}),
+      ...(hasInterestWaiver
         ? {
             originalInterestDueBefore: discountMeta!.origIntBefore,
             interestDiscountApplied: discountMeta!.discountAmt,
@@ -1019,15 +1056,24 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     affectedInstallments.push(row.installmentNo);
   };
 
+  const discountNotes: string[] = [];
+  if (cleanDiscountApplied > 0) {
+    discountNotes.push(`ຫຼຸດດອກເບ້ຍ ${formatCurrency(cleanDiscountApplied, cur)}`);
+  }
+  if (cleanLateFeeDiscountApplied > 0) {
+    discountNotes.push(`ຫຼຸດຄ່າປັບໃໝ ${formatCurrency(cleanLateFeeDiscountApplied, cur)}`);
+  }
+
   // 1. Apply to target installment
   allocateToRow(
     targetIdx,
-    lateFee,
-    cleanDiscountApplied > 0
-      ? `ຫຼຸດດອກເບ້ຍ ${formatCurrency(cleanDiscountApplied, cur)}`
-      : undefined,
+    netTargetLateFee,
+    discountNotes.length > 0 ? discountNotes.join(' · ') : undefined,
     cleanDiscountApplied > 0
       ? { origIntBefore: originalInterestDueTarget, discountAmt: cleanDiscountApplied }
+      : undefined,
+    cleanLateFeeDiscountApplied > 0
+      ? { origLateFeeBefore: originalLateFeeTarget, discountAmt: cleanLateFeeDiscountApplied }
       : undefined
   );
 
@@ -1184,6 +1230,8 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     originalInterestDueTarget,
     interestDiscountApplied: cleanDiscountApplied,
     lateFeePaid: txLateFeePaid,
+    originalLateFeeTarget,
+    lateFeeDiscountApplied: cleanLateFeeDiscountApplied,
     totalApplied,
     changeReturned: Math.max(0, remainingCash),
     remainingInstallmentBalanceAfter,

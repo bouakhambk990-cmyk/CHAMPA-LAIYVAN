@@ -156,6 +156,7 @@ export function DashboardView({
   const todayIso = getTodayIso();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [showClosedLoans, setShowClosedLoans] = useState(false);
 
   const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
   const [capitalCurrency, setCapitalCurrency] = useState<CurrencyCode>(
@@ -176,6 +177,11 @@ export function DashboardView({
         selectedCapitalCurrency
       ),
     [loans, capitalSettings, selectedCapitalCurrency]
+  );
+
+  const closedCount = useMemo(
+    () => loans.filter((l) => l.status === 'closed' && l.isArchived !== true).length,
+    [loans]
   );
 
   const archivedCount = useMemo(
@@ -258,7 +264,11 @@ export function DashboardView({
         if (loan.isArchived !== true) return false;
       } else {
         if (loan.isArchived === true) return false;
-        if (statusFilter !== 'all' && loan.status !== statusFilter) return false;
+        if (statusFilter === 'all') {
+          if (!showClosedLoans && loan.status === 'closed') return false;
+        } else if (loan.status !== statusFilter) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
@@ -268,7 +278,7 @@ export function DashboardView({
         getContractAddressDisplay(loan.villageDistrict).toLowerCase().includes(q)
       );
     });
-  }, [loans, searchQuery, statusFilter]);
+  }, [loans, searchQuery, statusFilter, showClosedLoans]);
 
   const filterButtons: { key: StatusFilter; label: string }[] = [
     { key: 'all', label: 'ທັງໝົດ' },
@@ -276,11 +286,23 @@ export function DashboardView({
     { key: 'overdue', label: 'ຄ້າງຈ່າຍ' },
     { key: 'npl', label: 'ໜີ້ເສຍ' },
     { key: 'active', label: 'ປົກກະຕິ' },
-    { key: 'closed', label: 'ສຳເລັດ' },
+    { key: 'closed', label: closedCount > 0 ? `ສຳເລັດ (${closedCount})` : 'ສຳເລັດ' },
     ...(archivedCount > 0
       ? [{ key: 'archived' as const, label: `ປະຫວັດເກົ່າ (${archivedCount})` }]
       : []),
   ];
+
+  const handleToggleShowClosed = () => {
+    setShowClosedLoans((prev) => {
+      const next = !prev;
+      if (next && statusFilter !== 'all' && statusFilter !== 'closed') {
+        setStatusFilter('all');
+      } else if (!next && statusFilter === 'closed') {
+        setStatusFilter('all');
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="space-y-7">
@@ -612,19 +634,52 @@ export function DashboardView({
 
       {/* Search & Status Filter Bar */}
       <section className="space-y-5">
-        <ScrollReveal delayMs={90} className="glass-surface rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-          <div className="relative flex-1 max-w-md">
-            <Search
-              className="w-4 h-4 text-[#D97706] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ຄົ້ນຫາຊື່ລູກຄ້າ ຫຼື CP-..."
-              className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm bg-white/85 border border-white/95 rounded-full placeholder:text-[#6B7280] text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors shadow-2xs"
-            />
+        <ScrollReveal delayMs={90} className="glass-surface rounded-3xl p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search
+                className="w-4 h-4 text-[#D97706] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ຄົ້ນຫາຊື່ລູກຄ້າ ຫຼື CP-..."
+                className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm bg-white/85 border border-white/95 rounded-full placeholder:text-[#6B7280] text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors shadow-2xs"
+              />
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showClosedLoans || statusFilter === 'closed'}
+              onClick={handleToggleShowClosed}
+              className={`btn-tactile min-h-[40px] px-3.5 py-2 rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                showClosedLoans || statusFilter === 'closed'
+                  ? 'bg-[#18181B] text-white border-[#18181B] shadow-xs'
+                  : 'bg-white/75 text-[#4B5563] border-white/90 hover:bg-white hover:text-[#18181B]'
+              }`}
+            >
+              <CheckCircle2
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  showClosedLoans || statusFilter === 'closed' ? 'text-[#34D399]' : 'text-[#059669]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>ສະແດງສັນຍາທີ່ສຳເລັດແລ້ວ</span>
+              {closedCount > 0 && (
+                <span
+                  className={`font-num tabular-nums ${
+                    showClosedLoans || statusFilter === 'closed'
+                      ? 'text-[#F59E0B]'
+                      : 'text-[#6B7280]'
+                  }`}
+                >
+                  ({closedCount})
+                </span>
+              )}
+            </button>
           </div>
 
           <div className="flex items-center gap-1 p-1 bg-white/65 border border-white/85 rounded-full overflow-x-auto">
@@ -649,7 +704,21 @@ export function DashboardView({
         {filteredLoans.length === 0 ? (
           <div className="glass-surface rounded-3xl p-12 text-center space-y-3">
             <TactileIconBadge icon={AlertCircle} tone="zinc" size="lg" rounded="2xl" className="mx-auto" />
-            <p className="text-sm font-semibold text-[#1F2937]">ບໍ່ພົບລາຍການສັນຍາ</p>
+            <p className="text-sm font-semibold text-[#1F2937]">
+              {statusFilter === 'all' && !showClosedLoans && closedCount > 0 && !searchQuery.trim()
+                ? 'ບໍ່ມີສັນຍາທີ່ກຳລັງດຳເນີນການໃນຂະນະນີ້'
+                : 'ບໍ່ພົບລາຍການສັນຍາ'}
+            </p>
+            {statusFilter === 'all' && !showClosedLoans && closedCount > 0 && !searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('closed')}
+                className="btn-tactile min-h-[40px] px-4 py-2 text-xs font-semibold text-[#047857] bg-emerald-50/90 hover:bg-emerald-100/90 border border-emerald-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>ເບິ່ງສັນຍາທີ່ສຳເລັດແລ້ວ ({closedCount})</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

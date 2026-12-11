@@ -36,7 +36,8 @@ interface CollectPaymentModalProps {
     lateFee: number,
     paymentAmount: number,
     overpaymentRule: OverpaymentRule,
-    interestDiscount: number
+    interestDiscount: number,
+    lateFeeDiscount: number
   ) => void;
 }
 
@@ -54,6 +55,10 @@ export function CollectPaymentModal({
   const [discountEnabled, setDiscountEnabled] = useState(false);
   const [discountMode, setDiscountMode] = useState<InterestDiscountMode>('amount');
   const [discountValueInput, setDiscountValueInput] = useState('');
+
+  const [lateFeeDiscountEnabled, setLateFeeDiscountEnabled] = useState(false);
+  const [lateFeeDiscountMode, setLateFeeDiscountMode] = useState<InterestDiscountMode>('amount');
+  const [lateFeeDiscountValueInput, setLateFeeDiscountValueInput] = useState('');
 
   const cur = resolveCurrency(loan?.currency);
   const next = loan ? getNextUnpaidInstallment(loan) : undefined;
@@ -78,14 +83,28 @@ export function CollectPaymentModal({
     ? computeInterestDiscountAmount(remainingInterest, discountMode, parsedDiscountVal, cur)
     : 0;
   const netRemainingInterest = Math.max(0, remainingInterest - interestDiscountApplied);
+
+  const parsedLateFeeDiscountVal = parseInterestDiscountInput(
+    lateFeeDiscountMode,
+    lateFeeDiscountValueInput
+  );
+  const lateFeeDiscountApplied =
+    lateFee > 0 && lateFeeDiscountEnabled
+      ? computeInterestDiscountAmount(lateFee, lateFeeDiscountMode, parsedLateFeeDiscountVal, cur)
+      : 0;
+  const netLateFee = Math.max(0, lateFee - lateFeeDiscountApplied);
+
   const netRemainingDue = remainingPrincipal + netRemainingInterest;
-  const grandTotal = netRemainingDue + lateFee;
+  const grandTotal = netRemainingDue + netLateFee;
 
   useEffect(() => {
     if (!loan || !next) return;
     setDiscountEnabled(false);
     setDiscountMode('amount');
     setDiscountValueInput('');
+    setLateFeeDiscountEnabled(false);
+    setLateFeeDiscountMode('amount');
+    setLateFeeDiscountValueInput('');
     setHasEditedAmount(false);
     setOverpaymentRule('next_installment');
     const baseGrand = remainingPrincipal + remainingInterest + lateFee;
@@ -104,15 +123,20 @@ export function CollectPaymentModal({
   const halfGrandTotal = Math.max(1, Math.round(grandTotal / 2));
   const totalContractPayable = Math.max(
     0,
-    getTotalRemainingContractPayable(loan, todayIso) - interestDiscountApplied
+    getTotalRemainingContractPayable(loan, todayIso) -
+      interestDiscountApplied -
+      lateFeeDiscountApplied
   );
-  const isZeroInterestWaiverOnly = grandTotal === 0 && interestDiscountApplied > 0 && enteredAmount === 0;
+  const isZeroWaiverOnly =
+    grandTotal === 0 &&
+    (interestDiscountApplied > 0 || lateFeeDiscountApplied > 0) &&
+    enteredAmount === 0;
   const isPartial = enteredAmount > 0 && enteredAmount < grandTotal;
   const isOverpayment = enteredAmount > grandTotal;
   const remainingAfterPartial = Math.max(0, grandTotal - enteredAmount);
   const excessAmount = Math.max(0, enteredAmount - grandTotal);
   const changeAmount = Math.max(0, enteredAmount - totalContractPayable);
-  const canSubmit = enteredAmount > 0 || isZeroInterestWaiverOnly;
+  const canSubmit = enteredAmount > 0 || isZeroWaiverOnly;
 
   const penaltyRateLabel =
     typeof loan.dailyPenaltyAmount === 'number' && loan.dailyPenaltyAmount > 0
@@ -221,13 +245,38 @@ export function CollectPaymentModal({
             </>
           )}
           {lateFee > 0 && (
-            <div className="flex justify-between text-[#DC2626]">
-              <span>
-                ຄ່າປັບໃໝຊັກຊ້າ (<span className="font-num">{overdueDays}</span> ວັນ ·{' '}
-                <span className="font-num">{penaltyRateLabel}</span>)
-              </span>
-              <span className="font-num font-semibold tabular-nums">+{formatCurrency(lateFee, cur)}</span>
-            </div>
+            <>
+              <div className="flex justify-between text-[#DC2626]">
+                <span>
+                  {lateFeeDiscountApplied > 0 ? 'ຄ່າປັບໃໝຊັກຊ້າເດີມ' : 'ຄ່າປັບໃໝຊັກຊ້າ'} (
+                  <span className="font-num">{overdueDays}</span> ວັນ ·{' '}
+                  <span className="font-num">{penaltyRateLabel}</span>)
+                </span>
+                <span
+                  className={`font-num font-semibold tabular-nums ${
+                    lateFeeDiscountApplied > 0 ? 'text-[#6B7280] line-through' : ''
+                  }`}
+                >
+                  +{formatCurrency(lateFee, cur)}
+                </span>
+              </div>
+              {lateFeeDiscountApplied > 0 && (
+                <>
+                  <div className="flex justify-between text-[#047857]">
+                    <span>ສ່ວນຫຼຸດຄ່າປັບໃໝ</span>
+                    <span className="font-num font-semibold tabular-nums">
+                      -{formatCurrency(lateFeeDiscountApplied, cur)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-medium text-[#DC2626]">
+                    <span>ຄ່າປັບໃໝສຸດທິທີ່ຕ້ອງຈ່າຍ</span>
+                    <span className="font-num font-bold tabular-nums">
+                      +{formatCurrency(netLateFee, cur)}
+                    </span>
+                  </div>
+                </>
+              )}
+            </>
           )}
           <div className="pt-2 border-t border-zinc-200/70 flex justify-between items-baseline">
             <span className="font-semibold text-[#18181B]">ຍອດຄ້າງຊຳລະງວດນີ້</span>
@@ -259,6 +308,38 @@ export function CollectPaymentModal({
           }}
           compact
         />
+
+        {/* Late Fee Discount Control */}
+        {lateFee > 0 && (
+          <InterestDiscountControl
+            title="ການຫຼຸດຄ່າປັບໃໝງວດນີ້"
+            currency={cur}
+            maxInterest={lateFee}
+            enabled={lateFeeDiscountEnabled}
+            mode={lateFeeDiscountMode}
+            valueInput={lateFeeDiscountValueInput}
+            disableLabel="ບໍ່ຫຼຸດຄ່າປັບໃໝ"
+            enableLabel="ຫຼຸດຄ່າປັບໃໝ"
+            originalLabel="ຄ່າປັບໃໝເດີມ:"
+            discountLabel="ສ່ວນຫຼຸດຄ່າປັບໃໝ:"
+            netLabel="ຄ່າປັບໃໝສຸດທິ:"
+            exceedsPrefix="ຈຳນວນສ່ວນຫຼຸດຖືກຈຳກັດບໍ່ໃຫ້ເກີນຄ່າປັບໃໝເດີມ"
+            waive100Label="ຍົກເວັ້ນທັງໝົດ 100%"
+            onChangeEnabled={(nextEnabled) => {
+              setLateFeeDiscountEnabled(nextEnabled);
+              setHasEditedAmount(false);
+            }}
+            onChangeMode={(nextMode) => {
+              setLateFeeDiscountMode(nextMode);
+              setHasEditedAmount(false);
+            }}
+            onChangeValueInput={(nextVal) => {
+              setLateFeeDiscountValueInput(nextVal);
+              setHasEditedAmount(false);
+            }}
+            compact
+          />
+        )}
 
         {/* Flexible Actual Payment Amount Input & Presets */}
         <div className="space-y-2.5">
@@ -379,8 +460,12 @@ export function CollectPaymentModal({
             <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-emerald-50/85 border border-emerald-200/80 text-xs text-[#047857] font-medium">
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
-                {isZeroInterestWaiverOnly
-                  ? `ຫຼຸດດອກເບ້ຍ 100% ພ້ອມປິດງວດທີ ${next.installmentNo}`
+                {isZeroWaiverOnly
+                  ? interestDiscountApplied > 0 && lateFeeDiscountApplied > 0
+                    ? `ຫຼຸດດອກເບ້ຍ ແລະ ຄ່າປັບໃໝ 100% ພ້ອມປິດງວດທີ ${next.installmentNo}`
+                    : lateFeeDiscountApplied > 0
+                      ? `ຍົກເວັ້ນຄ່າປັບໃໝ 100% ພ້ອມປິດງວດທີ ${next.installmentNo}`
+                      : `ຫຼຸດດອກເບ້ຍ 100% ພ້ອມປິດງວດທີ ${next.installmentNo}`
                   : `ຊຳລະຄົບຍອດງວດທີ ${next.installmentNo} ພ້ອມປິດງວດສຳເລັດ`}
               </span>
             </div>
@@ -455,7 +540,8 @@ export function CollectPaymentModal({
                 lateFee,
                 enteredAmount,
                 overpaymentRule,
-                interestDiscountApplied
+                interestDiscountApplied,
+                lateFeeDiscountApplied
               )
             }
             className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md"

@@ -136,7 +136,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
     const financeWrapped = financeItems.flatMap((t) => wrapCanvasLines(measureCtx, t, halfW - 36));
     const infoBoxH = 62 + Math.max(borrowerWrapped.length, financeWrapped.length) * 26 + 16;
 
-    const penaltyFullText = `ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າ ${penaltyClauseText} ສຳລັບງວດທີ່ຄ້າງຊຳລະ. ກໍລະນີປິດບັນຊີກ່ອນກຳນົດ ຈະໄດ້ຮັບສ່ວນຫຼຸດດອກເບ້ຍທີ່ຍັງບໍ່ທອດຜົນຕາມລະບຽບ.`;
+    const penaltyFullText = `ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າ ${penaltyClauseText} ສຳລັບງວດທີ່ຄ້າງຊຳລະ.`;
     const penaltyTextMaxW = showCollateral ? halfW - 36 : contentW - 36;
     const penaltyLines = wrapCanvasLines(measureCtx, penaltyFullText, penaltyTextMaxW);
 
@@ -647,7 +647,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
               <p className="text-[#4B5563] leading-relaxed">
                 ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າ{' '}
                 <span className="font-num tabular-nums font-semibold text-[#18181B]">{penaltyClauseText}</span>{' '}
-                ສຳລັບງວດທີ່ຄ້າງຊຳລະ. ກໍລະນີປິດບັນຊີກ່ອນກຳນົດ ຈະໄດ້ຮັບສ່ວນຫຼຸດດອກເບ້ຍທີ່ຍັງບໍ່ທອດຜົນຕາມລະບຽບ.
+                ສຳລັບງວດທີ່ຄ້າງຊຳລະ.
               </p>
             </div>
           </div>

@@ -17,7 +17,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AuditEntry,
   CapitalSettings,
@@ -41,6 +41,35 @@ import {
 
 function clampString(val: string, maxLen: number): string {
   return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function safeNonNeg(val: unknown, fallback = 0): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, num);
+}
+
+function safeIntRange(val: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function isFirestoreNotFoundError(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'not-found') return true;
+  }
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return msg.includes('not-found') || msg.includes('no document to update');
+}
+
+function getFallbackDateIso(): string {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function toIsoString(ts: unknown): string {
@@ -327,132 +356,201 @@ export async function removeWorkspaceMember(
 }
 
 function serializeScheduleRow(r: LoanContract['schedule'][number]) {
+  const paidAtClean = r.paidAt ? clampString(r.paidAt, 64) : '';
   return {
-    installmentNo: r.installmentNo,
-    dueDate: r.dueDate,
-    beginningBalance: Math.round(r.beginningBalance),
-    principalDue: Math.round(r.principalDue),
-    interestDue: Math.round(r.interestDue),
-    ...(typeof r.originalInterestDue === 'number'
-      ? { originalInterestDue: Math.round(r.originalInterestDue) }
+    installmentNo: safeIntRange(r.installmentNo, 1, 365, 1),
+    dueDate: clampString(r.dueDate, 20) || getFallbackDateIso(),
+    beginningBalance: Math.round(safeNonNeg(r.beginningBalance)),
+    principalDue: Math.round(safeNonNeg(r.principalDue)),
+    interestDue: Math.round(safeNonNeg(r.interestDue)),
+    ...(typeof r.originalInterestDue === 'number' && Number.isFinite(r.originalInterestDue)
+      ? { originalInterestDue: Math.round(Math.max(0, r.originalInterestDue)) }
       : {}),
-    ...(typeof r.interestDiscountAmount === 'number' && r.interestDiscountAmount > 0
+    ...(typeof r.interestDiscountAmount === 'number' &&
+    Number.isFinite(r.interestDiscountAmount) &&
+    r.interestDiscountAmount > 0
       ? { interestDiscountAmount: Math.round(r.interestDiscountAmount) }
       : {}),
-    totalDue: Math.round(r.totalDue),
-    endingBalance: Math.round(r.endingBalance),
+    totalDue: Math.round(safeNonNeg(r.totalDue)),
+    endingBalance: Math.round(safeNonNeg(r.endingBalance)),
     status: r.status,
-    ...(typeof r.paidAmount === 'number' ? { paidAmount: Math.round(r.paidAmount) } : {}),
-    ...(typeof r.paidPrincipal === 'number' ? { paidPrincipal: Math.round(r.paidPrincipal) } : {}),
-    ...(typeof r.paidInterest === 'number' ? { paidInterest: Math.round(r.paidInterest) } : {}),
-    ...(typeof r.lateFeePaid === 'number' ? { lateFeePaid: Math.round(r.lateFeePaid) } : {}),
-    ...(r.paidAt ? { paidAt: clampString(r.paidAt, 64) } : {}),
+    ...(typeof r.paidAmount === 'number' && Number.isFinite(r.paidAmount)
+      ? { paidAmount: Math.round(Math.max(0, r.paidAmount)) }
+      : {}),
+    ...(typeof r.paidPrincipal === 'number' && Number.isFinite(r.paidPrincipal)
+      ? { paidPrincipal: Math.round(Math.max(0, r.paidPrincipal)) }
+      : {}),
+    ...(typeof r.paidInterest === 'number' && Number.isFinite(r.paidInterest)
+      ? { paidInterest: Math.round(Math.max(0, r.paidInterest)) }
+      : {}),
+    ...(typeof r.lateFeePaid === 'number' && Number.isFinite(r.lateFeePaid)
+      ? { lateFeePaid: Math.round(Math.max(0, r.lateFeePaid)) }
+      : {}),
+    ...(typeof r.lateFeeDiscountAmount === 'number' &&
+    Number.isFinite(r.lateFeeDiscountAmount) &&
+    r.lateFeeDiscountAmount > 0
+      ? { lateFeeDiscountAmount: Math.round(r.lateFeeDiscountAmount) }
+      : {}),
+    ...(paidAtClean ? { paidAt: paidAtClean } : {}),
     ...(Array.isArray(r.partialPayments) && r.partialPayments.length > 0
       ? {
-          partialPayments: r.partialPayments.slice(-50).map((p) => ({
-            id: clampString(p.id, 64),
-            timestamp: clampString(p.timestamp, 64),
-            amount: Math.round(p.amount),
-            principalPaid: Math.round(p.principalPaid),
-            interestPaid: Math.round(p.interestPaid),
-            ...(typeof p.lateFeePaid === 'number' && p.lateFeePaid > 0
-              ? { lateFeePaid: Math.round(p.lateFeePaid) }
-              : {}),
-            ...(typeof p.originalInterestDueBefore === 'number'
-              ? { originalInterestDueBefore: Math.round(p.originalInterestDueBefore) }
-              : {}),
-            ...(typeof p.interestDiscountApplied === 'number' && p.interestDiscountApplied > 0
-              ? { interestDiscountApplied: Math.round(p.interestDiscountApplied) }
-              : {}),
-            channel: p.channel,
-            ...(p.receiptNo ? { receiptNo: clampString(p.receiptNo, 64) } : {}),
-            ...(p.note ? { note: clampString(p.note, 200) } : {}),
-          })),
+          partialPayments: r.partialPayments.slice(-50).map((p) => {
+            const receiptClean = p.receiptNo ? clampString(p.receiptNo, 64) : '';
+            const noteClean = p.note ? clampString(p.note, 200) : '';
+            return {
+              id: clampString(p.id, 64) || `PMT-${Date.now()}`,
+              timestamp: clampString(p.timestamp, 64) || new Date().toISOString(),
+              amount: Math.round(safeNonNeg(p.amount)),
+              principalPaid: Math.round(safeNonNeg(p.principalPaid)),
+              interestPaid: Math.round(safeNonNeg(p.interestPaid)),
+              ...(typeof p.lateFeePaid === 'number' &&
+              Number.isFinite(p.lateFeePaid) &&
+              p.lateFeePaid > 0
+                ? { lateFeePaid: Math.round(p.lateFeePaid) }
+                : {}),
+              ...(typeof p.originalLateFeeBefore === 'number' &&
+              Number.isFinite(p.originalLateFeeBefore) &&
+              p.originalLateFeeBefore > 0
+                ? { originalLateFeeBefore: Math.round(p.originalLateFeeBefore) }
+                : {}),
+              ...(typeof p.lateFeeDiscountApplied === 'number' &&
+              Number.isFinite(p.lateFeeDiscountApplied) &&
+              p.lateFeeDiscountApplied > 0
+                ? { lateFeeDiscountApplied: Math.round(p.lateFeeDiscountApplied) }
+                : {}),
+              ...(typeof p.originalInterestDueBefore === 'number' &&
+              Number.isFinite(p.originalInterestDueBefore)
+                ? { originalInterestDueBefore: Math.round(Math.max(0, p.originalInterestDueBefore)) }
+                : {}),
+              ...(typeof p.interestDiscountApplied === 'number' &&
+              Number.isFinite(p.interestDiscountApplied) &&
+              p.interestDiscountApplied > 0
+                ? { interestDiscountApplied: Math.round(p.interestDiscountApplied) }
+                : {}),
+              channel: p.channel,
+              ...(receiptClean ? { receiptNo: receiptClean } : {}),
+              ...(noteClean ? { note: noteClean } : {}),
+            };
+          }),
         }
       : {}),
   };
 }
 
 function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
+  const safeSchedule = loan.schedule.slice(0, 365).map(serializeScheduleRow);
   const updatePayload: Record<string, unknown> = {
-    schedule: loan.schedule.slice(0, 365).map(serializeScheduleRow),
+    schedule: safeSchedule,
     status: loan.status,
-    totalInterestPaid: Number(loan.totalInterestPaid),
-    totalPrincipalPaid: Number(loan.totalPrincipalPaid),
-    totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
+    totalInterestPaid: safeNonNeg(loan.totalInterestPaid),
+    totalPrincipalPaid: safeNonNeg(loan.totalPrincipalPaid),
+    totalLateFeePaid: safeNonNeg(loan.totalLateFeePaid),
     updatedAt: serverTimestamp(),
   };
   if (typeof loan.earlyPayoffClosed === 'boolean') {
     updatePayload.earlyPayoffClosed = loan.earlyPayoffClosed;
   }
-  if (typeof loan.earlyPayoffRebate === 'number') {
-    updatePayload.earlyPayoffRebate = loan.earlyPayoffRebate;
+  if (typeof loan.earlyPayoffRebate === 'number' && Number.isFinite(loan.earlyPayoffRebate)) {
+    updatePayload.earlyPayoffRebate = safeNonNeg(loan.earlyPayoffRebate);
   }
-  if (typeof loan.interestDiscountAmount === 'number') {
-    updatePayload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount));
+  if (typeof loan.interestDiscountEnabled === 'boolean') {
+    updatePayload.interestDiscountEnabled = loan.interestDiscountEnabled;
+    if (loan.interestDiscountEnabled && loan.interestDiscountMode) {
+      updatePayload.interestDiscountMode = loan.interestDiscountMode;
+      if (
+        typeof loan.interestDiscountValue === 'number' &&
+        Number.isFinite(loan.interestDiscountValue)
+      ) {
+        updatePayload.interestDiscountValue = safeNonNeg(loan.interestDiscountValue);
+      }
+    }
+  }
+  if (typeof loan.originalTotalInterest === 'number' && Number.isFinite(loan.originalTotalInterest)) {
+    updatePayload.originalTotalInterest = safeNonNeg(loan.originalTotalInterest);
+  }
+  if (
+    typeof loan.interestDiscountAmount === 'number' &&
+    Number.isFinite(loan.interestDiscountAmount)
+  ) {
+    updatePayload.interestDiscountAmount = safeNonNeg(loan.interestDiscountAmount);
   }
   if (loan.approvalStatus) {
     updatePayload.approvalStatus = loan.approvalStatus;
   }
-  if (loan.reviewedBy) {
-    updatePayload.reviewedBy = clampString(loan.reviewedBy, 120);
+  const reviewedByClean = loan.reviewedBy ? clampString(loan.reviewedBy, 120) : '';
+  if (reviewedByClean) {
+    updatePayload.reviewedBy = reviewedByClean;
   }
-  if (loan.approvedBy) {
-    updatePayload.approvedBy = clampString(loan.approvedBy, 120);
+  const approvedByClean = loan.approvedBy ? clampString(loan.approvedBy, 120) : '';
+  if (approvedByClean) {
+    updatePayload.approvedBy = approvedByClean;
   }
-  if (loan.approvedAt) {
-    updatePayload.approvedAt = clampString(loan.approvedAt, 64);
-  }
-
-  if (typeof loan.isArchived === 'boolean') {
-    updatePayload.isArchived = loan.isArchived;
-  }
-  if (loan.archivedAt) {
-    updatePayload.archivedAt = clampString(loan.archivedAt, 64);
-  }
-  if (loan.recycledToInternalId) {
-    updatePayload.recycledToInternalId = clampString(loan.recycledToInternalId, 128);
+  const approvedAtClean = loan.approvedAt ? clampString(loan.approvedAt, 64) : '';
+  if (approvedAtClean.length >= 8) {
+    updatePayload.approvedAt = approvedAtClean;
   }
 
   if (fullEdit) {
-    updatePayload.customerName = clampString(loan.customerName, 150);
+    const startDateClean = clampString(loan.startDate, 20);
+    updatePayload.customerName = clampString(loan.customerName, 150) || 'ລູກຄ້າ';
     updatePayload.customerPhone = clampString(loan.customerPhone, 40);
     updatePayload.villageDistrict = clampString(loan.villageDistrict, 200);
     updatePayload.purpose = clampString(loan.purpose, 250);
     updatePayload.currency = resolveCurrency(loan.currency);
-    updatePayload.principalAmount = Number(loan.principalAmount);
-    updatePayload.monthlyInterestRate = Number(loan.monthlyInterestRate);
-    updatePayload.termCount = Math.max(1, Math.min(365, Math.round(loan.termCount)));
+    updatePayload.principalAmount = Math.max(1, safeNonNeg(loan.principalAmount, 1));
+    updatePayload.monthlyInterestRate = Math.min(100, safeNonNeg(loan.monthlyInterestRate));
+    updatePayload.termCount = safeIntRange(loan.termCount, 1, 365, Math.max(1, safeSchedule.length));
     updatePayload.interestMethod = loan.interestMethod;
     updatePayload.frequency = loan.frequency;
     updatePayload.customIntervalDays =
       loan.frequency === 'custom'
         ? normalizeCustomIntervalDays(loan.customIntervalDays)
         : deleteField();
-    updatePayload.startDate = clampString(loan.startDate, 20);
-    updatePayload.dailyPenaltyRate = Number(loan.dailyPenaltyRate ?? 0);
-    if (typeof loan.dailyPenaltyAmount === 'number') {
-      updatePayload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
+    updatePayload.startDate = startDateClean.length >= 8 ? startDateClean : getFallbackDateIso();
+    updatePayload.dailyPenaltyRate = Math.min(100, safeNonNeg(loan.dailyPenaltyRate));
+    if (typeof loan.dailyPenaltyAmount === 'number' && Number.isFinite(loan.dailyPenaltyAmount)) {
+      updatePayload.dailyPenaltyAmount = safeNonNeg(loan.dailyPenaltyAmount);
     }
     updatePayload.interestDiscountEnabled = Boolean(loan.interestDiscountEnabled);
     if (loan.interestDiscountEnabled && loan.interestDiscountMode) {
       updatePayload.interestDiscountMode = loan.interestDiscountMode;
-      updatePayload.interestDiscountValue = Math.max(0, Number(loan.interestDiscountValue ?? 0));
+      updatePayload.interestDiscountValue = safeNonNeg(loan.interestDiscountValue);
     } else {
       updatePayload.interestDiscountMode = deleteField();
       updatePayload.interestDiscountValue = deleteField();
     }
-    if (typeof loan.originalTotalInterest === 'number') {
-      updatePayload.originalTotalInterest = Math.max(0, Number(loan.originalTotalInterest));
+    if (
+      typeof loan.originalTotalInterest === 'number' &&
+      Number.isFinite(loan.originalTotalInterest)
+    ) {
+      updatePayload.originalTotalInterest = safeNonNeg(loan.originalTotalInterest);
     }
-    updatePayload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount ?? 0));
+    updatePayload.interestDiscountAmount = safeNonNeg(loan.interestDiscountAmount);
     updatePayload.creditAnalysis = loan.creditAnalysis ? loan.creditAnalysis : deleteField();
     updatePayload.collateral = loan.collateral ? loan.collateral : deleteField();
+
+    if (typeof loan.isArchived === 'boolean') {
+      updatePayload.isArchived = loan.isArchived;
+    }
+    const archivedAtClean = loan.archivedAt ? clampString(loan.archivedAt, 64) : '';
+    if (archivedAtClean.length >= 8) {
+      updatePayload.archivedAt = archivedAtClean;
+    }
+    const recycledClean = loan.recycledToInternalId
+      ? clampString(loan.recycledToInternalId, 128)
+      : '';
+    if (recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)) {
+      updatePayload.recycledToInternalId = recycledClean;
+    }
+
     if (loan.isDeleted) {
       updatePayload.isDeleted = true;
-      if (loan.deletedAt) updatePayload.deletedAt = clampString(loan.deletedAt, 64);
-      if (loan.deletedBy) updatePayload.deletedBy = clampString(loan.deletedBy, 120);
-      if (loan.expiresAt) updatePayload.expiresAt = clampString(loan.expiresAt, 64);
+      const deletedAtClean = loan.deletedAt ? clampString(loan.deletedAt, 64) : '';
+      const deletedByClean = loan.deletedBy ? clampString(loan.deletedBy, 120) : '';
+      const expiresAtClean = loan.expiresAt ? clampString(loan.expiresAt, 64) : '';
+      if (deletedAtClean.length >= 8) updatePayload.deletedAt = deletedAtClean;
+      if (deletedByClean) updatePayload.deletedBy = deletedByClean;
+      if (expiresAtClean.length >= 8) updatePayload.expiresAt = expiresAtClean;
     } else if (loan.isDeleted === false) {
       updatePayload.isDeleted = false;
       updatePayload.deletedAt = deleteField();
@@ -463,56 +561,68 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   return updatePayload;
 }
 
-function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
+function serializeLoanForCreate(loan: LoanContract, ownerId: string, docKey?: string) {
+  const safeSchedule = loan.schedule.slice(0, 365).map(serializeScheduleRow);
+  const cleanId = clampString(loan.id, 64) || docKey || `CP-${Date.now()}`;
+  const startDateClean = clampString(loan.startDate, 20);
   const payload: Record<string, unknown> = {
-    id: clampString(loan.id, 64),
+    id: cleanId,
     ownerId,
-    customerName: clampString(loan.customerName, 150),
+    customerName: clampString(loan.customerName, 150) || 'ລູກຄ້າ',
     customerPhone: clampString(loan.customerPhone, 40),
     villageDistrict: clampString(loan.villageDistrict, 200),
     purpose: clampString(loan.purpose, 250),
     currency: resolveCurrency(loan.currency),
-    principalAmount: Number(loan.principalAmount),
-    monthlyInterestRate: Number(loan.monthlyInterestRate),
-    termCount: Math.max(1, Math.min(365, Math.round(loan.termCount))),
+    principalAmount: Math.max(1, safeNonNeg(loan.principalAmount, 1)),
+    monthlyInterestRate: Math.min(100, safeNonNeg(loan.monthlyInterestRate)),
+    termCount: safeIntRange(loan.termCount, 1, 365, Math.max(1, safeSchedule.length)),
     interestMethod: loan.interestMethod,
     frequency: loan.frequency,
-    startDate: clampString(loan.startDate, 20),
+    startDate: startDateClean.length >= 8 ? startDateClean : getFallbackDateIso(),
     createdBy: clampString(loan.createdBy, 128) || ownerId,
     officerName: clampString(loan.officerName, 120) || 'ຜູ້ດູແລລະບົບ',
     status: loan.status,
-    totalInterestPaid: Number(loan.totalInterestPaid ?? 0),
-    totalPrincipalPaid: Number(loan.totalPrincipalPaid ?? 0),
-    totalLateFeePaid: Number(loan.totalLateFeePaid ?? 0),
-    dailyPenaltyRate: Number(loan.dailyPenaltyRate ?? 0),
-    schedule: loan.schedule.slice(0, 365).map(serializeScheduleRow),
+    totalInterestPaid: safeNonNeg(loan.totalInterestPaid),
+    totalPrincipalPaid: safeNonNeg(loan.totalPrincipalPaid),
+    totalLateFeePaid: safeNonNeg(loan.totalLateFeePaid),
+    dailyPenaltyRate: Math.min(100, safeNonNeg(loan.dailyPenaltyRate)),
+    schedule: safeSchedule,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  if (loan.internalId && loan.internalId.trim()) {
-    payload.internalId = clampString(loan.internalId, 128);
+  const internalClean = loan.internalId?.trim()
+    ? clampString(loan.internalId, 128)
+    : docKey && docKey !== cleanId
+      ? clampString(docKey, 128)
+      : '';
+  if (internalClean && /^[a-zA-Z0-9_-]+$/.test(internalClean)) {
+    payload.internalId = internalClean;
   }
   if (typeof loan.isArchived === 'boolean') {
     payload.isArchived = loan.isArchived;
   }
-  if (loan.archivedAt) {
-    payload.archivedAt = clampString(loan.archivedAt, 64);
+  const archivedAtClean = loan.archivedAt ? clampString(loan.archivedAt, 64) : '';
+  if (archivedAtClean.length >= 8) {
+    payload.archivedAt = archivedAtClean;
   }
-  if (loan.recycledToInternalId) {
-    payload.recycledToInternalId = clampString(loan.recycledToInternalId, 128);
+  const recycledClean = loan.recycledToInternalId
+    ? clampString(loan.recycledToInternalId, 128)
+    : '';
+  if (recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)) {
+    payload.recycledToInternalId = recycledClean;
   }
   if (loan.frequency === 'custom') {
     payload.customIntervalDays = normalizeCustomIntervalDays(loan.customIntervalDays);
   }
-  if (typeof loan.dailyPenaltyAmount === 'number') {
-    payload.dailyPenaltyAmount = Math.max(0, Number(loan.dailyPenaltyAmount));
+  if (typeof loan.dailyPenaltyAmount === 'number' && Number.isFinite(loan.dailyPenaltyAmount)) {
+    payload.dailyPenaltyAmount = safeNonNeg(loan.dailyPenaltyAmount);
   }
   if (typeof loan.earlyPayoffClosed === 'boolean') {
     payload.earlyPayoffClosed = loan.earlyPayoffClosed;
   }
-  if (typeof loan.earlyPayoffRebate === 'number') {
-    payload.earlyPayoffRebate = loan.earlyPayoffRebate;
+  if (typeof loan.earlyPayoffRebate === 'number' && Number.isFinite(loan.earlyPayoffRebate)) {
+    payload.earlyPayoffRebate = safeNonNeg(loan.earlyPayoffRebate);
   }
   if (typeof loan.interestDiscountEnabled === 'boolean') {
     payload.interestDiscountEnabled = loan.interestDiscountEnabled;
@@ -520,14 +630,24 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
   if (loan.interestDiscountEnabled && loan.interestDiscountMode) {
     payload.interestDiscountMode = loan.interestDiscountMode;
   }
-  if (loan.interestDiscountEnabled && typeof loan.interestDiscountValue === 'number') {
-    payload.interestDiscountValue = Math.max(0, Number(loan.interestDiscountValue));
+  if (
+    loan.interestDiscountEnabled &&
+    typeof loan.interestDiscountValue === 'number' &&
+    Number.isFinite(loan.interestDiscountValue)
+  ) {
+    payload.interestDiscountValue = safeNonNeg(loan.interestDiscountValue);
   }
-  if (typeof loan.originalTotalInterest === 'number') {
-    payload.originalTotalInterest = Math.max(0, Number(loan.originalTotalInterest));
+  if (
+    typeof loan.originalTotalInterest === 'number' &&
+    Number.isFinite(loan.originalTotalInterest)
+  ) {
+    payload.originalTotalInterest = safeNonNeg(loan.originalTotalInterest);
   }
-  if (typeof loan.interestDiscountAmount === 'number') {
-    payload.interestDiscountAmount = Math.max(0, Number(loan.interestDiscountAmount));
+  if (
+    typeof loan.interestDiscountAmount === 'number' &&
+    Number.isFinite(loan.interestDiscountAmount)
+  ) {
+    payload.interestDiscountAmount = safeNonNeg(loan.interestDiscountAmount);
   }
   if (loan.creditAnalysis) {
     payload.creditAnalysis = loan.creditAnalysis;
@@ -538,26 +658,28 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string) {
   if (loan.approvalStatus) {
     payload.approvalStatus = loan.approvalStatus;
   }
-  if (loan.reviewedBy) {
-    payload.reviewedBy = clampString(loan.reviewedBy, 120);
+  const reviewedByClean = loan.reviewedBy ? clampString(loan.reviewedBy, 120) : '';
+  if (reviewedByClean) {
+    payload.reviewedBy = reviewedByClean;
   }
-  if (loan.approvedBy) {
-    payload.approvedBy = clampString(loan.approvedBy, 120);
+  const approvedByClean = loan.approvedBy ? clampString(loan.approvedBy, 120) : '';
+  if (approvedByClean) {
+    payload.approvedBy = approvedByClean;
   }
-  if (loan.approvedAt) {
-    payload.approvedAt = clampString(loan.approvedAt, 64);
+  const approvedAtClean = loan.approvedAt ? clampString(loan.approvedAt, 64) : '';
+  if (approvedAtClean.length >= 8) {
+    payload.approvedAt = approvedAtClean;
   }
   if (typeof loan.isDeleted === 'boolean') {
     payload.isDeleted = loan.isDeleted;
   }
-  if (loan.isDeleted && loan.deletedAt) {
-    payload.deletedAt = clampString(loan.deletedAt, 64);
-  }
-  if (loan.isDeleted && loan.deletedBy) {
-    payload.deletedBy = clampString(loan.deletedBy, 120);
-  }
-  if (loan.isDeleted && loan.expiresAt) {
-    payload.expiresAt = clampString(loan.expiresAt, 64);
+  if (loan.isDeleted) {
+    const deletedAtClean = loan.deletedAt ? clampString(loan.deletedAt, 64) : '';
+    const deletedByClean = loan.deletedBy ? clampString(loan.deletedBy, 120) : '';
+    const expiresAtClean = loan.expiresAt ? clampString(loan.expiresAt, 64) : '';
+    if (deletedAtClean.length >= 8) payload.deletedAt = deletedAtClean;
+    if (deletedByClean) payload.deletedBy = deletedByClean;
+    if (expiresAtClean.length >= 8) payload.expiresAt = expiresAtClean;
   }
   return payload;
 }
@@ -572,7 +694,7 @@ export async function createCloudLoan(
   try {
     await setDoc(
       doc(db, 'workspaces', workspaceId, 'loans', docKey),
-      serializeLoanForCreate(loan, ownerId)
+      serializeLoanForCreate(loan, ownerId, docKey)
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -586,12 +708,21 @@ export async function updateCloudLoan(
 ): Promise<void> {
   const docKey = getLoanDocKey(loan);
   const path = `workspaces/${workspaceId}/loans/${docKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'loans', docKey);
   try {
-    await updateDoc(
-      doc(db, 'workspaces', workspaceId, 'loans', docKey),
-      buildLoanUpdatePayload(loan, fullEdit)
-    );
+    await updateDoc(ref, buildLoanUpdatePayload(loan, fullEdit));
   } catch (error) {
+    if (isFirestoreNotFoundError(error)) {
+      const uid = auth.currentUser?.uid;
+      if (uid) {
+        try {
+          await setDoc(ref, serializeLoanForCreate(loan, uid, docKey));
+          return;
+        } catch (createError) {
+          handleFirestoreError(createError, OperationType.CREATE, path);
+        }
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -602,16 +733,24 @@ export async function archiveCloudLoan(
   params: { archivedAt: string; recycledToInternalId?: string }
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'loans', loanDocKey);
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
+    const archivedAtClean = clampString(params.archivedAt, 64);
+    const recycledClean = params.recycledToInternalId
+      ? clampString(params.recycledToInternalId, 128)
+      : '';
+    await updateDoc(ref, {
       isArchived: true,
-      archivedAt: clampString(params.archivedAt, 64),
-      ...(params.recycledToInternalId
-        ? { recycledToInternalId: clampString(params.recycledToInternalId, 128) }
+      archivedAt: archivedAtClean.length >= 8 ? archivedAtClean : new Date().toISOString(),
+      ...(recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)
+        ? { recycledToInternalId: recycledClean }
         : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isFirestoreNotFoundError(error)) {
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -692,26 +831,62 @@ export async function deleteCloudLoanWithRelatedData(
 export async function softDeleteCloudLoan(
   workspaceId: string,
   loanDocKey: string,
-  params: { deletedAt: string; deletedBy: string; expiresAt: string }
+  params: { deletedAt: string; deletedBy: string; expiresAt: string },
+  loanFallback?: LoanContract
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'loans', loanDocKey);
+  const deletedAtClean = clampString(params.deletedAt, 64);
+  const deletedByClean = clampString(params.deletedBy, 120) || 'Admin';
+  const expiresAtClean = clampString(params.expiresAt, 64);
+  const resolvedDeletedAt = deletedAtClean.length >= 8 ? deletedAtClean : new Date().toISOString();
+  const resolvedExpiresAt = expiresAtClean.length >= 8 ? expiresAtClean : new Date().toISOString();
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
+    await updateDoc(ref, {
       isDeleted: true,
-      deletedAt: clampString(params.deletedAt, 64),
-      deletedBy: clampString(params.deletedBy, 120) || 'Admin',
-      expiresAt: clampString(params.expiresAt, 64),
+      deletedAt: resolvedDeletedAt,
+      deletedBy: deletedByClean,
+      expiresAt: resolvedExpiresAt,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isFirestoreNotFoundError(error)) {
+      const uid = auth.currentUser?.uid;
+      if (loanFallback && uid) {
+        try {
+          await setDoc(
+            ref,
+            serializeLoanForCreate(
+              {
+                ...loanFallback,
+                isDeleted: true,
+                deletedAt: resolvedDeletedAt,
+                deletedBy: deletedByClean,
+                expiresAt: resolvedExpiresAt,
+              },
+              uid,
+              loanDocKey
+            )
+          );
+        } catch (createError) {
+          handleFirestoreError(createError, OperationType.CREATE, path);
+        }
+      }
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function restoreCloudLoan(workspaceId: string, loanDocKey: string): Promise<void> {
+export async function restoreCloudLoan(
+  workspaceId: string,
+  loanDocKey: string,
+  loanFallback?: LoanContract
+): Promise<void> {
   const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'loans', loanDocKey);
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'loans', loanDocKey), {
+    await updateDoc(ref, {
       isDeleted: false,
       deletedAt: deleteField(),
       deletedBy: deleteField(),
@@ -719,6 +894,30 @@ export async function restoreCloudLoan(workspaceId: string, loanDocKey: string):
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isFirestoreNotFoundError(error)) {
+      const uid = auth.currentUser?.uid;
+      if (loanFallback && uid) {
+        try {
+          await setDoc(
+            ref,
+            serializeLoanForCreate(
+              {
+                ...loanFallback,
+                isDeleted: false,
+                deletedAt: undefined,
+                deletedBy: undefined,
+                expiresAt: undefined,
+              },
+              uid,
+              loanDocKey
+            )
+          );
+        } catch (createError) {
+          handleFirestoreError(createError, OperationType.CREATE, path);
+        }
+      }
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -813,7 +1012,7 @@ export async function uploadLocalPortfolioToCloud(
       if (existingLoanIds.has(docKey)) {
         ops.push((b) => b.update(ref, buildLoanUpdatePayload(loan, true)));
       } else {
-        ops.push((b) => b.set(ref, serializeLoanForCreate(loan, ownerId)));
+        ops.push((b) => b.set(ref, serializeLoanForCreate(loan, ownerId, docKey)));
       }
     }
     for (const entry of auditLogs) {
@@ -1179,27 +1378,30 @@ export async function saveWorkspaceCapitalSettings(
   const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
 
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        id: 'capital',
-        ownerId,
-        capitalByCurrency: cleanCapital,
-        ...(Object.keys(cleanActual).length > 0 ? { actualBalanceByCurrency: cleanActual } : {}),
-        updatedBy: cleanUpdatedBy,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        capitalByCurrency: cleanCapital,
-        actualBalanceByCurrency: cleanActual,
-        updatedBy: cleanUpdatedBy,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await updateDoc(ref, {
+      capitalByCurrency: cleanCapital,
+      actualBalanceByCurrency: cleanActual,
+      updatedBy: cleanUpdatedBy,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    if (isFirestoreNotFoundError(error)) {
+      try {
+        await setDoc(ref, {
+          id: 'capital',
+          ownerId,
+          capitalByCurrency: cleanCapital,
+          ...(Object.keys(cleanActual).length > 0 ? { actualBalanceByCurrency: cleanActual } : {}),
+          updatedBy: cleanUpdatedBy,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (createError) {
+        handleFirestoreError(createError, OperationType.CREATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -1252,27 +1454,30 @@ export async function saveWorkspaceOperatingExpense(
   const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
 
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        id: periodKey,
-        ownerId,
-        periodKey,
-        amountsByCurrency: cleanAmounts,
-        ...(cleanNote ? { note: cleanNote } : {}),
-        updatedBy: cleanUpdatedBy,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        amountsByCurrency: cleanAmounts,
-        note: cleanNote,
-        updatedBy: cleanUpdatedBy,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await updateDoc(ref, {
+      amountsByCurrency: cleanAmounts,
+      note: cleanNote,
+      updatedBy: cleanUpdatedBy,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    if (isFirestoreNotFoundError(error)) {
+      try {
+        await setDoc(ref, {
+          id: periodKey,
+          ownerId,
+          periodKey,
+          amountsByCurrency: cleanAmounts,
+          ...(cleanNote ? { note: cleanNote } : {}),
+          updatedBy: cleanUpdatedBy,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      } catch (createError) {
+        handleFirestoreError(createError, OperationType.CREATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

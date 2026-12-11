@@ -31,6 +31,18 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
         ? receipt.interestPaid + discountShown
         : undefined;
 
+  const lateFeeDiscountShown =
+    typeof receipt.lateFeeDiscount === 'number' && receipt.lateFeeDiscount > 0
+      ? receipt.lateFeeDiscount
+      : 0;
+  const origLateFeeShown =
+    typeof receipt.originalLateFee === 'number' && receipt.originalLateFee > 0
+      ? receipt.originalLateFee
+      : lateFeeDiscountShown > 0
+        ? (receipt.lateFeePaid ?? 0) + lateFeeDiscountShown
+        : undefined;
+  const netLateFeePaid = receipt.lateFeePaid ?? 0;
+
   const receiptText = [
     `ໃບຮັບເງິນ — ຈຳປາ ລາຍວັນ`,
     `ເລກທີໃບຮັບເງິນ: ${receipt.receiptNo}`,
@@ -46,9 +58,15 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           `ດອກເບ້ຍສຸດທິ: ${formatCurrency(receipt.interestPaid, cur)}`,
         ]
       : [`ດອກເບ້ຍ: ${formatCurrency(receipt.interestPaid, cur)}`]),
-    receipt.lateFeePaid && receipt.lateFeePaid > 0
-      ? `ຄ່າປັບໃໝ: +${formatCurrency(receipt.lateFeePaid, cur)}`
-      : null,
+    ...(lateFeeDiscountShown > 0 && origLateFeeShown !== undefined
+      ? [
+          `ຄ່າປັບໃໝເດີມ: +${formatCurrency(origLateFeeShown, cur)}`,
+          `ສ່ວນຫຼຸດຄ່າປັບໃໝ: -${formatCurrency(lateFeeDiscountShown, cur)}`,
+          `ຄ່າປັບໃໝສຸດທິ: +${formatCurrency(netLateFeePaid, cur)}`,
+        ]
+      : netLateFeePaid > 0
+        ? [`ຄ່າປັບໃໝ: +${formatCurrency(netLateFeePaid, cur)}`]
+        : []),
     `ຍອດທີ່ຈ່າຍຄັ້ງນີ້: ${formatCurrency(receipt.totalPaid, cur)}`,
     receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number'
       ? `ຍອດຄ້າງງວດນີ້: ${formatCurrency(receipt.remainingInstallmentBalanceAfter, cur)}`
@@ -114,10 +132,25 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
         value: formatCurrency(receipt.interestPaid, cur),
       });
     }
-    if (typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0) {
+    if (lateFeeDiscountShown > 0 && origLateFeeShown !== undefined) {
+      rows.push({
+        label: 'ຄ່າປັບໃໝເດີມ',
+        value: `+${formatCurrency(origLateFeeShown, cur)}`,
+      });
+      rows.push({
+        label: 'ສ່ວນຫຼຸດຄ່າປັບໃໝ',
+        value: `-${formatCurrency(lateFeeDiscountShown, cur)}`,
+        accent: '#047857',
+      });
+      rows.push({
+        label: 'ຄ່າປັບໃໝສຸດທິ',
+        value: `+${formatCurrency(netLateFeePaid, cur)}`,
+        accent: netLateFeePaid > 0 ? '#DC2626' : '#047857',
+      });
+    } else if (netLateFeePaid > 0) {
       rows.push({
         label: 'ຄ່າປັບໃໝ',
-        value: `+${formatCurrency(receipt.lateFeePaid, cur)}`,
+        value: `+${formatCurrency(netLateFeePaid, cur)}`,
         accent: '#DC2626',
       });
     }
@@ -364,13 +397,40 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
                 </span>
               </div>
             )}
-            {typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0 && (
-              <div className="flex justify-between gap-4 text-[#DC2626]">
-                <span>ຄ່າປັບໃໝ</span>
-                <span className="font-num tabular-nums font-semibold">
-                  +{formatCurrency(receipt.lateFeePaid, cur)}
-                </span>
-              </div>
+            {lateFeeDiscountShown > 0 && origLateFeeShown !== undefined ? (
+              <>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#4B5563] shrink-0">ຄ່າປັບໃໝເດີມ</span>
+                  <span className="font-num tabular-nums font-medium text-[#6B7280]">
+                    +{formatCurrency(origLateFeeShown, cur)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4 text-[#047857]">
+                  <span className="shrink-0">ສ່ວນຫຼຸດຄ່າປັບໃໝ</span>
+                  <span className="font-num tabular-nums font-semibold">
+                    -{formatCurrency(lateFeeDiscountShown, cur)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#4B5563] font-medium shrink-0">ຄ່າປັບໃໝສຸດທິ</span>
+                  <span
+                    className={`font-num tabular-nums font-semibold ${
+                      netLateFeePaid > 0 ? 'text-[#DC2626]' : 'text-[#047857]'
+                    }`}
+                  >
+                    +{formatCurrency(netLateFeePaid, cur)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              netLateFeePaid > 0 && (
+                <div className="flex justify-between gap-4 text-[#DC2626]">
+                  <span>ຄ່າປັບໃໝ</span>
+                  <span className="font-num tabular-nums font-semibold">
+                    +{formatCurrency(netLateFeePaid, cur)}
+                  </span>
+                </div>
+              )
             )}
           </div>
 

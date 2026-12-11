@@ -120,22 +120,34 @@ export function LoanDetailDrawer({
         row.partialPayments.length > 0 &&
         (row.status === 'partial' || row.partialPayments.length > 1)
           ? row.partialPayments.slice(-4).map(
-              (p) => `${formatDateLao(p.timestamp)}: +${formatCurrency(p.amount, cur)}`
+              (p) =>
+                `${formatDateLao(p.timestamp)}: +${formatCurrency(p.amount, cur)}${
+                  (p.lateFeeDiscountApplied ?? 0) > 0
+                    ? ` (ຫຼຸດປັບໃໝ -${formatCurrency(p.lateFeeDiscountApplied!, cur)})`
+                    : ''
+                }`
             )
           : [];
       const hasPartialSummary = row.status === 'partial' || (paidBase > 0 && remDue > 0);
       const rowOrigInt = row.originalInterestDue ?? row.interestDue;
       const rowDiscount =
         row.interestDiscountAmount ?? Math.max(0, rowOrigInt - row.interestDue);
+      const rowLateFeePaid = row.lateFeePaid ?? 0;
+      const rowLateFeeDiscount = row.lateFeeDiscountAmount ?? 0;
+      const hasFeeSubline =
+        lateFee > 0 || rowLateFeePaid > 0 || rowLateFeeDiscount > 0;
       const extraLines = Math.max(
-        (hasPartialSummary ? 1 : 0) + historyLines.length + (lateFee > 0 ? 1 : 0),
-        rowDiscount > 0 ? 1 : 0
+        (hasPartialSummary ? 1 : 0) + historyLines.length + (hasFeeSubline ? 1 : 0),
+        (rowDiscount > 0 ? 1 : 0) + (hasFeeSubline ? 1 : 0)
       );
       const height = 58 + extraLines * 21;
       return {
         row,
         overdueDays,
         lateFee,
+        rowLateFeePaid,
+        rowLateFeeDiscount,
+        hasFeeSubline,
         paidBase,
         remDue,
         rowOrigInt,
@@ -280,7 +292,7 @@ export function LoanDetailDrawer({
     // Airy Row Cards
     let y = colHeaderTop + colHeaderH + 8;
     rowLayouts.forEach(
-      ({ row, overdueDays, lateFee, paidBase, remDue, rowOrigInt, rowDiscount, historyLines, hasPartialSummary, height: rHeight }) => {
+      ({ row, overdueDays, lateFee, rowLateFeePaid, rowLateFeeDiscount, hasFeeSubline, paidBase, remDue, rowOrigInt, rowDiscount, historyLines, hasPartialSummary, height: rHeight }) => {
         const isPaid = row.status === 'paid';
         const isPartial = row.status === 'partial';
         const isOverdue = !isPaid && (row.status === 'overdue' || overdueDays > 0);
@@ -368,11 +380,27 @@ export function LoanDetailDrawer({
         }
 
         let subY = textY + 21;
-        if (lateFee > 0) {
+        if (hasFeeSubline) {
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#DC2626';
           ctx.font = '14px Phetsarath, sans-serif';
-          ctx.fillText(`+ປັບໃໝ ${formatCurrency(lateFee, cur)}`, colX.total, subY);
+          if (lateFee > 0) {
+            ctx.fillStyle = '#DC2626';
+            const suffix =
+              rowLateFeeDiscount > 0
+                ? ` (ຫຼຸດ -${formatCurrency(rowLateFeeDiscount, cur)})`
+                : '';
+            ctx.fillText(`+ປັບໃໝ ${formatCurrency(lateFee, cur)}${suffix}`, colX.total, subY);
+          } else if (rowLateFeePaid > 0) {
+            ctx.fillStyle = '#DC2626';
+            const suffix =
+              rowLateFeeDiscount > 0
+                ? ` (ຫຼຸດ -${formatCurrency(rowLateFeeDiscount, cur)})`
+                : '';
+            ctx.fillText(`+ປັບໃໝ ${formatCurrency(rowLateFeePaid, cur)}${suffix}`, colX.total, subY);
+          } else if (rowLateFeeDiscount > 0) {
+            ctx.fillStyle = '#047857';
+            ctx.fillText(`ຫຼຸດປັບໃໝ -${formatCurrency(rowLateFeeDiscount, cur)}`, colX.total, subY);
+          }
         }
         ctx.textAlign = 'left';
         if (hasPartialSummary) {
@@ -384,7 +412,7 @@ export function LoanDetailDrawer({
             subY
           );
           subY += 21;
-        } else if (lateFee > 0) {
+        } else if (hasFeeSubline) {
           subY += 21;
         }
         for (const hLine of historyLines) {
@@ -733,6 +761,8 @@ export function LoanDetailDrawer({
                 const rowOrigInt = row.originalInterestDue ?? row.interestDue;
                 const rowDiscount =
                   row.interestDiscountAmount ?? Math.max(0, rowOrigInt - row.interestDue);
+                const rowLateFeePaid = row.lateFeePaid ?? 0;
+                const rowLateFeeDiscount = row.lateFeeDiscountAmount ?? 0;
                 const hasPaidActivity =
                   row.status === 'paid' ||
                   row.status === 'partial' ||
@@ -831,7 +861,10 @@ export function LoanDetailDrawer({
                         </div>
                       )}
 
-                      {((paidBase > 0 && row.status !== 'paid') || lateFee > 0) && (
+                      {((paidBase > 0 && row.status !== 'paid') ||
+                        lateFee > 0 ||
+                        rowLateFeePaid > 0 ||
+                        rowLateFeeDiscount > 0) && (
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums pt-0.5">
                           {paidBase > 0 && row.status !== 'paid' && (
                             <span className="text-[#B45309] font-medium">
@@ -839,11 +872,24 @@ export function LoanDetailDrawer({
                               {formatCurrency(remDue, cur)}
                             </span>
                           )}
-                          {lateFee > 0 && (
-                            <span className="text-[#DC2626] font-semibold">
-                              +ປັບໃໝ {formatCurrency(lateFee, cur)}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {lateFee > 0 ? (
+                              <span className="text-[#DC2626] font-semibold">
+                                +ປັບໃໝ {formatCurrency(lateFee, cur)}
+                              </span>
+                            ) : (
+                              rowLateFeePaid > 0 && (
+                                <span className="text-[#DC2626] font-semibold">
+                                  +ປັບໃໝ {formatCurrency(rowLateFeePaid, cur)}
+                                </span>
+                              )
+                            )}
+                            {rowLateFeeDiscount > 0 && (
+                              <span className="text-[#047857] font-semibold">
+                                ຫຼຸດປັບໃໝ -{formatCurrency(rowLateFeeDiscount, cur)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       )}
 
@@ -855,6 +901,11 @@ export function LoanDetailDrawer({
                                 <span>{formatDateLao(pmt.timestamp)}</span>
                                 <span className="font-semibold text-[#047857]">
                                   +{formatCurrency(pmt.amount, cur)}
+                                  {(pmt.lateFeeDiscountApplied ?? 0) > 0 && (
+                                    <span className="ml-1 text-[10px] font-medium text-[#047857]">
+                                      (ຫຼຸດປັບໃໝ -{formatCurrency(pmt.lateFeeDiscountApplied!, cur)})
+                                    </span>
+                                  )}
                                 </span>
                               </div>
                             ))}
@@ -942,9 +993,20 @@ export function LoanDetailDrawer({
                             ຈ່າຍ {formatCurrency(paidBase, cur)} · ຄ້າງ {formatCurrency(remDue, cur)}
                           </div>
                         )}
-                        {lateFee > 0 && (
+                        {lateFee > 0 ? (
                           <div className="text-[11px] text-[#DC2626] font-medium">
                             +ປັບໃໝ {formatCurrency(lateFee, cur)}
+                          </div>
+                        ) : (
+                          rowLateFeePaid > 0 && (
+                            <div className="text-[11px] text-[#DC2626] font-medium">
+                              +ປັບໃໝ {formatCurrency(rowLateFeePaid, cur)}
+                            </div>
+                          )
+                        )}
+                        {rowLateFeeDiscount > 0 && (
+                          <div className="text-[10px] text-[#047857] font-semibold">
+                            ຫຼຸດປັບໃໝ -{formatCurrency(rowLateFeeDiscount, cur)}
                           </div>
                         )}
                       </div>
@@ -957,6 +1019,11 @@ export function LoanDetailDrawer({
                               {row.partialPayments!.map((pmt) => (
                                 <div key={pmt.id}>
                                   {formatDateLao(pmt.timestamp)}: +{formatCurrency(pmt.amount, cur)}
+                                  {(pmt.lateFeeDiscountApplied ?? 0) > 0 && (
+                                    <span className="ml-1 text-[10px] text-[#047857] font-medium">
+                                      (ຫຼຸດປັບໃໝ -{formatCurrency(pmt.lateFeeDiscountApplied!, cur)})
+                                    </span>
+                                  )}
                                 </div>
                               ))}
                             </div>

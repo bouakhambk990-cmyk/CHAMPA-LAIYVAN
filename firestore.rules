@@ -39,8 +39,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email is string && request.auth.token.email.lower() == 'bouakham.bk990@gmail.com')
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'bouakham.bk990@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -378,7 +378,9 @@ service cloud.firestore {
                 isWorkspaceManagerOrOwner(workspaceId) ||
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
-                  'earlyPayoffClosed', 'earlyPayoffRebate', 'interestDiscountAmount',
+                  'earlyPayoffClosed', 'earlyPayoffRebate',
+                  'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
+                  'originalTotalInterest', 'interestDiscountAmount',
                   'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
                 ])
               )

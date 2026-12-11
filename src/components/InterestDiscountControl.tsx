@@ -19,6 +19,15 @@ interface InterestDiscountControlProps {
   onChangeMode: (mode: InterestDiscountMode) => void;
   onChangeValueInput: (valueInput: string) => void;
   compact?: boolean;
+  disableLabel?: string;
+  enableLabel?: string;
+  howMuchLabel?: string;
+  originalLabel?: string;
+  discountLabel?: string;
+  netLabel?: string;
+  exceedsPrefix?: string;
+  waive100Label?: string;
+  amountPlaceholder?: string;
 }
 
 function sanitizePercentInput(raw: string): string {
@@ -59,6 +68,15 @@ export function InterestDiscountControl({
   onChangeMode,
   onChangeValueInput,
   compact = false,
+  disableLabel = 'ບໍ່ຫຼຸດດອກເບ້ຍ',
+  enableLabel = 'ຫຼຸດດອກເບ້ຍ',
+  howMuchLabel = 'ຫຼຸດເທົ່າໃດ',
+  originalLabel = 'ດອກເບ້ຍເດີມ:',
+  discountLabel = 'ສ່ວນຫຼຸດດອກເບ້ຍ:',
+  netLabel = 'ດອກເບ້ຍສຸດທິ:',
+  exceedsPrefix = 'ຈຳນວນສ່ວນຫຼຸດຖືກຈຳກັດບໍ່ໃຫ້ເກີນດອກເບ້ຍເດີມ',
+  waive100Label = 'ຫຼຸດທັງໝົດ 100%',
+  amountPlaceholder,
 }: InterestDiscountControlProps) {
   const curCfg = CURRENCY_CONFIG[currency];
   const parsedValue = parseInterestDiscountInput(mode, valueInput);
@@ -122,7 +140,7 @@ export function InterestDiscountControl({
               : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
           }`}
         >
-          ບໍ່ຫຼຸດດອກເບ້ຍ
+          {disableLabel}
         </button>
         <button
           type="button"
@@ -133,14 +151,14 @@ export function InterestDiscountControl({
               : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
           }`}
         >
-          ຫຼຸດດອກເບ້ຍ
+          {enableLabel}
         </button>
       </div>
 
       {enabled && (
         <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#4B5563]">ຫຼຸດເທົ່າໃດ</span>
+            <span className="text-xs font-medium text-[#4B5563]">{howMuchLabel}</span>
             <div className="inline-flex items-center gap-1 p-0.5 bg-white/75 border border-white/90 rounded-full">
               <button
                 type="button"
@@ -176,7 +194,7 @@ export function InterestDiscountControl({
                   inputMode="numeric"
                   value={valueInput}
                   onChange={(e) => handleAmountChange(e.target.value)}
-                  placeholder={`ປ້ອນຈຳນວນສ່ວນຫຼຸດ (${curCfg.unitName})`}
+                  placeholder={amountPlaceholder ?? `ປ້ອນຈຳນວນສ່ວນຫຼຸດ (${curCfg.unitName})`}
                   className="w-full px-3.5 py-2 pr-16 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] shadow-2xs tabular-nums"
                 />
                 <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#4B5563] pointer-events-none">
@@ -195,13 +213,13 @@ export function InterestDiscountControl({
                     }
                     className="text-[#B45309] font-semibold hover:underline cursor-pointer"
                   >
-                    ຫຼຸດທັງໝົດ 100%
+                    {waive100Label}
                   </button>
                 </div>
               )}
               {exceedsMaxAmount && (
                 <p className="text-[11px] text-[#B45309] font-medium">
-                  ຈຳນວນສ່ວນຫຼຸດຖືກຈຳກັດບໍ່ໃຫ້ເກີນດອກເບ້ຍເດີມ ({formatCurrency(maxInterest, currency)})
+                  {exceedsPrefix} ({formatCurrency(maxInterest, currency)})
                 </p>
               )}
             </div>
@@ -242,15 +260,15 @@ export function InterestDiscountControl({
           {maxInterest > 0 && (
             <div className="rounded-xl bg-emerald-50/85 border border-emerald-200/80 p-2.5 space-y-1 text-xs font-num tabular-nums">
               <div className="flex items-center justify-between text-[#4B5563]">
-                <span>ດອກເບ້ຍເດີມ:</span>
+                <span>{originalLabel}</span>
                 <span>{formatCurrency(maxInterest, currency)}</span>
               </div>
               <div className="flex items-center justify-between text-[#047857] font-medium">
-                <span>ສ່ວນຫຼຸດດອກເບ້ຍ:</span>
+                <span>{discountLabel}</span>
                 <span>-{formatCurrency(discountAmount, currency)}</span>
               </div>
               <div className="flex items-center justify-between font-bold text-[#047857] pt-1 border-t border-emerald-200/80">
-                <span>ດອກເບ້ຍສຸດທິ:</span>
+                <span>{netLabel}</span>
                 <span>{formatCurrency(netInterest, currency)}</span>
               </div>
             </div>

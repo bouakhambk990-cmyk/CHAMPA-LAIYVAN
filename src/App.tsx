@@ -133,6 +133,7 @@ interface PendingPinAction {
   currency?: CurrencyCode;
   lateFee?: number;
   interestDiscount?: number;
+  lateFeeDiscount?: number;
   earlyPayoffDiscount?: EarlyPayoffDiscountConfig;
   overpaymentRule?: OverpaymentRule;
   resetScope?: ResetDataScope;
@@ -1324,7 +1325,8 @@ export default function App() {
     lateFee: number,
     paymentAmount: number,
     overpaymentRule: OverpaymentRule,
-    interestDiscount: number = 0
+    interestDiscount: number = 0,
+    lateFeeDiscount: number = 0
   ) => {
     const row = loan.schedule.find((r) => r.installmentNo === installmentNo);
     if (!row) return;
@@ -1337,6 +1339,7 @@ export default function App() {
       amount: Math.max(0, Math.round(paymentAmount)),
       lateFee,
       interestDiscount: Math.max(0, Math.round(interestDiscount)),
+      lateFeeDiscount: Math.max(0, Math.round(lateFeeDiscount)),
       overpaymentRule,
     });
   };
@@ -1453,9 +1456,6 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(updatedLoan.currency);
     const loanDocKey = getLoanDocKey(updatedLoan);
-    setLocalLoans((prev) =>
-      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
-    );
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -1471,6 +1471,25 @@ export default function App() {
       currency: loanCurrency,
       verifiedMethod: 'SYSTEM',
     };
+
+    if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+      setIsCloudBusy(true);
+      try {
+        await updateCloudLoan(activeWorkspaceId, updatedLoan, true);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ບັນທຶກການແກ້ໄຂ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
+      } finally {
+        setIsCloudBusy(false);
+      }
+    }
+
+    setLocalLoans((prev) =>
+      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
+    );
 
     if (isOfflineMode) {
       setOfflineQueue((prev) => [
@@ -1489,17 +1508,6 @@ export default function App() {
       ]);
     } else {
       setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-      if (cloudUser && activeWorkspaceId) {
-        try {
-          await updateCloudLoan(activeWorkspaceId, updatedLoan, true);
-          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-        } catch (err) {
-          const msg = formatCloudActionError(err, 'ບັນທຶກການແກ້ໄຂ');
-          setCloudError(msg);
-          showToast(msg, 'error');
-          return;
-        }
-      }
     }
 
     showToast(`ບັນທຶກການແກ້ໄຂສັນຍາ ${updatedLoan.customerName} ແລ້ວ`);
@@ -1626,11 +1634,16 @@ export default function App() {
     if (!isOfflineMode && cloudUser && activeWorkspaceId) {
       setIsCloudBusy(true);
       try {
-        await softDeleteCloudLoan(activeWorkspaceId, loanDocKey, {
-          deletedAt: nowIso,
-          deletedBy: currentOfficer.name,
-          expiresAt,
-        });
+        await softDeleteCloudLoan(
+          activeWorkspaceId,
+          loanDocKey,
+          {
+            deletedAt: nowIso,
+            deletedBy: currentOfficer.name,
+            expiresAt,
+          },
+          trashedLoan
+        );
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
       } catch (err) {
         const msg = formatCloudActionError(err, 'ຍ້າຍສັນຍາເຂົ້າຖັງຂີ້ເຫຍື້ອ');
@@ -1731,7 +1744,7 @@ export default function App() {
     if (!isOfflineMode && cloudUser && activeWorkspaceId) {
       setIsCloudBusy(true);
       try {
-        await restoreCloudLoan(activeWorkspaceId, loanDocKey);
+        await restoreCloudLoan(activeWorkspaceId, loanDocKey, restoredLoan);
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
       } catch (err) {
         const msg = formatCloudActionError(err, 'ກູ້ຄືນສັນຍາ');
@@ -1929,6 +1942,7 @@ export default function App() {
           paidPrincipal: undefined,
           paidInterest: undefined,
           lateFeePaid: undefined,
+          lateFeeDiscountAmount: undefined,
           paidAt: undefined,
           partialPayments: undefined,
         };
@@ -2051,6 +2065,7 @@ export default function App() {
       if (!targetRow) return;
       const lateFee = pendingPinAction.lateFee ?? 0;
       const interestDiscount = pendingPinAction.interestDiscount ?? 0;
+      const lateFeeDiscount = pendingPinAction.lateFeeDiscount ?? 0;
       const paymentAmount = pendingPinAction.amount;
       const overpaymentRule = pendingPinAction.overpaymentRule ?? 'next_installment';
       const loanCurrency = resolveCurrency(loan.currency);
@@ -2061,6 +2076,7 @@ export default function App() {
         paymentAmount,
         lateFee,
         interestDiscount,
+        lateFeeDiscount,
         channel,
         overpaymentRule,
         receiptNo,
@@ -2074,6 +2090,8 @@ export default function App() {
         interestPaid,
         originalInterestDueTarget,
         interestDiscountApplied,
+        originalLateFeeTarget,
+        lateFeeDiscountApplied,
         lateFeePaid,
         totalApplied,
         remainingInstallmentBalanceAfter,
@@ -2084,10 +2102,6 @@ export default function App() {
 
       const loanDocKey = getLoanDocKey(loan);
       const remainingPrincipalAfter = getRemainingPrincipal(updatedLoan);
-
-      setLocalLoans((prev) =>
-        prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
-      );
 
       const installmentLabel = isPartialPayment
         ? `ຈ່າຍບາງສ່ວນ ງວດທີ ${installmentNo}/${loan.termCount}`
@@ -2111,6 +2125,12 @@ export default function App() {
               interestDiscount: interestDiscountApplied,
             }
           : {}),
+        ...(lateFeeDiscountApplied > 0
+          ? {
+              originalLateFee: originalLateFeeTarget,
+              lateFeeDiscount: lateFeeDiscountApplied,
+            }
+          : {}),
         ...(lateFeePaid > 0 ? { lateFeePaid } : {}),
         totalPaid: totalApplied,
         remainingPrincipalAfter,
@@ -2128,6 +2148,10 @@ export default function App() {
         interestDiscountApplied > 0
           ? ` · ຫຼຸດດອກເບ້ຍ ${formatCurrency(interestDiscountApplied, loanCurrency)}`
           : '';
+      const lateFeeDiscountNote =
+        lateFeeDiscountApplied > 0
+          ? ` · ຫຼຸດຄ່າປັບໃໝ ${formatCurrency(lateFeeDiscountApplied, loanCurrency)}`
+          : '';
       const partialNote = isPartialPayment
         ? ` · ຄ້າງງວດ ${formatCurrency(remainingInstallmentBalanceAfter, loanCurrency)}`
         : excessAppliedNote
@@ -2143,13 +2167,16 @@ export default function App() {
         actionType: 'COLLECT_PAYMENT',
         loanId: loan.id,
         customerName: loan.customerName,
-        summary: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}${discountNote}${partialNote}`,
+        summary: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} ຜ່ານ${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນທະນາຄານ'}${lateFeeNote}${discountNote}${lateFeeDiscountNote}${partialNote}`,
         amount: totalApplied,
         currency: loanCurrency,
         verifiedMethod: method,
       };
 
       if (isOfflineMode) {
+        setLocalLoans((prev) =>
+          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
+        );
         setOfflineQueue((prev) => [
           {
             id: `OFF-${Date.now()}`,
@@ -2159,12 +2186,13 @@ export default function App() {
             customerName: loan.customerName,
             amount: totalApplied,
             currency: loanCurrency,
-            description: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}${discountNote}${partialNote}`,
+            description: `${isPartialPayment ? 'ຮັບຊຳລະບາງສ່ວນ' : 'ຮັບຊຳລະ'}ງວດທີ ${installmentNo} (${channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'})${lateFeeNote}${discountNote}${lateFeeDiscountNote}${partialNote}`,
             payload: {
               installmentNo,
               channel,
               paymentAmount: totalApplied,
               ...(interestDiscountApplied > 0 ? { interestDiscount: interestDiscountApplied } : {}),
+              ...(lateFeeDiscountApplied > 0 ? { lateFeeDiscount: lateFeeDiscountApplied } : {}),
               overpaymentRule,
               receipt,
               verifiedMethod: method,
@@ -2173,15 +2201,25 @@ export default function App() {
           ...prev,
         ]);
       } else {
-        setLocalAuditLogs((prev) => [auditEntry, ...prev]);
         if (cloudUser && activeWorkspaceId) {
+          setIsCloudBusy(true);
           try {
             await updateCloudLoan(activeWorkspaceId, updatedLoan);
             await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
           } catch (err) {
-            setCloudError(err instanceof Error ? err.message : String(err));
+            const msg = formatCloudActionError(err, 'ບັນທຶກການຮັບຊຳລະ');
+            setCloudError(msg);
+            showToast(msg, 'error');
+            setPendingPinAction(null);
+            return;
+          } finally {
+            setIsCloudBusy(false);
           }
         }
+        setLocalLoans((prev) =>
+          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
+        );
+        setLocalAuditLogs((prev) => [auditEntry, ...prev]);
       }
 
       setPendingPinAction(null);
@@ -2267,9 +2305,6 @@ export default function App() {
       };
 
       const loanDocKey = getLoanDocKey(loan);
-      setLocalLoans((prev) =>
-        prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
-      );
 
       const receipt: PaymentReceipt = {
         receiptNo,
@@ -2315,6 +2350,9 @@ export default function App() {
       };
 
       if (isOfflineMode) {
+        setLocalLoans((prev) =>
+          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
+        );
         setOfflineQueue((prev) => [
           {
             id: `OFF-${Date.now()}`,
@@ -2344,15 +2382,25 @@ export default function App() {
           ...prev,
         ]);
       } else {
-        setLocalAuditLogs((prev) => [auditEntry, ...prev]);
         if (cloudUser && activeWorkspaceId) {
+          setIsCloudBusy(true);
           try {
             await updateCloudLoan(activeWorkspaceId, updatedLoan);
             await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
           } catch (err) {
-            setCloudError(err instanceof Error ? err.message : String(err));
+            const msg = formatCloudActionError(err, 'ປິດບັນຊີກ່ອນກຳນົດ');
+            setCloudError(msg);
+            showToast(msg, 'error');
+            setPendingPinAction(null);
+            return;
+          } finally {
+            setIsCloudBusy(false);
           }
         }
+        setLocalLoans((prev) =>
+          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
+        );
+        setLocalAuditLogs((prev) => [auditEntry, ...prev]);
       }
 
       setPendingPinAction(null);
@@ -2495,7 +2543,8 @@ export default function App() {
     if (cloudUser && activeWorkspaceId) {
       setIsCloudBusy(true);
       try {
-        for (const item of offlineQueue) {
+        const chronologicalQueue = [...offlineQueue].reverse();
+        for (const item of chronologicalQueue) {
           const matchingLoan = localLoans.find(
             (l) => getLoanDocKey(l) === item.loanId || l.id === item.loanId
           );
@@ -2656,6 +2705,17 @@ export default function App() {
         ? interestPaid + effectiveDiscount
         : undefined;
 
+    const rowLateFeeDiscount =
+      latestPartial?.lateFeeDiscountApplied ??
+      (typeof row.lateFeeDiscountAmount === 'number' && row.lateFeeDiscountAmount > 0
+        ? row.lateFeeDiscountAmount
+        : undefined);
+    const rowOrigLateFee =
+      latestPartial?.originalLateFeeBefore ??
+      (rowLateFeeDiscount && rowLateFeeDiscount > 0
+        ? lateFeePaid + rowLateFeeDiscount
+        : undefined);
+
     setActiveReceipt({
       receiptNo,
       timestamp,
@@ -2673,6 +2733,10 @@ export default function App() {
       interestPaid,
       ...(effectiveOriginalInterest !== undefined ? { originalInterest: effectiveOriginalInterest } : {}),
       ...(effectiveDiscount && effectiveDiscount > 0 ? { interestDiscount: effectiveDiscount } : {}),
+      ...(rowOrigLateFee !== undefined ? { originalLateFee: rowOrigLateFee } : {}),
+      ...(rowLateFeeDiscount && rowLateFeeDiscount > 0
+        ? { lateFeeDiscount: rowLateFeeDiscount }
+        : {}),
       lateFeePaid: lateFeePaid > 0 ? lateFeePaid : undefined,
       rebateGiven:
         effectiveDiscount && effectiveDiscount > 0 && loan.earlyPayoffClosed

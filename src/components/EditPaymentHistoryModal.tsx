@@ -246,6 +246,7 @@ export function EditInstallmentModal({ loan, row, onClose, onSave }: EditInstall
             paidPrincipal: undefined,
             paidInterest: undefined,
             lateFeePaid: undefined,
+            lateFeeDiscountAmount: undefined,
             paidAt: undefined,
             partialPayments: undefined,
           }),
