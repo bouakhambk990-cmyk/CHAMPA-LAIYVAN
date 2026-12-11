@@ -42,6 +42,7 @@ import { TactileIconBadge } from './TactileIconBadge';
 interface LoanDetailDrawerProps {
   loan: LoanContract | null;
   currentOfficer: StaffOfficer;
+  canManage?: boolean;
   onClose: () => void;
   onCollectPayment: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
@@ -56,6 +57,7 @@ interface LoanDetailDrawerProps {
 export function LoanDetailDrawer({
   loan,
   currentOfficer,
+  canManage,
   onClose,
   onCollectPayment,
   onEarlyPayoff,
@@ -71,7 +73,7 @@ export function LoanDetailDrawer({
   if (!loan) return null;
 
   const cur = resolveCurrency(loan.currency);
-  const isAdminManager = currentOfficer.roleCode === 'manager';
+  const isAdminManager = canManage ?? currentOfficer.roleCode === 'manager';
   const showManageColumn = isAdminManager || Boolean(onOpenRowReceipt);
   const todayIso = getTodayIso();
   const next = getNextUnpaidInstallment(loan);
@@ -154,38 +156,39 @@ export function LoanDetailDrawer({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Soft Ambient Gradient Backdrop
+    // Soft Pastel Gradient Backdrop
     const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-    bgGrad.addColorStop(0, '#EEF2F8');
-    bgGrad.addColorStop(0.55, '#F4F6FA');
-    bgGrad.addColorStop(1, '#F7F3EA');
+    bgGrad.addColorStop(0, '#E0F2FE');
+    bgGrad.addColorStop(0.35, '#FEF9C3');
+    bgGrad.addColorStop(0.7, '#FFEDD5');
+    bgGrad.addColorStop(1, '#FCE7F3');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
     const blob1 = ctx.createRadialGradient(160, 120, 20, 160, 120, 320);
-    blob1.addColorStop(0, 'rgba(245, 158, 11, 0.14)');
-    blob1.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    blob1.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+    blob1.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = blob1;
     ctx.fillRect(0, 0, width, height);
 
     const blob2 = ctx.createRadialGradient(width - 140, height - 160, 20, width - 140, height - 160, 340);
-    blob2.addColorStop(0, 'rgba(56, 189, 248, 0.12)');
-    blob2.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    blob2.addColorStop(0, 'rgba(244, 114, 182, 0.12)');
+    blob2.addColorStop(1, 'rgba(244, 114, 182, 0)');
     ctx.fillStyle = blob2;
     ctx.fillRect(0, 0, width, height);
 
-    // Translucent Glass Header Card
+    // Header Card
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.10)';
+    ctx.shadowColor = 'rgba(24, 24, 27, 0.08)';
     ctx.shadowBlur = 26;
     ctx.shadowOffsetY = 10;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
     ctx.beginPath();
     ctx.roundRect(pad, pad, cardW, headerCardH, 24);
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(pad, pad, cardW, headerCardH, 24);
@@ -196,7 +199,7 @@ export function LoanDetailDrawer({
 
     const textStartX = pad + 118;
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#92400E';
+    ctx.fillStyle = '#B45309';
     ctx.font = 'bold 19px Phetsarath, sans-serif';
     ctx.fillText('ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN) · ຕາຕະລາງຜ່ອນຊຳລະ', textStartX, pad + 48);
 
@@ -204,7 +207,7 @@ export function LoanDetailDrawer({
     ctx.font = 'bold 30px Phetsarath, sans-serif';
     ctx.fillText(loan.customerName, textStartX, pad + 88);
 
-    ctx.fillStyle = '#52525B';
+    ctx.fillStyle = '#4B5563';
     ctx.font = '18px Phetsarath, sans-serif';
     const pngHeaderMeta = [
       `ສັນຍາ: ${loan.id}`,
@@ -223,7 +226,7 @@ export function LoanDetailDrawer({
       pad + 168
     );
 
-    ctx.fillStyle = '#71717A';
+    ctx.fillStyle = '#4B5563';
     ctx.font = '16px Phetsarath, sans-serif';
     ctx.fillText(
       `ດອກເບ້ຍ: ${loan.monthlyInterestRate}% (${loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})   ·   ຄວາມຖີ່: ${frequencyShortLabel}   ·   ເລີ່ມ: ${formatDateLao(loan.startDate)}`,
@@ -256,13 +259,13 @@ export function LoanDetailDrawer({
     ctx.beginPath();
     ctx.roundRect(pad, colHeaderTop, cardW, colHeaderH, 14);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(228, 228, 231, 0.9)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(pad, colHeaderTop, cardW, colHeaderH, 14);
     ctx.stroke();
 
-    ctx.fillStyle = '#52525B';
+    ctx.fillStyle = '#4B5563';
     ctx.font = 'bold 16px Phetsarath, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('ງວດ', colX.no, colHeaderTop + 28);
@@ -274,7 +277,7 @@ export function LoanDetailDrawer({
     ctx.textAlign = 'left';
     ctx.fillText('ສະຖານະ / ຈ່າຍຍ່ອຍ', colX.status, colHeaderTop + 28);
 
-    // Airy Glass Row Cards
+    // Airy Row Cards
     let y = colHeaderTop + colHeaderH + 8;
     rowLayouts.forEach(
       ({ row, overdueDays, lateFee, paidBase, remDue, rowOrigInt, rowDiscount, historyLines, hasPartialSummary, height: rHeight }) => {
@@ -283,15 +286,15 @@ export function LoanDetailDrawer({
         const isOverdue = !isPaid && (row.status === 'overdue' || overdueDays > 0);
 
         ctx.save();
-        ctx.shadowColor = 'rgba(15, 23, 42, 0.05)';
+        ctx.shadowColor = 'rgba(24, 24, 27, 0.04)';
         ctx.shadowBlur = 12;
         ctx.shadowOffsetY = 4;
         ctx.fillStyle = isPaid
-          ? 'rgba(236, 253, 245, 0.92)'
+          ? '#ECFDF5'
           : isPartial
-            ? 'rgba(255, 251, 235, 0.94)'
+            ? '#FFFBEB'
             : isOverdue
-              ? 'rgba(254, 242, 242, 0.92)'
+              ? '#FEF2F2'
               : 'rgba(255, 255, 255, 0.88)';
         ctx.beginPath();
         ctx.roundRect(pad, y, cardW, rHeight, 16);
@@ -299,12 +302,12 @@ export function LoanDetailDrawer({
         ctx.restore();
 
         ctx.strokeStyle = isPaid
-          ? 'rgba(167, 243, 208, 0.95)'
+          ? '#A7F3D0'
           : isPartial
-            ? 'rgba(253, 230, 138, 0.95)'
+            ? '#FDE68A'
             : isOverdue
-              ? 'rgba(254, 202, 202, 0.95)'
-              : 'rgba(255, 255, 255, 0.95)';
+              ? '#FECACA'
+              : '#E4E4E7';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.roundRect(pad, y, cardW, rHeight, 16);
@@ -316,7 +319,7 @@ export function LoanDetailDrawer({
         ctx.font = 'bold 17px monospace';
         ctx.fillText(`#${row.installmentNo}`, colX.no, textY);
 
-        ctx.fillStyle = '#52525B';
+        ctx.fillStyle = '#4B5563';
         ctx.font = '17px Phetsarath, sans-serif';
         ctx.fillText(formatDateLao(row.dueDate), colX.due, textY);
 
@@ -328,7 +331,7 @@ export function LoanDetailDrawer({
         ctx.fillStyle = '#047857';
         ctx.fillText(formatCurrency(row.interestDue, cur), colX.interest, textY);
         if (rowDiscount > 0) {
-          ctx.fillStyle = '#52525B';
+          ctx.fillStyle = '#4B5563';
           ctx.font = '12px Phetsarath, sans-serif';
           ctx.fillText(
             `ເດີມ ${formatCurrency(rowOrigInt, cur)} (ຫຼຸດ -${formatCurrency(rowDiscount, cur)})`,
@@ -337,7 +340,7 @@ export function LoanDetailDrawer({
           );
         }
 
-        ctx.fillStyle = lateFee > 0 ? '#B91C1C' : '#18181B';
+        ctx.fillStyle = lateFee > 0 ? '#DC2626' : '#18181B';
         ctx.font = 'bold 17px Phetsarath, sans-serif';
         ctx.fillText(formatCurrency(row.totalDue, cur), colX.total, textY);
 
@@ -347,7 +350,7 @@ export function LoanDetailDrawer({
           ctx.font = 'bold 17px Phetsarath, sans-serif';
           ctx.fillText('ຈ່າຍແລ້ວ', colX.status, textY);
         } else if (isPartial) {
-          ctx.fillStyle = overdueDays > 0 ? '#B91C1C' : '#B45309';
+          ctx.fillStyle = overdueDays > 0 ? '#DC2626' : '#B45309';
           ctx.font = 'bold 17px Phetsarath, sans-serif';
           ctx.fillText(
             overdueDays > 0 ? `ຈ່າຍບາງສ່ວນ (ກາຍ ${overdueDays} ວັນ)` : 'ຈ່າຍບາງສ່ວນ',
@@ -355,11 +358,11 @@ export function LoanDetailDrawer({
             textY
           );
         } else if (isOverdue) {
-          ctx.fillStyle = '#B91C1C';
+          ctx.fillStyle = '#DC2626';
           ctx.font = 'bold 17px Phetsarath, sans-serif';
           ctx.fillText(`ກາຍກຳນົດ ${overdueDays} ວັນ`, colX.status, textY);
         } else {
-          ctx.fillStyle = '#71717A';
+          ctx.fillStyle = '#6B7280';
           ctx.font = '17px Phetsarath, sans-serif';
           ctx.fillText('ລໍຖ້າຊຳລະ', colX.status, textY);
         }
@@ -367,13 +370,13 @@ export function LoanDetailDrawer({
         let subY = textY + 21;
         if (lateFee > 0) {
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#B91C1C';
+          ctx.fillStyle = '#DC2626';
           ctx.font = '14px Phetsarath, sans-serif';
           ctx.fillText(`+ປັບໃໝ ${formatCurrency(lateFee, cur)}`, colX.total, subY);
         }
         ctx.textAlign = 'left';
         if (hasPartialSummary) {
-          ctx.fillStyle = '#52525B';
+          ctx.fillStyle = '#4B5563';
           ctx.font = '14px Phetsarath, sans-serif';
           ctx.fillText(
             `ຈ່າຍແລ້ວ ${formatCurrency(paidBase, cur)} · ຄ້າງ ${formatCurrency(remDue, cur)}`,
@@ -385,7 +388,7 @@ export function LoanDetailDrawer({
           subY += 21;
         }
         for (const hLine of historyLines) {
-          ctx.fillStyle = '#71717A';
+          ctx.fillStyle = '#6B7280';
           ctx.font = '13px Phetsarath, sans-serif';
           ctx.fillText(hLine, colX.status, subY);
           subY += 20;
@@ -396,7 +399,7 @@ export function LoanDetailDrawer({
     );
 
     // Footer summary
-    ctx.strokeStyle = 'rgba(161, 161, 170, 0.35)';
+    ctx.strokeStyle = '#D4D4D8';
     ctx.lineWidth = 1;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
@@ -405,7 +408,7 @@ export function LoanDetailDrawer({
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#52525B';
+    ctx.fillStyle = '#4B5563';
     ctx.font = '16px Phetsarath, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(
@@ -433,39 +436,36 @@ export function LoanDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center sm:items-stretch justify-center sm:justify-end bg-zinc-950/35 backdrop-blur-sm p-2 sm:p-0"
+      className="fixed inset-0 z-40 flex items-center sm:items-stretch justify-center sm:justify-end bg-zinc-900/40 backdrop-blur-sm p-2 sm:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-loan-title"
     >
-      <div className="w-[96vw] sm:w-full max-w-3xl bg-white/88 backdrop-blur-xl max-h-[92vh] sm:max-h-none sm:h-full flex flex-col rounded-3xl sm:rounded-none border border-white/90 sm:border-0 sm:border-l sm:border-white/90 shadow-2xl overflow-hidden">
-        {/* Clean Glass Contract Header */}
-        <div className="p-4 sm:px-6 sm:py-4 bg-white/75 backdrop-blur-md border-b border-zinc-200/60 space-y-3 shrink-0">
+      <div className="w-[96vw] sm:w-full max-w-3xl bg-white/88 backdrop-blur-2xl max-h-[92vh] sm:max-h-none sm:h-full flex flex-col rounded-3xl sm:rounded-none border border-white/90 sm:border-0 sm:border-l sm:border-white/90 shadow-2xl overflow-hidden">
+        {/* Clean Frosted Header */}
+        <div className="p-4 sm:px-6 sm:py-5 bg-white/75 backdrop-blur-md border-b border-zinc-200/70 space-y-3 shrink-0">
           {/* Top Row: App Logo + Customer Name + Close Button */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
               <ChampaLogo size={42} className="mt-0.5 shrink-0" />
-              <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <h2
                     id="drawer-loan-title"
-                    className="text-lg sm:text-xl font-bold text-zinc-900 leading-snug break-words"
+                    className="text-lg sm:text-xl font-bold text-[#18181B] leading-snug break-words"
                   >
                     {loan.customerName}
                   </h2>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-zinc-900/5 border border-zinc-900/10 text-xs font-num font-semibold text-zinc-800 whitespace-nowrap shrink-0">
-                    {loan.id}
+                  <span className="text-xs font-num font-semibold text-[#B45309] whitespace-nowrap shrink-0">
+                    · {loan.id}
                   </span>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-xs font-semibold text-amber-800 whitespace-nowrap shrink-0">
-                    {CURRENCY_CONFIG[cur].label}
-                  </span>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/80 border border-zinc-200/80 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0">
-                    {frequencyShortLabel}
+                  <span className="text-xs font-semibold text-[#4B5563] whitespace-nowrap shrink-0">
+                    · {CURRENCY_CONFIG[cur].label} · {frequencyShortLabel}
                   </span>
                 </div>
 
                 {/* Metadata Row: Only filled Address/Phone + Status */}
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] text-zinc-600">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] text-[#4B5563]">
                   {addressDisplay && (
                     <>
                       <span className="break-words">{addressDisplay}</span>
@@ -474,7 +474,7 @@ export function LoanDetailDrawer({
                   )}
                   {phoneDisplay && (
                     <>
-                      <span className="font-num font-medium text-zinc-800 whitespace-nowrap shrink-0">
+                      <span className="font-num font-medium text-[#18181B] whitespace-nowrap shrink-0">
                         {phoneDisplay}
                       </span>
                       <span className="text-zinc-300" aria-hidden="true">·</span>
@@ -491,19 +491,19 @@ export function LoanDetailDrawer({
               type="button"
               onClick={onClose}
               aria-label="ປິດລາຍລະອຽດ"
-              className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/70 border border-white/80 text-zinc-500 hover:text-zinc-900 hover:bg-white cursor-pointer shrink-0 shadow-xs"
+              className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#4B5563] hover:text-[#18181B] hover:bg-white cursor-pointer shrink-0 shadow-xs"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Dedicated Action Toolbar Row (Glass Pills) */}
+          {/* Dedicated Action Toolbar Row */}
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {isAdminManager && onEditLoan && (
               <button
                 type="button"
                 onClick={() => onEditLoan(loan)}
-                className="btn-tactile min-h-[44px] px-3.5 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 border border-blue-500/20 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="btn-tactile min-h-[44px] px-3.5 py-2 bg-sky-50/90 hover:bg-sky-100/90 text-[#0369A1] border border-sky-200/80 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>ແກ້ໄຂ</span>
@@ -513,7 +513,7 @@ export function LoanDetailDrawer({
               <button
                 type="button"
                 onClick={() => onDeleteLoan(loan)}
-                className="btn-tactile min-h-[44px] px-3.5 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-700 border border-red-500/20 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="btn-tactile min-h-[44px] px-3.5 py-2 bg-red-50/90 hover:bg-red-100/90 text-[#DC2626] border border-red-200/80 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>ລຶບ</span>
@@ -522,24 +522,24 @@ export function LoanDetailDrawer({
             <button
               type="button"
               onClick={() => onPrintContract(loan)}
-              className="btn-tactile min-h-[44px] px-3.5 py-2 bg-white/75 hover:bg-white text-zinc-800 border border-zinc-200/80 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs"
+              className="btn-tactile min-h-[44px] px-3.5 py-2 bg-white/85 hover:bg-white text-[#18181B] border border-white/90 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs"
             >
-              <Printer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Printer className="w-3.5 h-3.5 text-[#4B5563] shrink-0" aria-hidden="true" />
               <span>ພິມສັນຍາ</span>
             </button>
             <button
               type="button"
               onClick={handleExportSchedulePng}
-              className="btn-tactile min-h-[44px] px-3.5 py-2 bg-amber-500/12 hover:bg-amber-500/22 text-amber-900 border border-amber-500/25 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="btn-tactile min-h-[44px] px-3.5 py-2 bg-amber-50/90 hover:bg-amber-100/90 text-[#B45309] border border-amber-200/80 text-xs sm:text-[13px] font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               {savedPng ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                  <Check className="w-3.5 h-3.5 text-[#047857] shrink-0" aria-hidden="true" />
                   <span>ບັນທຶກຮູບ PNG ແລ້ວ</span>
                 </>
               ) : (
                 <>
-                  <Download className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                  <Download className="w-3.5 h-3.5 text-[#B45309] shrink-0" aria-hidden="true" />
                   <span>ບັນທຶກຮູບ PNG</span>
                 </>
               )}
@@ -548,33 +548,33 @@ export function LoanDetailDrawer({
         </div>
 
         {/* Unified Smooth Vertical Scroll Content: Summary Cards + Schedule Card */}
-        <div className="flex-1 overflow-y-auto overscroll-contain bg-slate-100/40 p-3.5 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {/* Balanced Financial Overview & Risk Card */}
-          <div className="glass-surface rounded-3xl p-4 space-y-3.5">
+          <div className="glass-surface rounded-3xl p-4 sm:p-5 space-y-3.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white/60 border border-white/65 border-t-white/95 border-l-white/95 rounded-2xl p-2.5 min-w-0 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]">
-                <div className="text-[11px] sm:text-xs text-zinc-500">ວົງເງິນກູ້</div>
-                <div className="font-num font-bold text-sm sm:text-base text-zinc-900 mt-0.5 tabular-nums break-words">
+              <div className="bg-white/55 border border-white/85 rounded-2xl p-3 min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#4B5563]">ວົງເງິນກູ້</div>
+                <div className="font-num font-bold text-sm sm:text-base text-[#18181B] mt-0.5 tabular-nums break-words">
                   {formatCurrency(loan.principalAmount, cur)}
                 </div>
               </div>
-              <div className="bg-sky-500/12 border border-sky-400/25 border-t-white/80 border-l-white/80 rounded-2xl p-2.5 min-w-0 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]">
-                <div className="text-[11px] sm:text-xs text-sky-800">ຕົ້ນທຶນຄົງຄ້າງ</div>
-                <div className="font-num font-bold text-sm sm:text-base text-sky-900 mt-0.5 tabular-nums break-words">
+              <div className="bg-amber-50/85 border border-amber-200/80 rounded-2xl p-3 min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#B45309]">ຕົ້ນທຶນຄົງຄ້າງ</div>
+                <div className="font-num font-bold text-sm sm:text-base text-[#B45309] mt-0.5 tabular-nums break-words">
                   {formatCurrency(remPrincipal, cur)}
                 </div>
               </div>
-              <div className="bg-emerald-500/12 border border-emerald-400/25 border-t-white/80 border-l-white/80 rounded-2xl p-2.5 min-w-0 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]">
-                <div className="text-[11px] sm:text-xs text-emerald-800">ດອກເບ້ຍຮັບແລ້ວ</div>
-                <div className="font-num font-bold text-sm sm:text-base text-emerald-800 mt-0.5 tabular-nums break-words">
+              <div className="bg-emerald-50/85 border border-emerald-200/80 rounded-2xl p-3 min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#047857]">ດອກເບ້ຍຮັບແລ້ວ</div>
+                <div className="font-num font-bold text-sm sm:text-base text-[#047857] mt-0.5 tabular-nums break-words">
                   {formatCurrency(loan.totalInterestPaid, cur)}
                 </div>
               </div>
-              <div className="bg-white/60 border border-white/65 border-t-white/95 border-l-white/95 rounded-2xl p-2.5 min-w-0 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]">
-                <div className="text-[11px] sm:text-xs text-zinc-500">ອັດຕາດອກເບ້ຍ</div>
-                <div className="font-num font-bold text-sm text-zinc-900 mt-0.5 tabular-nums leading-snug">
+              <div className="bg-white/55 border border-white/85 rounded-2xl p-3 min-w-0">
+                <div className="text-[11px] sm:text-xs text-[#4B5563]">ອັດຕາດອກເບ້ຍ</div>
+                <div className="font-num font-bold text-sm text-[#18181B] mt-0.5 tabular-nums leading-snug">
                   {loan.monthlyInterestRate}%{' '}
-                  <span className="text-xs font-normal text-zinc-600">
+                  <span className="text-xs font-normal text-[#4B5563]">
                     ({loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນ'})
                   </span>
                 </div>
@@ -582,22 +582,22 @@ export function LoanDetailDrawer({
             </div>
 
             {hasInterestDiscount && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-emerald-500/8 border border-emerald-500/20 rounded-2xl p-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-emerald-50/85 border border-emerald-200/80 rounded-2xl p-3 text-xs">
                 <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-zinc-600">ດອກເບ້ຍເດີມ</span>
-                  <span className="font-num tabular-nums font-semibold text-zinc-900">
+                  <span className="text-[#4B5563]">ດອກເບ້ຍເດີມ</span>
+                  <span className="font-num tabular-nums font-semibold text-[#18181B]">
                     {formatCurrency(interestSummary.originalTotalInterest, cur)}
                   </span>
                 </div>
                 <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-emerald-800">ສ່ວນຫຼຸດດອກເບ້ຍ</span>
-                  <span className="font-num tabular-nums font-bold text-emerald-700">
+                  <span className="text-[#047857]">ສ່ວນຫຼຸດດອກເບ້ຍ</span>
+                  <span className="font-num tabular-nums font-bold text-[#047857]">
                     -{formatCurrency(interestSummary.discountAmount, cur)}
                   </span>
                 </div>
                 <div className="flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-zinc-700">ດອກເບ້ຍສຸດທິ</span>
-                  <span className="font-num tabular-nums font-bold text-emerald-800">
+                  <span className="text-[#4B5563]">ດອກເບ້ຍສຸດທິ</span>
+                  <span className="font-num tabular-nums font-bold text-[#047857]">
                     {formatCurrency(interestSummary.netTotalInterest, cur)}
                   </span>
                 </div>
@@ -612,36 +612,36 @@ export function LoanDetailDrawer({
                 } gap-2.5 text-xs`}
               >
                 {showCreditCard && loan.creditAnalysis && (
-                  <div className="bg-white/55 border border-white/80 rounded-xl p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 font-semibold text-zinc-900">
+                  <div className="bg-white/55 border border-white/85 rounded-xl p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 font-semibold text-[#18181B]">
                       <span className="inline-flex items-center gap-2">
                         <TactileIconBadge icon={ShieldCheck} tone="amber" size="xs" rounded="lg" />
                         <span>ການປະເມີນຄວາມສ່ຽງ</span>
                       </span>
-                      <span className="font-num text-amber-800 whitespace-nowrap">
+                      <span className="font-num text-[#B45309] whitespace-nowrap">
                         ເກຣດ {loan.creditAnalysis.riskGrade} ({loan.creditAnalysis.creditScore}/100)
                       </span>
                     </div>
-                    <div className="text-zinc-600 font-num leading-relaxed">
+                    <div className="text-[#4B5563] font-num leading-relaxed">
                       DTI: {loan.creditAnalysis.dtiRatio}% · ລາຍຮັບ {formatCurrency(loan.creditAnalysis.monthlyIncome, cur)}/ເດືອນ
                     </div>
                   </div>
                 )}
 
                 {showCollateralCard && loan.collateral && (
-                  <div className="bg-white/55 border border-white/80 rounded-xl p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 font-semibold text-zinc-900">
+                  <div className="bg-white/55 border border-white/85 rounded-xl p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 font-semibold text-[#18181B]">
                       <span className="inline-flex items-center gap-2">
-                        <TactileIconBadge icon={Landmark} tone="blue" size="xs" rounded="lg" />
+                        <TactileIconBadge icon={Landmark} tone="emerald" size="xs" rounded="lg" />
                         <span>ຫຼັກຊັບຄ້ຳປະກັນ</span>
                       </span>
                       {loan.collateral.estimatedValue > 0 && (
-                        <span className="font-num text-zinc-700 whitespace-nowrap">
+                        <span className="font-num text-[#4B5563] whitespace-nowrap">
                           LTV {loan.collateral.ltvRatio}%
                         </span>
                       )}
                     </div>
-                    <div className="text-zinc-600 break-words leading-relaxed" title={loan.collateral.description}>
+                    <div className="text-[#4B5563] break-words leading-relaxed" title={loan.collateral.description}>
                       {COLLATERAL_LABELS[loan.collateral.type]} · {loan.collateral.description}
                     </div>
                   </div>
@@ -650,27 +650,27 @@ export function LoanDetailDrawer({
             )}
 
             {/* Start Date, Penalty & Progress Bar (No user/staff names) */}
-            <div className="pt-2 border-t border-zinc-200/60 space-y-2.5">
+            <div className="pt-2 border-t border-zinc-200/70 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-                <div className="flex items-center gap-2 font-medium text-zinc-800 whitespace-nowrap">
+                <div className="flex items-center gap-2 font-medium text-[#18181B] whitespace-nowrap">
                   <TactileIconBadge icon={CalendarDays} tone="amber" size="xs" rounded="lg" />
                   <span>ວັນທີເລີ່ມສັນຍາ: <span className="font-num">{formatDateLao(loan.startDate)}</span></span>
                 </div>
-                <div className="text-zinc-600 font-num whitespace-nowrap">
-                  ຄ່າປັບໃໝຊັກຊ້າ: <span className="font-semibold text-zinc-900">{penaltyText}</span>
+                <div className="text-[#4B5563] font-num whitespace-nowrap">
+                  ຄ່າປັບໃໝຊັກຊ້າ: <span className="font-semibold text-[#18181B]">{penaltyText}</span>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-zinc-600">
+                <div className="flex items-center justify-between text-xs text-[#4B5563]">
                   <span className="font-medium">ຄວາມຄືບໜ້າການຜ່ອນຊຳລະ</span>
-                  <span className="font-num font-semibold text-zinc-900 whitespace-nowrap">
+                  <span className="font-num font-semibold text-[#047857] whitespace-nowrap">
                     {paidCount} / {loan.termCount} ງວດ ({progressPct}%)
                   </span>
                 </div>
-                <div className="w-full h-2.5 bg-zinc-900/10 rounded-full overflow-hidden">
+                <div className="w-full h-2.5 bg-zinc-200/70 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-amber-600 transition-all duration-300 rounded-full"
+                    className="h-full bg-[#059669] transition-all duration-300 rounded-full"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -678,23 +678,23 @@ export function LoanDetailDrawer({
             </div>
           </div>
 
-          {/* Schedule Glass Row Cards (Zero Mobile Horizontal Overflow) */}
+          {/* Schedule Row Cards (Zero Mobile Horizontal Overflow) */}
           <div className="glass-surface rounded-3xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-zinc-200/60 bg-white/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="px-4 py-3.5 border-b border-zinc-200/70 bg-white/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <TactileIconBadge icon={CalendarDays} tone="amber" size="sm" />
-                <h3 className="text-sm sm:text-base font-bold text-zinc-900">
+                <h3 className="text-sm sm:text-base font-bold text-[#18181B]">
                   ຕາຕະລາງຜ່ອນຊຳລະ
                 </h3>
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/12 border border-amber-500/20 text-xs font-num font-semibold text-amber-800 whitespace-nowrap tabular-nums">
-                  {loan.schedule.length} ງວດ · {frequencyShortLabel}
+                <span className="text-xs font-num font-semibold text-[#B45309] whitespace-nowrap tabular-nums">
+                  · {loan.schedule.length} ງວດ · {frequencyShortLabel}
                 </span>
               </div>
 
               <button
                 type="button"
                 onClick={handleExportSchedulePng}
-                className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 shadow-sm"
+                className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 shadow-sm"
               >
                 {savedPng ? (
                   <>
@@ -703,7 +703,7 @@ export function LoanDetailDrawer({
                   </>
                 ) : (
                   <>
-                    <Download className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                    <Download className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
                     <span>ບັນທຶກຕາຕະລາງ PNG</span>
                   </>
                 )}
@@ -712,7 +712,7 @@ export function LoanDetailDrawer({
 
             <div className="p-3 sm:p-4 space-y-2.5">
               {/* Desktop Column Header */}
-              <div className="hidden md:grid md:grid-cols-12 gap-2 px-3.5 pb-0.5 text-[11px] font-semibold text-zinc-500">
+              <div className="hidden md:grid md:grid-cols-12 gap-2 px-3.5 pb-0.5 text-[11px] font-semibold text-[#4B5563]">
                 <div className="col-span-1">ງວດ</div>
                 <div className="col-span-2">ວັນກຳນົດ</div>
                 <div className="col-span-3 text-right">ຍອດຕ້ອງຈ່າຍ (ຕົ້ນ / ດອກ)</div>
@@ -743,33 +743,33 @@ export function LoanDetailDrawer({
 
                 const rowToneClass =
                   row.status === 'paid'
-                    ? 'bg-emerald-500/8 border-emerald-500/20 border-t-white/90 border-l-white/90'
+                    ? 'bg-emerald-50/85 border-emerald-200/80'
                     : row.status === 'partial'
-                      ? 'bg-amber-500/10 border-amber-500/25 border-t-white/90 border-l-white/90'
+                      ? 'bg-amber-50/85 border-amber-200/80'
                       : isOverdue
-                        ? 'bg-red-500/8 border-red-500/20 border-t-white/90 border-l-white/90'
-                        : 'bg-white/55 border-white/65 border-t-white/95 border-l-white/95';
+                        ? 'bg-red-50/85 border-red-200/80'
+                        : 'bg-white/65 border-white/90';
 
                 const statusBadge =
                   row.status === 'paid' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 text-[11px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-[#047857] text-[11px] font-semibold whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>ຈ່າຍແລ້ວ</span>
                     </span>
                   ) : row.status === 'partial' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 text-[11px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-[#B45309] text-[11px] font-semibold whitespace-nowrap">
                       <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>
                         ຈ່າຍບາງສ່ວນ{overdueDays > 0 ? ` · ກາຍ ${overdueDays} ວັນ` : ''}
                       </span>
                     </span>
                   ) : isOverdue ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/12 text-red-700 text-[11px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-[#DC2626] text-[11px] font-semibold whitespace-nowrap">
                       <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>ກາຍ {overdueDays} ວັນ</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-900/5 text-zinc-600 text-[11px] font-medium whitespace-nowrap">
+                    <span className="text-[#6B7280] text-[11px] font-medium whitespace-nowrap">
                       ລໍຖ້າ
                     </span>
                   );
@@ -782,38 +782,38 @@ export function LoanDetailDrawer({
                 return (
                   <div
                     key={row.installmentNo}
-                    className={`glass-card-hover rounded-2xl border p-3 sm:px-3.5 sm:py-3 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.85)] ${rowToneClass}`}
+                    className={`glass-card-hover rounded-2xl border p-3 sm:px-3.5 sm:py-3 ${rowToneClass}`}
                   >
                     {/* Mobile Compact Card Layout */}
                     <div className="md:hidden space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-900/6 text-xs font-num tabular-nums font-bold text-zinc-900">
+                          <span className="text-xs font-num tabular-nums font-bold text-[#18181B]">
                             #{row.installmentNo}
                           </span>
-                          <span className="text-xs font-num tabular-nums text-zinc-600">
+                          <span className="text-xs font-num tabular-nums text-[#4B5563]">
                             {formatDateLao(row.dueDate)}
                           </span>
                         </div>
-                        <span className="text-sm font-bold font-num tabular-nums text-zinc-900 whitespace-nowrap">
+                        <span className="text-sm font-bold font-num tabular-nums text-[#18181B] whitespace-nowrap">
                           {formatCurrency(row.totalDue, cur)}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] text-zinc-500 font-num tabular-nums">
+                        <span className="text-[11px] text-[#4B5563] font-num tabular-nums">
                           ຕົ້ນ {formatCurrency(row.principalDue, cur)} ·{' '}
                           {rowDiscount > 0 ? (
                             <>
                               ດອກສຸດທິ{' '}
-                              <span className="text-emerald-700 font-semibold">
+                              <span className="text-[#047857] font-semibold">
                                 {formatCurrency(row.interestDue, cur)}
                               </span>
                             </>
                           ) : (
                             <>
                               ດອກ{' '}
-                              <span className="text-emerald-700 font-medium">
+                              <span className="text-[#047857] font-medium">
                                 {formatCurrency(row.interestDue, cur)}
                               </span>
                             </>
@@ -823,9 +823,9 @@ export function LoanDetailDrawer({
                       </div>
 
                       {rowDiscount > 0 && (
-                        <div className="text-[11px] text-zinc-500 font-num tabular-nums">
+                        <div className="text-[11px] text-[#4B5563] font-num tabular-nums">
                           ດອກເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
-                          <span className="text-emerald-700 font-semibold">
+                          <span className="text-[#047857] font-semibold">
                             -{formatCurrency(rowDiscount, cur)}
                           </span>
                         </div>
@@ -834,13 +834,13 @@ export function LoanDetailDrawer({
                       {((paidBase > 0 && row.status !== 'paid') || lateFee > 0) && (
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums pt-0.5">
                           {paidBase > 0 && row.status !== 'paid' && (
-                            <span className="text-amber-800 font-medium">
+                            <span className="text-[#B45309] font-medium">
                               ຈ່າຍແລ້ວ {formatCurrency(paidBase, cur)} · ຄ້າງ{' '}
                               {formatCurrency(remDue, cur)}
                             </span>
                           )}
                           {lateFee > 0 && (
-                            <span className="text-red-700 font-semibold">
+                            <span className="text-[#DC2626] font-semibold">
                               +ປັບໃໝ {formatCurrency(lateFee, cur)}
                             </span>
                           )}
@@ -849,11 +849,11 @@ export function LoanDetailDrawer({
 
                       {hasPartialPayments &&
                         (row.status === 'partial' || row.partialPayments!.length > 1) && (
-                          <div className="rounded-xl bg-white/60 border border-white/80 px-2.5 py-1.5 space-y-0.5 text-[11px] text-zinc-600 font-num tabular-nums">
+                          <div className="rounded-xl bg-white/80 border border-white/90 px-2.5 py-1.5 space-y-0.5 text-[11px] text-[#4B5563] font-num tabular-nums">
                             {row.partialPayments!.map((pmt) => (
                               <div key={pmt.id} className="flex items-center justify-between gap-2">
                                 <span>{formatDateLao(pmt.timestamp)}</span>
-                                <span className="font-semibold text-emerald-700">
+                                <span className="font-semibold text-[#047857]">
                                   +{formatCurrency(pmt.amount, cur)}
                                 </span>
                               </div>
@@ -862,12 +862,12 @@ export function LoanDetailDrawer({
                         )}
 
                       {hasActionButtons && (
-                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200/50">
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200/70">
                           {showReceiptBtn && (
                             <button
                               type="button"
                               onClick={() => onOpenRowReceipt!(loan, row)}
-                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-amber-900 bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/25 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-[#B45309] bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/80 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <ReceiptText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ໃບບິນ</span>
@@ -877,7 +877,7 @@ export function LoanDetailDrawer({
                             <button
                               type="button"
                               onClick={() => onEditInstallment!(loan, row)}
-                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ແກ້ໄຂ</span>
@@ -887,7 +887,7 @@ export function LoanDetailDrawer({
                             <button
                               type="button"
                               onClick={() => onDeleteInstallmentPayment!(loan, row)}
-                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-red-700 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="btn-tactile flex-1 min-h-[44px] px-3 py-1.5 text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ລຶບ</span>
@@ -897,53 +897,53 @@ export function LoanDetailDrawer({
                       )}
                     </div>
 
-                    {/* Desktop Airy Glass Row Layout */}
+                    {/* Desktop Airy Row Layout */}
                     <div className="hidden md:grid md:grid-cols-12 gap-2 items-center text-xs sm:text-[13px]">
-                      <div className="col-span-1 font-num tabular-nums font-bold text-zinc-900">
+                      <div className="col-span-1 font-num tabular-nums font-bold text-[#18181B]">
                         #{row.installmentNo}
                       </div>
 
-                      <div className="col-span-2 font-num tabular-nums text-zinc-600 whitespace-nowrap">
+                      <div className="col-span-2 font-num tabular-nums text-[#4B5563] whitespace-nowrap">
                         {formatDateLao(row.dueDate)}
                       </div>
 
                       <div className="col-span-3 text-right font-num tabular-nums">
-                        <div className="font-bold text-zinc-900">
+                        <div className="font-bold text-[#18181B]">
                           {formatCurrency(row.totalDue, cur)}
                         </div>
-                        <div className="text-[11px] text-zinc-500">
+                        <div className="text-[11px] text-[#4B5563]">
                           ຕົ້ນ {formatCurrency(row.principalDue, cur)} ·{' '}
                           {rowDiscount > 0 ? (
                             <>
                               ດອກສຸດທິ{' '}
-                              <span className="text-emerald-700 font-semibold">
+                              <span className="text-[#047857] font-semibold">
                                 {formatCurrency(row.interestDue, cur)}
                               </span>
                             </>
                           ) : (
                             <>
                               ດອກ{' '}
-                              <span className="text-emerald-700">
+                              <span className="text-[#047857]">
                                 {formatCurrency(row.interestDue, cur)}
                               </span>
                             </>
                           )}
                         </div>
                         {rowDiscount > 0 && (
-                          <div className="text-[10px] text-zinc-500">
+                          <div className="text-[10px] text-[#4B5563]">
                             ເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
-                            <span className="text-emerald-700 font-semibold">
+                            <span className="text-[#047857] font-semibold">
                               -{formatCurrency(rowDiscount, cur)}
                             </span>
                           </div>
                         )}
                         {paidBase > 0 && row.status !== 'paid' && (
-                          <div className="text-[11px] text-amber-800 font-medium">
+                          <div className="text-[11px] text-[#B45309] font-medium">
                             ຈ່າຍ {formatCurrency(paidBase, cur)} · ຄ້າງ {formatCurrency(remDue, cur)}
                           </div>
                         )}
                         {lateFee > 0 && (
-                          <div className="text-[11px] text-red-700 font-medium">
+                          <div className="text-[11px] text-[#DC2626] font-medium">
                             +ປັບໃໝ {formatCurrency(lateFee, cur)}
                           </div>
                         )}
@@ -953,7 +953,7 @@ export function LoanDetailDrawer({
                         <div>{statusBadge}</div>
                         {hasPartialPayments &&
                           (row.status === 'partial' || row.partialPayments!.length > 1) && (
-                            <div className="space-y-0.5 text-[11px] text-zinc-500 font-num tabular-nums">
+                            <div className="space-y-0.5 text-[11px] text-[#4B5563] font-num tabular-nums">
                               {row.partialPayments!.map((pmt) => (
                                 <div key={pmt.id}>
                                   {formatDateLao(pmt.timestamp)}: +{formatCurrency(pmt.amount, cur)}
@@ -971,7 +971,7 @@ export function LoanDetailDrawer({
                               onClick={() => onOpenRowReceipt!(loan, row)}
                               title="ເບິ່ງໃບຮັບເງິນ"
                               aria-label="ເບິ່ງໃບຮັບເງິນ"
-                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-amber-900 bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/25 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
+                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-[#B45309] bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/80 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <ReceiptText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ໃບບິນ</span>
@@ -983,7 +983,7 @@ export function LoanDetailDrawer({
                               onClick={() => onEditInstallment!(loan, row)}
                               title="ແກ້ໄຂງວດຊຳລະ"
                               aria-label="ແກ້ໄຂງວດຊຳລະ"
-                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
+                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ແກ້ໄຂ</span>
@@ -995,7 +995,7 @@ export function LoanDetailDrawer({
                               onClick={() => onDeleteInstallmentPayment!(loan, row)}
                               title="ລຶບປະຫວັດການຊຳລະງວດນີ້"
                               aria-label="ລຶບປະຫວັດການຊຳລະງວດນີ້"
-                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
+                              className="btn-tactile min-h-[44px] min-w-[44px] px-2.5 py-1.5 text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span>ລຶບ</span>
@@ -1013,16 +1013,16 @@ export function LoanDetailDrawer({
 
         {/* Footer Actions */}
         {loan.status !== 'closed' && (
-          <div className="p-3.5 sm:p-4 border-t border-zinc-200/60 bg-white/75 backdrop-blur-md flex flex-col sm:flex-row gap-2.5 shrink-0">
+          <div className="p-3.5 sm:p-4 border-t border-zinc-200/70 bg-white/75 backdrop-blur-md flex flex-col sm:flex-row gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onCollectPayment(loan);
               }}
-              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
+              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] text-white text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
             >
-              <Banknote className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <Banknote className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
               <span>ຮັບຊຳລະງວດຖັດໄປ</span>
             </button>
             <button
@@ -1031,7 +1031,7 @@ export function LoanDetailDrawer({
                 onClose();
                 onEarlyPayoff(loan);
               }}
-              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-amber-500/12 hover:bg-amber-500/22 text-amber-900 border border-amber-500/25 text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-amber-50/90 hover:bg-amber-100/90 text-[#B45309] border border-amber-200/80 text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>ຊຳລະປິດບັນຊີກ່ອນກຳນົດ</span>
             </button>

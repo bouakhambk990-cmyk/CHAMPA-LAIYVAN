@@ -49,6 +49,7 @@ import {
   resolveCurrency,
 } from '../utils/loanMath';
 import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
+import { ScrollReveal } from './ScrollReveal';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface LoanSimulatorViewProps {
@@ -271,8 +272,14 @@ export function LoanSimulatorView({
 
   const allKnownLoans = useMemo(() => {
     const map = new Map<string, LoanContract>();
+    const existingKeys = new Set(existingLoans.map((l) => getLoanDocKey(l)));
+    const nowMs = Date.now();
     for (const loan of recentSavedLoans) {
-      map.set(getLoanDocKey(loan), loan);
+      const key = getLoanDocKey(loan);
+      const ageMs = nowMs - Date.parse(loan.createdAt);
+      if (existingKeys.has(key) || (Number.isFinite(ageMs) && ageMs < 5000)) {
+        map.set(key, loan);
+      }
     }
     for (const loan of existingLoans) {
       const key = getLoanDocKey(loan);
@@ -543,36 +550,39 @@ export function LoanSimulatorView({
   };
 
   const riskColorClass = !hasCreditInputs
-    ? 'text-zinc-500'
+    ? 'text-[#6B7280]'
     : liveCreditAnalysis.riskGrade === 'A'
-      ? 'text-emerald-700'
+      ? 'text-[#047857]'
       : liveCreditAnalysis.riskGrade === 'B'
-        ? 'text-amber-700'
+        ? 'text-[#B45309]'
         : liveCreditAnalysis.riskGrade === 'C'
-          ? 'text-orange-700'
-          : 'text-red-700';
+          ? 'text-[#C2410C]'
+          : 'text-[#DC2626]';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-          ສ້າງສັນຍາ & ຈຳລອງງວດ
-        </h1>
+        <div>
+          <p className="editorial-kicker text-[#B45309]">ສ້າງລາຍການໃໝ່</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#18181B] tracking-tight mt-0.5">
+            ສ້າງສັນຍາ & ຈຳລອງງວດ
+          </h1>
+        </div>
         <button
           type="button"
           onClick={handleReset}
           disabled={isSaving}
-          className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-medium text-zinc-700 bg-white/75 backdrop-blur-md border border-white/90 hover:bg-white rounded-full whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+          className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-medium text-[#18181B] bg-white/80 border border-white/90 hover:bg-white rounded-full whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
         >
-          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+          <RotateCcw className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
           <span>ລ້າງຟອມ</span>
         </button>
       </div>
 
       {saveMessage && (
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-emerald-500/12 backdrop-blur-md border border-emerald-500/25 rounded-2xl text-sm text-emerald-900 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-emerald-50/90 border border-emerald-200/80 rounded-2xl text-sm text-[#047857] shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="w-4.5 h-4.5 text-emerald-700 shrink-0" aria-hidden="true" />
+            <CheckCircle2 className="w-4.5 h-4.5 text-[#059669] shrink-0" aria-hidden="true" />
             <span>{saveMessage}</span>
           </div>
           <button
@@ -581,7 +591,7 @@ export function LoanSimulatorView({
               setSaveMessage(null);
               customerNameInputRef.current?.focus();
             }}
-            className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-semibold text-emerald-900 bg-white/85 border border-emerald-500/30 hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
+            className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] text-xs font-semibold text-[#047857] bg-white/85 border border-emerald-200/80 hover:bg-white rounded-full whitespace-nowrap cursor-pointer"
           >
             <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>ສ້າງສັນຍາໃໝ່</span>
@@ -590,8 +600,8 @@ export function LoanSimulatorView({
       )}
 
       {formError && (
-        <div className="flex items-center gap-2.5 p-3.5 bg-red-500/12 backdrop-blur-md border border-red-500/25 rounded-2xl text-sm text-red-900 shadow-sm">
-          <AlertCircle className="w-4.5 h-4.5 text-red-700 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 p-4 bg-red-50/90 border border-red-200/80 rounded-2xl text-sm text-[#DC2626] shadow-sm backdrop-blur-md">
+          <AlertCircle className="w-4.5 h-4.5 text-[#DC2626] shrink-0" aria-hidden="true" />
           <span>{formError}</span>
         </div>
       )}
@@ -599,22 +609,21 @@ export function LoanSimulatorView({
       {/* 2-Column Desktop Split / Stacked Mobile */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Input Form */}
-        <form
-          onSubmit={handleCreateSubmit}
-          className="lg:col-span-5 glass-surface rounded-3xl p-5 space-y-4"
-        >
+        <ScrollReveal className="lg:col-span-5">
+          <form
+            onSubmit={handleCreateSubmit}
+            className="glass-surface rounded-3xl p-5 sm:p-6 space-y-4"
+          >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <TactileIconBadge icon={UserCheck} tone="amber" size="sm" />
-              <h2 className="text-base font-semibold text-zinc-900">
+              <h2 className="text-base font-semibold text-[#18181B]">
                 1. ຂໍ້ມູນລູກຄ້າ & ເງື່ອນໄຂ
               </h2>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-num tabular-nums font-semibold border whitespace-nowrap ${
-                nextContractIdInfo.isRecycled
-                  ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-800'
-                  : 'bg-amber-500/12 border-amber-500/25 text-amber-900'
+              className={`text-xs font-num tabular-nums font-semibold whitespace-nowrap ${
+                nextContractIdInfo.isRecycled ? 'text-[#047857]' : 'text-[#B45309]'
               }`}
             >
               {nextContractIdInfo.id}
@@ -624,7 +633,7 @@ export function LoanSimulatorView({
 
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">
                 ຊື່ ແລະ ນາມສະກຸນລູກຄ້າ
               </label>
               <input
@@ -636,63 +645,63 @@ export function LoanSimulatorView({
                   setDuplicateConfirmedKey(null);
                 }}
                 placeholder="ປ້ອນຊື່ ແລະ ນາມສະກຸນລູກຄ້າ"
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/70 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">ເບີໂທຕິດຕໍ່</label>
+                <label className="block text-xs font-medium text-[#4B5563] mb-1">ເບີໂທຕິດຕໍ່</label>
                 <input
                   type="text"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="ເຊັ່ນ: 020 xxxx xxxx"
-                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/70 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">ວັນທີເລີ່ມສັນຍາ</label>
+                <label className="block text-xs font-medium text-[#4B5563] mb-1">ວັນທີເລີ່ມສັນຍາ</label>
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/70 border border-white/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">ທີ່ຢູ່ (ບ້ານ / ເມືອງ)</label>
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">ທີ່ຢູ່ (ບ້ານ / ເມືອງ)</label>
               <input
                 type="text"
                 value={villageDistrict}
                 onChange={(e) => setVillageDistrict(e.target.value)}
                 placeholder="ປ້ອນບ້ານ, ເມືອງ, ແຂວງ"
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/70 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">ຈຸດປະສົງການກູ້ຢືມ</label>
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">ຈຸດປະສົງການກູ້ຢືມ</label>
               <input
                 type="text"
                 value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 placeholder="ປ້ອນຈຸດປະສົງການກູ້ຢືມ"
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/70 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
             </div>
           </div>
 
-          <hr className="border-zinc-200/60" />
+          <hr className="border-zinc-200/70" />
 
           {/* Currency Selector */}
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+            <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
               ສະກຸນເງິນສັນຍາ
             </label>
-            <div className="grid grid-cols-3 gap-1 p-1 bg-white/55 border border-white/80 rounded-full">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-white/60 border border-white/85 rounded-full">
               {CURRENCY_CODES.map((code) => (
                 <button
                   key={code}
@@ -700,8 +709,8 @@ export function LoanSimulatorView({
                   onClick={() => handleCurrencyChange(code)}
                   className={`py-2 px-2 min-h-[44px] text-xs font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
                     currency === code
-                      ? 'bg-zinc-900 text-amber-50 shadow-sm'
-                      : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
+                      ? 'bg-[#18181B] text-white shadow-sm'
+                      : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
                   }`}
                 >
                   {CURRENCY_CONFIG[code].label}
@@ -712,17 +721,17 @@ export function LoanSimulatorView({
 
           {/* Interest Method Segmented Toggle */}
           <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+            <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
               ຮູບແບບການຄິດໄລ່ດອກເບ້ຍ
             </label>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-white/55 border border-white/80 rounded-full">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-white/60 border border-white/85 rounded-full">
               <button
                 type="button"
                 onClick={() => setInterestMethod('reducing')}
                 className={`py-2 px-3 min-h-[44px] text-xs font-medium rounded-full transition-all whitespace-nowrap cursor-pointer ${
                   interestMethod === 'reducing'
-                    ? 'bg-zinc-900 text-amber-50 shadow-sm'
-                    : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
+                    ? 'bg-[#18181B] text-white shadow-sm'
+                    : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
                 }`}
               >
                 ຫຼຸດຕົ້ນຫຼຸດດອກ
@@ -732,8 +741,8 @@ export function LoanSimulatorView({
                 onClick={() => setInterestMethod('flat')}
                 className={`py-2 px-3 min-h-[44px] text-xs font-medium rounded-full transition-all whitespace-nowrap cursor-pointer ${
                   interestMethod === 'flat'
-                    ? 'bg-zinc-900 text-amber-50 shadow-sm'
-                    : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
+                    ? 'bg-[#18181B] text-white shadow-sm'
+                    : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
                 }`}
               >
                 ຄົງທີ່ (Flat Rate)
@@ -744,14 +753,14 @@ export function LoanSimulatorView({
           {/* 9 Payment Frequencies + Custom Days Selector */}
           <div className="space-y-2.5">
             <div>
-              <label htmlFor="frequency-select" className="block text-xs font-medium text-zinc-700 mb-1.5">
+              <label htmlFor="frequency-select" className="block text-xs font-medium text-[#4B5563] mb-1.5">
                 ຄວາມຖີ່ການຜ່ອນຊຳລະ
               </label>
               <select
                 id="frequency-select"
                 value={frequency}
                 onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-medium bg-white/75 border border-white/90 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-medium bg-white/85 border border-white/90 rounded-xl text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               >
                 {FREQUENCY_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -759,18 +768,18 @@ export function LoanSimulatorView({
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-zinc-500 mt-1 font-num tabular-nums">
+              <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
                 ຄຳນວນອັດຕະໂນມັດ {termCount} ງວດ ({frequencyShortLabel})
               </p>
             </div>
 
             {frequency === 'custom' && (
-              <div className="p-3 rounded-2xl bg-amber-500/8 border border-amber-500/20 space-y-2">
+              <div className="p-3 rounded-2xl bg-amber-50/85 border border-amber-200/80 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="custom-interval-days" className="text-xs font-semibold text-zinc-800">
+                  <label htmlFor="custom-interval-days" className="text-xs font-semibold text-[#18181B]">
                     ກຳນົດຈຳນວນມື້ຕໍ່ງວດ (Custom)
                   </label>
-                  <span className="text-[11px] font-num tabular-nums font-semibold text-amber-800">
+                  <span className="text-[11px] font-num tabular-nums font-semibold text-[#B45309]">
                     ທຸກໆ {customIntervalDays ?? 20} ມື້
                   </span>
                 </div>
@@ -782,7 +791,7 @@ export function LoanSimulatorView({
                     value={customIntervalDaysInput}
                     onChange={(e) => setCustomIntervalDaysInput(sanitizeIntText(e.target.value))}
                     placeholder="ເຊັ່ນ: 20 ຫຼື 45"
-                    className="flex-1 px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/95 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                    className="flex-1 px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
                   />
                   {[20, 30, 45].map((presetDays) => (
                     <button
@@ -791,8 +800,8 @@ export function LoanSimulatorView({
                       onClick={() => setCustomIntervalDaysInput(String(presetDays))}
                       className={`btn-tactile min-h-[44px] px-3 text-xs font-num font-semibold rounded-xl border cursor-pointer whitespace-nowrap ${
                         customIntervalDays === presetDays
-                          ? 'bg-zinc-900 text-amber-50 border-zinc-900'
-                          : 'bg-white/75 text-zinc-700 border-white/90 hover:bg-white'
+                          ? 'bg-[#18181B] text-white border-[#18181B]'
+                          : 'bg-white/80 text-[#4B5563] border-white/90 hover:bg-white'
                       }`}
                     >
                       {presetDays} ມື້
@@ -805,7 +814,7 @@ export function LoanSimulatorView({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-3">
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">
                 ວົງເງິນກູ້ຢືມ ({unitName} / {currency})
               </label>
               <input
@@ -814,12 +823,12 @@ export function LoanSimulatorView({
                 value={principalInput}
                 onChange={(e) => setPrincipalInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນວົງເງິນກູ້ (${unitName})`}
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
               />
             </div>
 
             <div className="sm:col-span-3">
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">
                 ອັດຕາດອກເບ້ຍ (%/ເດືອນ)
               </label>
               <input
@@ -828,10 +837,10 @@ export function LoanSimulatorView({
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
                 placeholder="ເຊັ່ນ: 2.5"
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
               />
               {periodRatePct !== null && frequency !== 'monthly' && (
-                <p className="text-[11px] text-zinc-500 mt-1 font-num tabular-nums">
+                <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
                   ອັດຕາຕໍ່ງວດ ({frequencyShortLabel}) ≈ {periodRatePct.toFixed(3)}%/ງວດ
                 </p>
               )}
@@ -855,10 +864,10 @@ export function LoanSimulatorView({
             {/* Penalty Fee Input (Money -> Live Percentage) */}
             <div className="sm:col-span-3">
               <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="block text-xs font-medium text-zinc-700">
+                <label className="block text-xs font-medium text-[#4B5563]">
                   ຄ່າປັບໃໝ ({unitName} / ມື້ຊັກຊ້າ)
                 </label>
-                <span className="text-xs font-num font-semibold text-amber-800 tabular-nums">
+                <span className="text-xs font-num font-semibold text-[#B45309] tabular-nums">
                   {penaltyAmount > 0 && penaltyReferenceAmount > 0 ? `${livePenaltyRatePct}%` : '0%'}
                 </span>
               </div>
@@ -868,29 +877,29 @@ export function LoanSimulatorView({
                 value={penaltyAmountInput}
                 onChange={(e) => setPenaltyAmountInput(formatMoneyInputText(e.target.value, allowDecimals))}
                 placeholder={`ປ້ອນຄ່າປັບໃໝຕໍ່ມື້ (${unitName})`}
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
               />
-              <p className="text-[11px] text-zinc-500 mt-1 font-num">
+              <p className="text-[11px] text-[#4B5563] mt-1 font-num">
                 {penaltyAmount > 0 && penaltyReferenceAmount > 0
-                  ? `${formatCurrency(penaltyAmount, currency)}/ມື້ ≈ ${livePenaltyRatePct}% ຂອງ${totals.firstInstallment > 0 ? 'ຄ່າງວດທຳອິດ' : 'ວົງເງິນກູ້'}`
+                  ? `${formatCurrency(penaltyAmount, currency)}/ມື້ ≈ ${livePenaltyRatePct}% ຂອງ${totals.firstInstallment > 0 ? 'ຄ່າງວດທຳອິດ' : 'ວົງເງນກູ້'}`
                   : 'ປ່ອຍວ່າງຖ້າບໍ່ຄິດຄ່າປັບໃໝ (0%)'}
               </p>
             </div>
           </div>
 
-          <hr className="border-zinc-200/60" />
+          <hr className="border-zinc-200/70" />
 
           {/* Section 2: Credit Scoring & DTI */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <TactileIconBadge icon={ShieldCheck} tone="blue" size="sm" />
-              <h2 className="text-sm font-semibold text-zinc-900">
+              <TactileIconBadge icon={ShieldCheck} tone="amber" size="sm" />
+              <h2 className="text-sm font-semibold text-[#18181B]">
                 2. ວິເຄາະຄວາມສາມາດຊຳລະໜີ້ (DTI)
               </h2>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-medium text-[#4B5563] mb-1">
                   ລາຍຮັບຕໍ່ເດືອນ ({unitName})
                 </label>
                 <input
@@ -901,11 +910,11 @@ export function LoanSimulatorView({
                     setMonthlyIncomeInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`ລາຍຮັບ/ເດືອນ (${unitName})`}
-                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                <label className="block text-xs font-medium text-[#4B5563] mb-1">
                   ລາຍຈ່າຍອື່ນ ({unitName})
                 </label>
                 <input
@@ -916,28 +925,28 @@ export function LoanSimulatorView({
                     setMonthlyExpensesInput(formatMoneyInputText(e.target.value, allowDecimals))
                   }
                   placeholder={`ລາຍຈ່າຍ/ເດືອນ (${unitName})`}
-                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                  className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
                 />
               </div>
             </div>
           </div>
 
-          <hr className="border-zinc-200/60" />
+          <hr className="border-zinc-200/70" />
 
           {/* Section 3: Collateral Management */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
               <TactileIconBadge icon={Landmark} tone="emerald" size="sm" />
-              <h2 className="text-sm font-semibold text-zinc-900">
+              <h2 className="text-sm font-semibold text-[#18181B]">
                 3. ຫຼັກຊັບຄ້ຳປະກັນ
               </h2>
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">ປະເພດຫຼັກຊັບ</label>
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">ປະເພດຫຼັກຊັບ</label>
               <select
                 value={collateralType}
                 onChange={(e) => setCollateralType(e.target.value as CollateralType)}
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 rounded-xl text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               >
                 {Object.entries(COLLATERAL_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -950,7 +959,7 @@ export function LoanSimulatorView({
             {collateralType !== 'none' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  <label className="block text-xs font-medium text-[#4B5563] mb-1">
                     ລາຍລະອຽດ / ເລກທີເອກະສານ
                   </label>
                   <input
@@ -958,11 +967,11 @@ export function LoanSimulatorView({
                     value={collateralDesc}
                     onChange={(e) => setCollateralDesc(e.target.value)}
                     placeholder="ປ້ອນລາຍລະອຽດ ຫຼື ເລກທີເອກະສານຫຼັກຊັບ"
-                    className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+                    className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  <label className="block text-xs font-medium text-[#4B5563] mb-1">
                     ມູນຄ່າປະເມີນຫຼັກຊັບ ({unitName})
                   </label>
                   <input
@@ -973,7 +982,7 @@ export function LoanSimulatorView({
                       setCollateralValueInput(formatMoneyInputText(e.target.value, allowDecimals))
                     }
                     placeholder={`ມູນຄ່າປະເມີນ (${unitName})`}
-                    className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/75 border border-white/90 rounded-xl placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs tabular-nums"
+                    className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
                   />
                 </div>
               </div>
@@ -981,13 +990,13 @@ export function LoanSimulatorView({
           </div>
 
           {recentDuplicateMatch && (
-            <div className="flex items-start gap-2.5 p-3 bg-amber-500/12 border border-amber-500/30 rounded-2xl text-xs text-amber-950">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="flex items-start gap-2.5 p-3.5 bg-amber-50/90 border border-amber-200/80 rounded-2xl text-xs text-[#B45309]">
+              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <div className="font-semibold">
                   ແຈ້ງເຕືອນຂໍ້ມູນຊ້ຳ ({recentDuplicateMatch.reason})
                 </div>
-                <p className="text-amber-900 leading-relaxed">
+                <p className="leading-relaxed">
                   ສັນຍາ <span className="font-num font-semibold">{recentDuplicateMatch.loan.id}</span>{' '}
                   ຂອງ <span className="font-semibold">{recentDuplicateMatch.loan.customerName}</span>{' '}
                   ວົງເງິນ{' '}
@@ -1014,19 +1023,19 @@ export function LoanSimulatorView({
               type="button"
               onClick={handleSimulate}
               disabled={isSaving}
-              className="btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              className="btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] bg-white/80 hover:bg-white text-[#18181B] border border-white/90 text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
             >
-              <Calculator className="w-4 h-4 text-amber-300" aria-hidden="true" />
+              <Calculator className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
               <span>ຈຳລອງຕາຕະລາງ</span>
             </button>
             <button
               type="submit"
               disabled={isSaving}
               aria-busy={isSaving}
-              className={`btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] text-white text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm ${
+              className={`btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm ${
                 isDuplicateConfirmed && !isSaving
-                  ? 'bg-orange-600 hover:bg-orange-700'
-                  : 'bg-amber-600 hover:bg-amber-700'
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                  : 'bg-[#18181B] hover:bg-[#27272A] text-white'
               }`}
             >
               {isSaving ? (
@@ -1041,18 +1050,19 @@ export function LoanSimulatorView({
                 </>
               ) : (
                 <>
-                  <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+                  <FilePlus2 className="w-4 h-4 text-[#F59E0B]" aria-hidden="true" />
                   <span>ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ</span>
                 </>
               )}
             </button>
           </div>
-        </form>
+          </form>
+        </ScrollReveal>
 
         {/* Right: Credit Risk Card + Transparent Amortization Schedule Preview */}
-        <div className="lg:col-span-7 space-y-5">
+        <ScrollReveal delayMs={70} className="lg:col-span-7 space-y-5">
           {/* Live Credit Scoring & Collateral Assessment Panel */}
-          <div className="glass-surface rounded-3xl p-5 space-y-3">
+          <div className="glass-surface rounded-3xl p-5 sm:p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <TactileIconBadge
@@ -1073,7 +1083,7 @@ export function LoanSimulatorView({
                   }
                   size="sm"
                 />
-                <h2 className="text-base font-semibold text-zinc-900">
+                <h2 className="text-base font-semibold text-[#18181B]">
                   ປະເມີນຄວາມສ່ຽງ (DTI)
                 </h2>
               </div>
@@ -1085,25 +1095,25 @@ export function LoanSimulatorView({
             </div>
 
             <div className="grid grid-cols-3 gap-3 pt-1">
-              <div className="p-3 rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]">
-                <div className="text-xs text-zinc-500">ອັດຕາໜີ້ (DTI)</div>
+              <div className="p-3 rounded-2xl bg-white/55 border border-white/85">
+                <div className="text-xs text-[#4B5563]">ອັດຕາໜີ້ (DTI)</div>
                 <div
                   className={`text-base font-bold font-num mt-0.5 tabular-nums ${
                     !hasCreditInputs
-                      ? 'text-zinc-400'
+                      ? 'text-[#6B7280]'
                       : liveCreditAnalysis.dtiRatio <= 40
-                        ? 'text-emerald-700'
+                        ? 'text-[#047857]'
                         : liveCreditAnalysis.dtiRatio <= 55
-                          ? 'text-amber-700'
-                          : 'text-red-700'
+                          ? 'text-[#B45309]'
+                          : 'text-[#DC2626]'
                   }`}
                 >
                   {hasCreditInputs ? `${liveCreditAnalysis.dtiRatio}%` : '—'}
                 </div>
               </div>
-              <div className="p-3 rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]">
-                <div className="text-xs text-zinc-500">LTV ຫຼັກຊັບ</div>
-                <div className="text-base font-bold font-num text-zinc-900 mt-0.5 tabular-nums">
+              <div className="p-3 rounded-2xl bg-white/55 border border-white/85">
+                <div className="text-xs text-[#4B5563]">LTV ຫຼັກຊັບ</div>
+                <div className="text-base font-bold font-num text-[#18181B] mt-0.5 tabular-nums">
                   {collateralType === 'none'
                     ? 'ບໍ່ມີຫຼັກຊັບ'
                     : principalAmount > 0 && collateralValue > 0
@@ -1111,9 +1121,9 @@ export function LoanSimulatorView({
                       : '—'}
                 </div>
               </div>
-              <div className="p-3 rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)]">
-                <div className="text-xs text-zinc-500">ປັບໃໝ/ມື້</div>
-                <div className="text-sm font-bold font-num text-zinc-900 mt-0.5 tabular-nums">
+              <div className="p-3 rounded-2xl bg-white/55 border border-white/85">
+                <div className="text-xs text-[#4B5563]">ປັບໃໝ/ມື້</div>
+                <div className="text-sm font-bold font-num text-[#18181B] mt-0.5 tabular-nums">
                   {penaltyAmount > 0
                     ? `${formatCurrency(penaltyAmount, currency)} (${livePenaltyRatePct}%)`
                     : '0%'}
@@ -1121,8 +1131,8 @@ export function LoanSimulatorView({
               </div>
             </div>
 
-            <p className="text-xs text-zinc-700 bg-amber-500/8 border border-amber-500/20 rounded-2xl px-3.5 py-2.5">
-              <span className="font-semibold text-zinc-900">ຄຳແນະນຳ:</span>{' '}
+            <p className="text-xs text-[#4B5563] bg-amber-50/85 border border-amber-200/80 rounded-2xl px-3.5 py-2.5">
+              <span className="font-semibold text-[#18181B]">ຄຳແນະນຳ:</span>{' '}
               {hasCreditInputs
                 ? liveCreditAnalysis.recommendation
                 : 'ປ້ອນວົງເງິນກູ້ ແລະ ລາຍຮັບຕໍ່ເດືອນ ເພື່ອໃຫ້ລະບົບປະເມີນອັດຕະໂນມັດ'}
@@ -1133,55 +1143,55 @@ export function LoanSimulatorView({
             ref={scheduleRef}
             className="glass-surface rounded-3xl overflow-hidden"
           >
-            <div className="p-5 border-b border-zinc-200/50">
+            <div className="p-5 sm:p-6 border-b border-zinc-200/70 bg-white/45">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <TactileIconBadge icon={CalendarRange} tone="amber" size="sm" />
-                  <h2 className="text-base font-semibold text-zinc-900">
+                  <h2 className="text-base font-semibold text-[#18181B]">
                     ຕາຕະລາງຜ່ອນຊຳລະ ({currencyMeta.label})
                   </h2>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-amber-500/12 border border-amber-500/20 text-xs font-medium text-amber-800 font-num tabular-nums">
+                <span className="text-xs font-medium text-[#B45309] font-num tabular-nums">
                   {simulatedSchedule.length} ງວດ · {frequencyShortLabel} ·{' '}
                   {interestMethod === 'flat' ? 'Flat' : 'Reducing'}
                 </span>
               </div>
 
               {/* Summary Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-zinc-200/50">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-zinc-200/70">
                 <div>
-                  <div className="text-xs text-zinc-500">ຈ່າຍງວດທຳອິດ</div>
-                  <div className="text-sm font-bold text-zinc-900 font-num mt-0.5 tabular-nums">
+                  <div className="text-xs text-[#4B5563]">ຈ່າຍງວດທຳອິດ</div>
+                  <div className="text-sm font-bold text-[#18181B] font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.firstInstallment, currency)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">ຕົ້ນທຶນທັງໝົດ</div>
-                  <div className="text-sm font-bold text-amber-800 font-num mt-0.5 tabular-nums">
+                  <div className="text-xs text-[#4B5563]">ຕົ້ນທຶນທັງໝົດ</div>
+                  <div className="text-sm font-bold text-[#B45309] font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.totalPrincipal, currency)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">
+                  <div className="text-xs text-[#4B5563]">
                     {totals.discountAmount > 0 ? 'ດອກເບ້ຍສຸດທິ' : 'ດອກເບ້ຍລວມ'}
                   </div>
-                  <div className="text-sm font-bold text-emerald-700 font-num mt-0.5 tabular-nums">
+                  <div className="text-sm font-bold text-[#047857] font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.totalInterest, currency)}
                   </div>
                   {totals.discountAmount > 0 && (
-                    <div className="text-[11px] font-num tabular-nums text-zinc-500 mt-0.5 space-y-0.5">
+                    <div className="text-[11px] font-num tabular-nums text-[#4B5563] mt-0.5 space-y-0.5">
                       <div className="line-through">
                         ເດີມ: {formatCurrency(totals.originalTotalInterest, currency)}
                       </div>
-                      <div className="text-emerald-700 font-semibold">
+                      <div className="text-[#047857] font-semibold">
                         ສ່ວນຫຼຸດ: -{formatCurrency(totals.discountAmount, currency)}
                       </div>
                     </div>
                   )}
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">ຍອດຊຳລະລວມ</div>
-                  <div className="text-sm font-bold text-zinc-900 font-num mt-0.5 tabular-nums">
+                  <div className="text-xs text-[#4B5563]">ຍອດຊຳລະລວມ</div>
+                  <div className="text-sm font-bold text-[#18181B] font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.totalPayable, currency)}
                   </div>
                 </div>
@@ -1189,13 +1199,13 @@ export function LoanSimulatorView({
             </div>
 
             {simulatedSchedule.length === 0 ? (
-              <div className="p-8 text-center text-xs sm:text-sm text-zinc-500">
+              <div className="p-8 text-center text-xs sm:text-sm text-[#4B5563]">
                 ປ້ອນວົງເງິນກູ້ຢືມ ແລະ ອັດຕາດອກເບ້ຍ ເພື່ອສະແດງຕາຕະລາງຜ່ອນຊຳລະ
               </div>
             ) : (
               <div className="max-h-[480px] overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">
                 {/* Desktop Column Header */}
-                <div className="hidden md:grid md:grid-cols-12 gap-2 px-3.5 pb-1 text-[11px] font-semibold text-zinc-500">
+                <div className="hidden md:grid md:grid-cols-12 gap-2 px-3.5 pb-1 text-[11px] font-semibold text-[#4B5563]">
                   <div className="col-span-1">ງວດ</div>
                   <div className="col-span-3">ວັນກຳນົດ</div>
                   <div className="col-span-2 text-right">ຕົ້ນທຶນ</div>
@@ -1210,32 +1220,32 @@ export function LoanSimulatorView({
                   return (
                     <div
                       key={row.installmentNo}
-                      className="glass-card-hover rounded-2xl bg-white/55 border border-white/65 border-t-white/95 border-l-white/95 p-3 sm:px-3.5 sm:py-2.5 shadow-[0_6px_16px_-10px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.85)]"
+                      className="glass-card-hover rounded-2xl bg-white/60 border border-white/85 p-3 sm:px-3.5 sm:py-2.5"
                     >
-                      {/* Mobile Compact Glass Row Card (Zero Horizontal Overflow) */}
+                      {/* Mobile Compact Card (Zero Horizontal Overflow) */}
                       <div className="md:hidden space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-zinc-900/6 text-xs font-num tabular-nums font-bold text-zinc-900">
+                            <span className="text-xs font-num tabular-nums font-bold text-[#B45309]">
                               #{row.installmentNo}
                             </span>
-                            <span className="text-xs font-num tabular-nums text-zinc-600">
+                            <span className="text-xs font-num tabular-nums text-[#4B5563]">
                               {formatDateLao(row.dueDate)}
                             </span>
                           </div>
-                          <span className="text-sm font-bold font-num tabular-nums text-zinc-900 whitespace-nowrap">
+                          <span className="text-sm font-bold font-num tabular-nums text-[#18181B] whitespace-nowrap">
                             {formatCurrency(row.totalDue, currency)}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-num tabular-nums">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#4B5563] font-num tabular-nums">
                           <span>
                             ຕົ້ນ {formatCurrency(row.principalDue, currency)} · ດອກ{' '}
                             {rowDisc > 0 && (
-                              <span className="line-through text-zinc-400 mr-1">
+                              <span className="line-through text-[#6B7280] mr-1">
                                 {formatCurrency(rowOrigInt, currency)}
                               </span>
                             )}
-                            <span className="text-emerald-700 font-medium">
+                            <span className="text-[#047857] font-medium">
                               {formatCurrency(row.interestDue, currency)}
                             </span>
                           </span>
@@ -1245,29 +1255,29 @@ export function LoanSimulatorView({
                         </div>
                       </div>
 
-                      {/* Desktop Airy Glass Row */}
+                      {/* Desktop Airy Row */}
                       <div className="hidden md:grid md:grid-cols-12 gap-2 items-center text-xs sm:text-[13px]">
-                        <div className="col-span-1 font-num tabular-nums font-bold text-zinc-900">
+                        <div className="col-span-1 font-num tabular-nums font-bold text-[#B45309]">
                           #{row.installmentNo}
                         </div>
-                        <div className="col-span-3 font-num tabular-nums text-zinc-600 whitespace-nowrap">
+                        <div className="col-span-3 font-num tabular-nums text-[#4B5563] whitespace-nowrap">
                           {formatDateLao(row.dueDate)}
                         </div>
-                        <div className="col-span-2 text-right font-num tabular-nums text-zinc-800 whitespace-nowrap">
+                        <div className="col-span-2 text-right font-num tabular-nums text-[#18181B] whitespace-nowrap">
                           {formatCurrency(row.principalDue, currency)}
                         </div>
-                        <div className="col-span-2 text-right font-num tabular-nums text-emerald-700 whitespace-nowrap">
+                        <div className="col-span-2 text-right font-num tabular-nums text-[#047857] whitespace-nowrap">
                           <div>{formatCurrency(row.interestDue, currency)}</div>
                           {rowDisc > 0 && (
-                            <div className="text-[10px] text-zinc-400 line-through">
+                            <div className="text-[10px] text-[#6B7280] line-through">
                               {formatCurrency(rowOrigInt, currency)}
                             </div>
                           )}
                         </div>
-                        <div className="col-span-2 text-right font-num tabular-nums font-bold text-zinc-900 whitespace-nowrap">
+                        <div className="col-span-2 text-right font-num tabular-nums font-bold text-[#18181B] whitespace-nowrap">
                           {formatCurrency(row.totalDue, currency)}
                         </div>
-                        <div className="col-span-2 text-right font-num tabular-nums text-zinc-500 whitespace-nowrap">
+                        <div className="col-span-2 text-right font-num tabular-nums text-[#4B5563] whitespace-nowrap">
                           {formatCurrency(row.endingBalance, currency)}
                         </div>
                       </div>
@@ -1277,7 +1287,7 @@ export function LoanSimulatorView({
               </div>
             )}
           </div>
-        </div>
+        </ScrollReveal>
       </div>
     </div>
   );

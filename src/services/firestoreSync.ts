@@ -14,6 +14,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -624,6 +625,70 @@ export async function deleteCloudLoan(workspaceId: string, loanDocKey: string): 
   }
 }
 
+export async function deleteCloudLoanWithRelatedData(
+  workspaceId: string,
+  loan: Pick<LoanContract, 'id' | 'internalId' | 'firestoreDocId'>,
+  relatedAuditDocIds: string[] = [],
+  hasDuplicateDisplayIdLoans = false
+): Promise<{ deletedLoanDocId: string; deletedAuditCount: number }> {
+  const docKey = getLoanDocKey(loan);
+  const path = `workspaces/${workspaceId}/loans/${docKey}`;
+  try {
+    await deleteDoc(doc(db, 'workspaces', workspaceId, 'loans', docKey));
+
+    const auditRefMap = new Map<string, DocumentReference>();
+    for (const rawAuditId of relatedAuditDocIds) {
+      const cleanId = rawAuditId?.trim();
+      if (cleanId) {
+        auditRefMap.set(cleanId, doc(db, 'workspaces', workspaceId, 'auditLogs', cleanId));
+      }
+    }
+
+    const auditQueries = [
+      getDocs(
+        query(
+          collection(db, 'workspaces', workspaceId, 'auditLogs'),
+          where('loanId', '==', docKey)
+        )
+      ),
+    ];
+    if (!hasDuplicateDisplayIdLoans && loan.id && loan.id !== docKey) {
+      auditQueries.push(
+        getDocs(
+          query(
+            collection(db, 'workspaces', workspaceId, 'auditLogs'),
+            where('loanId', '==', loan.id)
+          )
+        )
+      );
+    }
+
+    const snapshots = await Promise.all(auditQueries);
+    for (const snap of snapshots) {
+      snap.forEach((d) => {
+        auditRefMap.set(d.id, d.ref);
+      });
+    }
+
+    const auditRefs = Array.from(auditRefMap.values());
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < auditRefs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const ref of auditRefs.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    return {
+      deletedLoanDocId: docKey,
+      deletedAuditCount: auditRefs.length,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function softDeleteCloudLoan(
   workspaceId: string,
   loanDocKey: string,
@@ -659,9 +724,10 @@ export async function restoreCloudLoan(workspaceId: string, loanDocKey: string):
 }
 
 export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEntry): Promise<void> {
-  const path = `workspaces/${workspaceId}/auditLogs/${entry.id}`;
+  const auditDocId = entry.firestoreDocId?.trim() || entry.id;
+  const path = `workspaces/${workspaceId}/auditLogs/${auditDocId}`;
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', entry.id), {
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditDocId), {
       customerName: clampString(entry.customerName, 150),
       summary: clampString(entry.summary, 300),
       officerName: clampString(entry.officerName, 120),
@@ -839,6 +905,7 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
         : undefined;
   return {
     id: rawId,
+    firestoreDocId: docId,
     ...(resolvedInternalId ? { internalId: resolvedInternalId } : {}),
     isArchived: raw.isArchived === true,
     archivedAt: typeof raw.archivedAt === 'string' ? raw.archivedAt : undefined,
@@ -1019,6 +1086,7 @@ export function subscribeWorkspaceAuditLogs(
         const raw = d.data();
         return {
           id: raw.id ?? d.id,
+          firestoreDocId: d.id,
           timestamp: toIsoString(raw.createdAt),
           officerId: raw.officerId,
           officerName: raw.officerName,

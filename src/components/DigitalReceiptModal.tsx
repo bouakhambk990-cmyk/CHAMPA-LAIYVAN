@@ -118,7 +118,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
       rows.push({
         label: 'ຄ່າປັບໃໝ',
         value: `+${formatCurrency(receipt.lateFeePaid, cur)}`,
-        accent: '#B91C1C',
+        accent: '#DC2626',
       });
     }
     if (receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number') {
@@ -136,11 +136,12 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Soft Ambient Backdrop + Glass Slip Card
+    // Soft Pastel Gradient Backdrop + Frosted Slip Card
     const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-    bgGrad.addColorStop(0, '#EEF2F8');
-    bgGrad.addColorStop(0.5, '#F5F7FB');
-    bgGrad.addColorStop(1, '#FDF8ED');
+    bgGrad.addColorStop(0, '#E0F2FE');
+    bgGrad.addColorStop(0.38, '#FEF9C3');
+    bgGrad.addColorStop(0.72, '#FFEDD5');
+    bgGrad.addColorStop(1, '#FCE7F3');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
@@ -150,17 +151,17 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     };
 
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+    ctx.shadowColor = 'rgba(24, 24, 27, 0.10)';
     ctx.shadowBlur = 32;
     ctx.shadowOffsetY = 12;
     drawRoundedRect(28, 28, width - 56, height - 56, 28);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
     ctx.fill();
     ctx.restore();
 
     drawRoundedRect(28, 28, width - 56, height - 56, 28);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     // Logo + Header
@@ -171,16 +172,16 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     ctx.font = 'bold 28px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText('ຈຳປາ ລາຍວັນ', width / 2, 162);
 
-    ctx.fillStyle = '#52525B';
+    ctx.fillStyle = '#B45309';
     ctx.font = 'bold 21px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText('ໃບຮັບເງິນ', width / 2, 196);
 
-    ctx.fillStyle = '#3F3F46';
+    ctx.fillStyle = '#4B5563';
     ctx.font = 'bold 18px monospace';
     ctx.fillText(`${receipt.receiptNo} · ${formatDateTimeLao(receipt.timestamp)}`, width / 2, 228);
 
     // Dashed divider
-    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeStyle = '#E4E4E7';
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
     ctx.beginPath();
@@ -193,7 +194,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     let y = 302;
     for (const r of rows) {
       ctx.textAlign = 'left';
-      ctx.fillStyle = r.accent ?? '#52525B';
+      ctx.fillStyle = r.accent ?? '#4B5563';
       ctx.font = '20px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
       ctx.fillText(r.label, 62, y);
 
@@ -205,7 +206,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     }
 
     // Dashed summary divider
-    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeStyle = '#E4E4E7';
     ctx.setLineDash([8, 6]);
     ctx.beginPath();
     ctx.moveTo(60, y - 10);
@@ -221,14 +222,14 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     ctx.fillText('ຍອດທີ່ຈ່າຍຄັ້ງນີ້', 62, y);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#92400E';
+    ctx.fillStyle = '#047857';
     ctx.font = 'bold 30px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText(formatCurrency(receipt.totalPaid, cur), width - 62, y);
 
     // Remaining Balance
     y += 50;
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#52525B';
+    ctx.fillStyle = '#4B5563';
     ctx.font = '19px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText('ຍອດຄົງເຫຼືອ', 62, y);
 
@@ -239,7 +240,7 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
 
     y += 38;
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#71717A';
+    ctx.fillStyle = '#6B7280';
     ctx.font = '18px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText(
       `ຊ່ອງທາງ: ${receipt.channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນຜ່ານທະນາຄານ'}`,
@@ -264,44 +265,44 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/35 backdrop-blur-md p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/40 backdrop-blur-md p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="receipt-modal-title"
     >
       <div className="relative w-[95vw] sm:w-full sm:max-w-[420px] max-h-[90vh] overflow-y-auto overscroll-contain space-y-3 p-0.5">
-        {/* High-Craft Glassmorphism Receipt Card */}
+        {/* Frosted Pastel Glass Receipt Slip */}
         <div
           id="printable-receipt"
-          className="relative bg-white/65 backdrop-blur-xl border border-white/55 border-t-white/90 border-l-white/90 rounded-3xl shadow-[0_24px_56px_-14px_rgba(15,23,42,0.28),0_6px_18px_-4px_rgba(15,23,42,0.08),inset_0_1.5px_1px_0_rgba(255,255,255,0.92)] p-5 sm:p-7 space-y-5 text-sm"
+          className="relative bg-white/88 backdrop-blur-2xl border border-white/90 rounded-3xl shadow-[0_24px_48px_-12px_rgba(24,24,27,0.16),0_4px_16px_-2px_rgba(24,24,27,0.06)] p-5 sm:p-7 space-y-5 text-sm print:bg-white print:shadow-none print:backdrop-blur-none"
         >
           {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
             aria-label="ປິດໃບຮັບເງິນ"
-            className="btn-tactile absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-zinc-600 hover:text-zinc-900 bg-white/65 hover:bg-white/90 backdrop-blur-md border border-white/65 border-t-white/95 border-l-white/95 shadow-xs cursor-pointer print:hidden"
+            className="btn-tactile absolute top-4 right-4 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#4B5563] hover:text-[#18181B] bg-white/80 hover:bg-white border border-white/90 shadow-xs cursor-pointer print:hidden"
           >
             <X className="w-4.5 h-4.5" aria-hidden="true" />
           </button>
 
           {/* Slip Header */}
-          <div className="text-center space-y-1.5 pt-1 pb-4 border-b border-dashed border-zinc-400/50">
+          <div className="text-center space-y-1.5 pt-1 pb-4 border-b border-dashed border-zinc-200">
             <div className="flex justify-center mb-2.5">
               <ChampaLogo size={52} />
             </div>
-            <div className="font-bold text-base text-zinc-900 tracking-tight">ຈຳປາ ລາຍວັນ</div>
-            <h2 id="receipt-modal-title" className="text-sm font-semibold text-zinc-700">
+            <div className="font-bold text-base text-[#18181B] tracking-tight">ຈຳປາ ລາຍວັນ</div>
+            <h2 id="receipt-modal-title" className="text-sm font-semibold text-[#B45309]">
               ໃບຮັບເງິນ
             </h2>
-            <div className="text-xs font-num tabular-nums text-zinc-600 pt-0.5">
+            <div className="text-xs font-num tabular-nums text-[#4B5563] pt-0.5">
               {receipt.receiptNo}
             </div>
-            <div className="text-xs font-num tabular-nums text-zinc-500">
+            <div className="text-xs font-num tabular-nums text-[#6B7280]">
               {formatDateTimeLao(receipt.timestamp)}
             </div>
             {receipt.isOfflinePending && (
-              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 pt-1">
+              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309] pt-1">
                 <WifiOff className="w-3 h-3" aria-hidden="true" />
                 <span>ລໍຖ້າຊິ້ງ (ອອບລາຍ)</span>
               </div>
@@ -311,60 +312,60 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           {/* Customer, Contract & Payment Lines */}
           <div className="space-y-2.5 text-xs sm:text-[13px] leading-relaxed">
             <div className="flex justify-between gap-4">
-              <span className="text-zinc-600 shrink-0">ຊື່ລູກຄ້າ</span>
-              <span className="font-semibold text-zinc-900 text-right break-words min-w-0">
+              <span className="text-[#4B5563] shrink-0">ຊື່ລູກຄ້າ</span>
+              <span className="font-semibold text-[#18181B] text-right break-words min-w-0">
                 {receipt.customerName}
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-zinc-600 shrink-0">ລະຫັດສັນຍາ</span>
-              <span className="font-num tabular-nums font-semibold text-zinc-900">
+              <span className="text-[#4B5563] shrink-0">ລະຫັດສັນຍາ</span>
+              <span className="font-num tabular-nums font-semibold text-[#B45309]">
                 {receipt.loanId}
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-zinc-600 shrink-0">ລາຍການ</span>
-              <span className="font-medium text-zinc-900 text-right font-num tabular-nums">
+              <span className="text-[#4B5563] shrink-0">ລາຍການ</span>
+              <span className="font-medium text-[#18181B] text-right font-num tabular-nums">
                 {receipt.installmentLabel}
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-zinc-600 shrink-0">ຕົ້ນທຶນ</span>
-              <span className="font-num tabular-nums font-medium text-zinc-900">
+              <span className="text-[#4B5563] shrink-0">ຕົ້ນທຶນ</span>
+              <span className="font-num tabular-nums font-medium text-[#18181B]">
                 {formatCurrency(receipt.principalPaid, cur)}
               </span>
             </div>
             {discountShown > 0 && origInterestShown !== undefined ? (
               <>
                 <div className="flex justify-between gap-4">
-                  <span className="text-zinc-600 shrink-0">ດອກເບ້ຍເດີມ</span>
-                  <span className="font-num tabular-nums font-medium text-zinc-700">
+                  <span className="text-[#4B5563] shrink-0">ດອກເບ້ຍເດີມ</span>
+                  <span className="font-num tabular-nums font-medium text-[#6B7280]">
                     {formatCurrency(origInterestShown, cur)}
                   </span>
                 </div>
-                <div className="flex justify-between gap-4 text-emerald-700">
+                <div className="flex justify-between gap-4 text-[#047857]">
                   <span className="shrink-0">ສ່ວນຫຼຸດດອກເບ້ຍ</span>
                   <span className="font-num tabular-nums font-semibold">
                     -{formatCurrency(discountShown, cur)}
                   </span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-zinc-700 font-medium shrink-0">ດອກເບ້ຍສຸດທິ</span>
-                  <span className="font-num tabular-nums font-semibold text-emerald-700">
+                  <span className="text-[#4B5563] font-medium shrink-0">ດອກເບ້ຍສຸດທິ</span>
+                  <span className="font-num tabular-nums font-semibold text-[#047857]">
                     {formatCurrency(receipt.interestPaid, cur)}
                   </span>
                 </div>
               </>
             ) : (
               <div className="flex justify-between gap-4">
-                <span className="text-zinc-600 shrink-0">ດອກເບ້ຍ</span>
-                <span className="font-num tabular-nums font-medium text-emerald-700">
+                <span className="text-[#4B5563] shrink-0">ດອກເບ້ຍ</span>
+                <span className="font-num tabular-nums font-medium text-[#047857]">
                   {formatCurrency(receipt.interestPaid, cur)}
                 </span>
               </div>
             )}
             {typeof receipt.lateFeePaid === 'number' && receipt.lateFeePaid > 0 && (
-              <div className="flex justify-between gap-4 text-red-700">
+              <div className="flex justify-between gap-4 text-[#DC2626]">
                 <span>ຄ່າປັບໃໝ</span>
                 <span className="font-num tabular-nums font-semibold">
                   +{formatCurrency(receipt.lateFeePaid, cur)}
@@ -374,17 +375,17 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           </div>
 
           {/* Summary Section separated by dashed border */}
-          <div className="border-t border-dashed border-zinc-400/50 pt-4 space-y-2.5">
+          <div className="border-t border-dashed border-zinc-200 pt-4 space-y-2.5">
             <div className="flex justify-between items-baseline gap-3">
-              <span className="font-semibold text-zinc-900">ຍອດທີ່ຈ່າຍຄັ້ງນີ້</span>
-              <span className="text-xl sm:text-2xl font-bold font-num tabular-nums text-amber-800">
+              <span className="font-semibold text-[#18181B]">ຍອດທີ່ຈ່າຍຄັ້ງນີ້</span>
+              <span className="text-xl sm:text-2xl font-bold font-num tabular-nums text-[#047857]">
                 {formatCurrency(receipt.totalPaid, cur)}
               </span>
             </div>
 
             {receipt.isPartialPayment &&
               typeof receipt.remainingInstallmentBalanceAfter === 'number' && (
-                <div className="flex justify-between gap-3 text-xs text-amber-800 font-medium">
+                <div className="flex justify-between gap-3 text-xs text-[#B45309] font-medium">
                   <span>ຍອດຄ້າງງວດນີ້</span>
                   <span className="font-num tabular-nums font-bold">
                     {formatCurrency(receipt.remainingInstallmentBalanceAfter, cur)}
@@ -392,19 +393,19 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
                 </div>
               )}
 
-            <div className="flex justify-between gap-3 text-xs sm:text-[13px] text-zinc-600 pt-1">
+            <div className="flex justify-between gap-3 text-xs sm:text-[13px] text-[#4B5563] pt-1">
               <span>ຍອດຄົງເຫຼືອ</span>
-              <span className="font-num tabular-nums font-bold text-zinc-900">
+              <span className="font-num tabular-nums font-bold text-[#18181B]">
                 {formatCurrency(receipt.remainingPrincipalAfter, cur)}
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-3 text-xs text-zinc-600">
+            <div className="flex items-center justify-between gap-3 text-xs text-[#4B5563]">
               <span>ຊ່ອງທາງ</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-800">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#18181B]">
                 <TactileIconBadge
                   icon={receipt.channel === 'cash' ? Banknote : Building2}
-                  tone={receipt.channel === 'cash' ? 'emerald' : 'blue'}
+                  tone={receipt.channel === 'cash' ? 'emerald' : 'amber'}
                   size="xs"
                   rounded="lg"
                 />
@@ -414,21 +415,21 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           </div>
         </div>
 
-        {/* Tactile Glass Action Bar */}
+        {/* Tactile Action Bar */}
         <div className="flex items-center justify-center gap-2.5 px-1 print:hidden">
           <button
             type="button"
             onClick={handleSaveImage}
-            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-white/70 hover:bg-white/95 backdrop-blur-xl border border-white/65 border-t-white/95 border-l-white/95 text-zinc-900 text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-[0_10px_22px_-8px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.92)] cursor-pointer whitespace-nowrap"
+            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-white/85 hover:bg-white border border-white/90 text-[#18181B] text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap backdrop-blur-md"
           >
             {imageSaved ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                <Check className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
                 <span>ບັນທຶກແລ້ວ</span>
               </>
             ) : (
               <>
-                <Download className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                <Download className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
                 <span>ບັນທຶກ PNG</span>
               </>
             )}
@@ -437,25 +438,25 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
           <button
             type="button"
             onClick={handlePrint}
-            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-gradient-to-br from-zinc-900 to-zinc-800 hover:from-zinc-800 hover:to-zinc-700 border border-white/25 border-t-white/40 text-amber-50 text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-[0_10px_22px_-6px_rgba(15,23,42,0.35),inset_0_1px_1px_rgba(255,255,255,0.22)] cursor-pointer whitespace-nowrap"
+            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-md cursor-pointer whitespace-nowrap"
           >
-            <Printer className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+            <Printer className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" aria-hidden="true" />
             <span>ພິມ</span>
           </button>
 
           <button
             type="button"
             onClick={handleShare}
-            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-white/70 hover:bg-white/95 backdrop-blur-xl border border-white/65 border-t-white/95 border-l-white/95 text-zinc-900 text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-[0_10px_22px_-8px_rgba(15,23,42,0.18),inset_0_1px_1px_rgba(255,255,255,0.92)] cursor-pointer whitespace-nowrap"
+            className="btn-tactile flex-1 min-h-[44px] px-3 py-2 bg-white/85 hover:bg-white border border-white/90 text-[#18181B] text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap backdrop-blur-md"
           >
             {sharedCopied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                <Check className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
                 <span>ຄັດລອກແລ້ວ</span>
               </>
             ) : (
               <>
-                <Share2 className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                <Share2 className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
                 <span>ແຊຣ໌</span>
               </>
             )}

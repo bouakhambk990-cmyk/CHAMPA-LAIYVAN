@@ -30,6 +30,7 @@ import {
   WorkspaceMember,
 } from '../types/loan';
 import { formatCurrency, formatDateTimeLao, resolveCurrency } from '../utils/loanMath';
+import { ScrollReveal } from './ScrollReveal';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface AuditAndSyncViewProps {
@@ -63,6 +64,7 @@ interface AuditAndSyncViewProps {
   cloudLoansCount: number;
   isCloudBusy: boolean;
   currentOfficer: StaffOfficer;
+  canManage?: boolean;
   onOpenResetModal: () => void;
   onEditAuditEntry?: (entry: AuditEntry) => void;
   onDeleteAuditEntry?: (entry: AuditEntry) => void;
@@ -118,6 +120,7 @@ export function AuditAndSyncView({
   cloudLoansCount,
   isCloudBusy,
   currentOfficer,
+  canManage,
   onOpenResetModal,
   onEditAuditEntry,
   onDeleteAuditEntry,
@@ -193,18 +196,21 @@ export function AuditAndSyncView({
     }
   };
 
-  const isAdminManager = currentOfficer.roleCode === 'manager';
+  const isAdminManager = canManage ?? currentOfficer.roleCode === 'manager';
   const inviteLink =
     typeof window !== 'undefined' && workspaceId
       ? `${window.location.origin}${window.location.pathname}?ws=${encodeURIComponent(workspaceId)}`
       : '';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-          Cloud, ຜູ້ໃຊ້ & ປະຫວັດ
-        </h1>
+        <div>
+          <p className="editorial-kicker text-[#B45309]">ລະບົບ ແລະ ຄວາມປອດໄພ</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#18181B] tracking-tight mt-0.5">
+            Cloud, ຜູ້ໃຊ້ & ປະຫວັດ
+          </h1>
+        </div>
 
         {isAdminManager && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -233,7 +239,7 @@ export function AuditAndSyncView({
       </div>
 
       {/* Cloud Multi-Device Database Panel */}
-      <section className="glass-surface rounded-3xl p-5 space-y-5">
+      <ScrollReveal as="section" className="glass-surface rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <TactileIconBadge
@@ -243,10 +249,10 @@ export function AuditAndSyncView({
               rounded="2xl"
             />
             <div>
-              <h2 className="text-base font-semibold text-zinc-900">
+              <h2 className="text-base font-semibold text-[#18181B]">
                 ບັນຊີ Google & ຖານຂໍ້ມູນ Cloud
               </h2>
-              <p className="text-xs text-zinc-600 mt-0.5">
+              <p className="text-xs text-[#4B5563] mt-0.5">
                 {cloudUser
                   ? `${cloudUser.displayName || cloudUser.email} (${cloudUser.email || cloudUser.uid}) · ${currentOfficer.role}`
                   : 'ບັນຊີ Google ທຳອິດທີ່ສ້າງ Workspace ຈະເປັນ Admin ສູງສຸດ'}
@@ -261,17 +267,17 @@ export function AuditAndSyncView({
                   type="button"
                   onClick={onUploadLocalToCloud}
                   disabled={isCloudBusy}
-                  className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
+                  className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
                 >
-                  <UploadCloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <UploadCloud className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
                   <span>ສຳຮອງຂໍ້ມູນຂຶ້ນ Cloud</span>
                 </button>
                 <button
                   type="button"
                   onClick={onSignOutGoogle}
-                  className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full bg-white/75 border border-zinc-200/80 hover:bg-white text-zinc-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full bg-white/80 border border-white/90 hover:bg-white text-[#18181B] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
-                  <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <LogOut className="w-4 h-4 shrink-0 text-[#4B5563]" aria-hidden="true" />
                   <span>ອອກຈາກລະບົບ</span>
                 </button>
               </>
@@ -279,9 +285,9 @@ export function AuditAndSyncView({
               <button
                 type="button"
                 onClick={onSignInGoogle}
-                className="btn-tactile min-h-[44px] px-5 py-2 text-xs sm:text-sm font-medium rounded-full bg-zinc-900 hover:bg-zinc-800 text-amber-50 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-sm"
+                className="btn-tactile min-h-[44px] px-5 py-2 text-xs sm:text-sm font-medium rounded-full bg-[#18181B] hover:bg-[#27272A] text-white inline-flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-sm"
               >
-                <LogIn className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <LogIn className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
                 <span>ເຂົ້າສູ່ລະບົບດ້ວຍ Google</span>
               </button>
             )}
@@ -289,35 +295,35 @@ export function AuditAndSyncView({
         </div>
 
         {cloudUser && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-zinc-200/50">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-zinc-200/70">
             {/* Workspace & Device Info */}
-            <div className="bg-white/55 border border-white/80 rounded-2xl p-4 space-y-3 shadow-2xs">
+            <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-zinc-800">
+                <span className="text-xs font-semibold text-[#18181B]">
                   Workspace ID
                 </span>
-                <span className="text-xs font-num text-amber-800 font-medium tabular-nums">
+                <span className="text-xs font-num text-[#B45309] font-semibold tabular-nums">
                   {cloudLoansCount} ສັນຍາໃນ Cloud
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                <code className="flex-1 px-3 py-2 bg-white/80 border border-white/90 rounded-xl text-xs font-num text-zinc-800 truncate">
+                <code className="flex-1 px-3 py-2 bg-white/85 border border-white/90 rounded-xl text-xs font-num text-[#18181B] truncate">
                   {workspaceId}
                 </code>
                 <button
                   type="button"
                   onClick={() => handleCopy(workspaceId, 'ws')}
-                  className="btn-tactile min-h-[44px] px-3.5 py-1.5 bg-white/80 border border-zinc-200/80 hover:bg-white rounded-full text-xs font-medium text-zinc-700 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="btn-tactile min-h-[44px] px-3.5 py-1.5 bg-white/80 border border-white/90 hover:bg-white rounded-full text-xs font-medium text-[#18181B] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   {copiedId === 'ws' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                      <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
                       <span>ສຳເນົາແລ້ວ</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Copy className="w-3.5 h-3.5 text-[#4B5563]" aria-hidden="true" />
                       <span>ສຳເນົາ</span>
                     </>
                   )}
@@ -327,11 +333,11 @@ export function AuditAndSyncView({
                     type="button"
                     onClick={() => handleCopy(inviteLink, 'link')}
                     title="ສຳເນົາລິ້ງເຊີນເຂົ້າ Workspace"
-                    className="btn-tactile min-h-[44px] px-3.5 py-1.5 bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/22 rounded-full text-xs font-medium text-amber-900 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="btn-tactile min-h-[44px] px-3.5 py-1.5 bg-amber-50/90 border border-amber-200/80 hover:bg-amber-100/90 rounded-full text-xs font-medium text-[#B45309] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     {copiedId === 'link' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                        <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
                         <span>ສຳເນົາລິ້ງແລ້ວ</span>
                       </>
                     ) : (
@@ -344,14 +350,14 @@ export function AuditAndSyncView({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[#4B5563]">
                 <span className="truncate">
-                  Google UID: <span className="font-num text-zinc-700">{cloudUser.uid}</span>
+                  Google UID: <span className="font-num text-[#18181B]">{cloudUser.uid}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopy(cloudUser.uid, 'uid')}
-                  className="text-amber-800 hover:underline shrink-0 cursor-pointer"
+                  className="text-[#B45309] font-medium hover:underline shrink-0 cursor-pointer"
                 >
                   {copiedId === 'uid' ? 'ສຳເນົາ UID ແລ້ວ' : 'ສຳເນົາ UID'}
                 </button>
@@ -359,12 +365,12 @@ export function AuditAndSyncView({
             </div>
 
             {/* Join Another Workspace */}
-            <div className="bg-white/55 border border-white/80 rounded-2xl p-4 space-y-2.5 flex flex-col justify-between shadow-2xs">
+            <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-2.5 flex flex-col justify-between">
               <div>
-                <div className="text-xs font-semibold text-zinc-800">
+                <div className="text-xs font-semibold text-[#18181B]">
                   ເຂົ້າຮ່ວມ Workspace ອື່ນ
                 </div>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
+                <p className="text-[11px] text-[#4B5563] mt-0.5">
                   ວາງ Workspace ID ຈາກ Admin ເພື່ອຊິ້ງຂໍ້ມູນຮ່ວມກັນ
                 </p>
               </div>
@@ -375,48 +381,48 @@ export function AuditAndSyncView({
                   value={joinWorkspaceInput}
                   onChange={(e) => setJoinWorkspaceInput(e.target.value)}
                   placeholder="Workspace ID..."
-                  className="flex-1 min-w-0 px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/80 border border-white/90 rounded-full focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                  className="flex-1 min-w-0 px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/85 border border-white/90 text-[#18181B] rounded-full placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                 />
                 <button
                   type="submit"
-                  className="btn-tactile min-h-[44px] px-4 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
+                  className="btn-tactile min-h-[44px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                  <Link2 className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
                   <span>ເຊື່ອມຕໍ່</span>
                 </button>
               </form>
             </div>
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* User & Role Management Panel (Admin / Manager Only) */}
       {cloudUser && isAdminManager && (
-        <section className="glass-surface rounded-3xl p-5 space-y-5">
+        <ScrollReveal as="section" delayMs={60} className="glass-surface rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <TactileIconBadge icon={Users} tone="amber" size="md" rounded="2xl" />
               <div>
-                <h2 className="text-base font-semibold text-zinc-900">
+                <h2 className="text-base font-semibold text-[#18181B]">
                   ຈັດການຜູ້ໃຊ້ & ສິດການເຂົ້າເຖິງ
                 </h2>
-                <p className="text-xs text-zinc-600 mt-0.5">
+                <p className="text-xs text-[#4B5563] mt-0.5">
                   ເພີ່ມຜູ້ໃຊ້ໃໝ່ດ້ວຍອີເມວ Google ຫຼື Google UID
                 </p>
               </div>
             </div>
 
-            <div className="text-xs font-semibold text-amber-900 bg-amber-500/12 border border-amber-500/25 rounded-full px-3.5 py-1.5 whitespace-nowrap self-start sm:self-center">
-              ທັງໝົດ <span className="font-num">{members.length}</span> ບັນຊີ
+            <div className="text-xs font-semibold text-[#B45309] whitespace-nowrap self-start sm:self-center">
+              ທັງໝົດ <span className="font-num tabular-nums">{members.length}</span> ບັນຊີ
             </div>
           </div>
 
           {/* Add New User Form */}
           <form
             onSubmit={handleAddMemberSubmit}
-            className="bg-white/55 border border-white/80 rounded-2xl p-4 space-y-3"
+            className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-3"
           >
-            <div className="text-xs font-semibold text-zinc-800">ເພີ່ມຜູ້ໃຊ້ງານໃໝ່</div>
+            <div className="text-xs font-semibold text-[#18181B]">ເພີ່ມຜູ້ໃຊ້ງານໃໝ່</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <input
                 type="text"
@@ -424,7 +430,7 @@ export function AuditAndSyncView({
                 value={memberNameInput}
                 onChange={(e) => setMemberNameInput(e.target.value)}
                 placeholder="ຊື່ ແລະ ນາມສະກຸນ..."
-                className="px-3.5 py-2 min-h-[44px] text-xs bg-white/80 border border-white/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="px-3.5 py-2 min-h-[44px] text-xs bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
               <input
                 type="text"
@@ -432,7 +438,7 @@ export function AuditAndSyncView({
                 value={memberIdentifierInput}
                 onChange={(e) => setMemberIdentifierInput(e.target.value)}
                 placeholder="ອີເມວ Google ຫຼື UID..."
-                className="px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/80 border border-white/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
               <select
                 value={memberRoleInput}
@@ -440,7 +446,7 @@ export function AuditAndSyncView({
                   setMemberRoleInput(e.target.value as 'manager' | 'reviewer' | 'officer')
                 }
                 aria-label="ເລືອກບົດບາດຜູ້ໃຊ້ໃໝ່"
-                className="px-3 py-2 min-h-[44px] text-xs font-medium bg-white/80 border border-white/90 rounded-xl text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                className="px-3 py-2 min-h-[44px] text-xs font-medium bg-white/85 border border-white/90 rounded-xl text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               >
                 <option value="officer">ພະນັກງານພາກສະໜາມ</option>
                 <option value="reviewer">ຜູ້ກວດກາ ແລະ ການເງິນ</option>
@@ -449,22 +455,22 @@ export function AuditAndSyncView({
               <button
                 type="submit"
                 disabled={memberBusy}
-                className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-amber-50 text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
               >
-                <UserPlus className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                <UserPlus className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
                 <span>{memberBusy ? 'ກຳລັງເພີ່ມ...' : 'ເພີ່ມຜູ້ໃຊ້'}</span>
               </button>
             </div>
             {memberStatusMsg && (
-              <p className="text-xs text-emerald-700 font-medium">{memberStatusMsg}</p>
+              <p className="text-xs text-[#047857] font-medium">{memberStatusMsg}</p>
             )}
             {memberErrorMsg && (
-              <p className="text-xs text-red-700 font-medium">{memberErrorMsg}</p>
+              <p className="text-xs text-[#DC2626] font-medium">{memberErrorMsg}</p>
             )}
           </form>
 
           {/* Members List */}
-          <div className="divide-y divide-zinc-200/50 border border-white/80 rounded-2xl overflow-hidden bg-white/50">
+          <div className="divide-y divide-zinc-200/70 border border-white/90 rounded-2xl overflow-hidden bg-white/65">
             {members.map((member) => {
               const isOwner =
                 member.role === 'owner' ||
@@ -478,29 +484,29 @@ export function AuditAndSyncView({
               return (
                 <div
                   key={member.id}
-                  className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/70 transition-colors"
+                  className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/75 transition-colors"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-zinc-900 truncate">
+                      <span className="text-sm font-semibold text-[#18181B] truncate">
                         {member.displayName}
                       </span>
                       {isOwner && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-900 border border-amber-500/25">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309]">
                           <Crown className="w-3 h-3" aria-hidden="true" />
                           <span>Admin ສູງສຸດ</span>
                         </span>
                       )}
                       {isMe && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/12 text-emerald-800 border border-emerald-500/25">
-                          ບັນຊີຂອງທ່ານ
+                        <span className="text-[11px] font-medium text-[#047857]">
+                          · ບັນຊີຂອງທ່ານ
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]">
                       {member.email && (
                         <span className="inline-flex items-center gap-1 font-num">
-                          <Mail className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                          <Mail className="w-3.5 h-3.5 text-[#6B7280]" aria-hidden="true" />
                           <span>{member.email}</span>
                         </span>
                       )}
@@ -514,7 +520,7 @@ export function AuditAndSyncView({
 
                   <div className="flex items-center gap-2 shrink-0">
                     {isOwner ? (
-                      <span className="px-3.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-500/12 border border-amber-500/25 rounded-full">
+                      <span className="text-xs font-semibold text-[#B45309]">
                         {ROLE_LABELS.owner}
                       </span>
                     ) : (
@@ -528,7 +534,7 @@ export function AuditAndSyncView({
                             )
                           }
                           aria-label={`ປ່ຽນບົດບາດຂອງ ${member.displayName}`}
-                          className="px-3 py-1.5 min-h-[44px] text-xs font-medium bg-white/80 border border-zinc-200/80 rounded-full text-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-600"
+                          className="px-3 py-1.5 min-h-[44px] text-xs font-medium bg-white/85 border border-white/90 rounded-full text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                         >
                           <option value="officer">ພະນັກງານພາກສະໜາມ</option>
                           <option value="reviewer">ຜູ້ກວດກາ ແລະ ການເງິນ</option>
@@ -537,7 +543,7 @@ export function AuditAndSyncView({
                         <button
                           type="button"
                           onClick={() => onDeleteMember(member)}
-                          className="btn-tactile px-3 py-1.5 min-h-[44px] text-xs font-medium text-red-700 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-full inline-flex items-center gap-1 cursor-pointer"
+                          className="btn-tactile px-3 py-1.5 min-h-[44px] text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ລຶບ</span>
@@ -550,16 +556,16 @@ export function AuditAndSyncView({
             })}
 
             {members.length === 0 && (
-              <div className="p-6 text-center text-xs text-zinc-500">
+              <div className="p-6 text-center text-xs text-[#4B5563]">
                 ຍັງບໍ່ມີລາຍຊື່ຜູ້ໃຊ້ງານໃນ Workspace ນີ້
               </div>
             )}
           </div>
-        </section>
+        </ScrollReveal>
       )}
 
       {/* Offline Mode & Sync Queue Panel */}
-      <section className="glass-surface rounded-3xl p-5 space-y-4">
+      <ScrollReveal as="section" delayMs={100} className="glass-surface rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <TactileIconBadge
@@ -569,10 +575,10 @@ export function AuditAndSyncView({
               rounded="2xl"
             />
             <div>
-              <h2 className="text-base font-semibold text-zinc-900">
+              <h2 className="text-base font-semibold text-[#18181B]">
                 ສະຖານະການເຊື່ອມຕໍ່ & ຄິວອອບລາຍ
               </h2>
-              <p className="text-xs text-zinc-600 mt-0.5">
+              <p className="text-xs text-[#4B5563] mt-0.5">
                 {isOfflineMode
                   ? 'ໂໝດອອບລາຍ: ຂໍ້ມູນໃໝ່ຈະເກັບໄວ້ໃນເຄື່ອງຊົ່ວຄາວ'
                   : 'ອອນລາຍປົກກະຕິ: ພ້ອມຊິ້ງກັບລະບົບຫຼັກ'}
@@ -586,8 +592,8 @@ export function AuditAndSyncView({
               onClick={onToggleOfflineMode}
               className={`btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full border whitespace-nowrap cursor-pointer ${
                 isOfflineMode
-                  ? 'bg-amber-500/12 border-amber-500/30 text-amber-900 hover:bg-amber-500/20'
-                  : 'bg-white/75 border-zinc-200/80 text-zinc-700 hover:bg-white'
+                  ? 'bg-amber-50/90 border-amber-200/80 text-[#B45309] hover:bg-amber-100/90'
+                  : 'bg-white/80 border-white/90 text-[#18181B] hover:bg-white'
               }`}
             >
               {isOfflineMode ? 'ສະຫຼັບກັບມາອອນລາຍ' : 'ທົດສອບໂໝດອອບລາຍ'}
@@ -597,50 +603,50 @@ export function AuditAndSyncView({
               type="button"
               onClick={onSyncNow}
               disabled={offlineQueue.length === 0 || isOfflineMode}
-              className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full bg-zinc-900 hover:bg-zinc-800 disabled:bg-zinc-200/80 disabled:text-zinc-500 text-amber-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shadow-sm"
+              className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-medium rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:bg-zinc-200/80 disabled:text-[#6B7280] text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shadow-sm"
             >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <RefreshCw className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
               <span>ຊິ້ງຂໍ້ມູນ ({offlineQueue.length})</span>
             </button>
           </div>
         </div>
 
         {offlineQueue.length === 0 ? (
-          <div className="p-4 rounded-xl bg-white/55 border border-white/80 flex items-center gap-2.5 text-xs text-zinc-600">
+          <div className="p-4 rounded-xl bg-white/55 border border-white/85 flex items-center gap-2.5 text-xs text-[#4B5563]">
             <TactileIconBadge icon={CheckCircle2} tone="emerald" size="xs" rounded="lg" />
             <span>ບໍ່ມີຂໍ້ມູນຄ້າງຊິ້ງ — ທຸກລາຍການຖືກບັນທຶກຄົບຖ້ວນແລ້ວ</span>
           </div>
         ) : (
-          <div className="divide-y divide-zinc-200/50 border border-white/80 rounded-xl overflow-hidden bg-white/50">
+          <div className="divide-y divide-amber-200/80 border border-amber-200/80 rounded-xl overflow-hidden bg-white/70">
             {offlineQueue.map((item) => (
               <div
                 key={item.id}
-                className="p-3.5 bg-amber-500/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                className="p-3.5 bg-amber-50/85 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
               >
                 <div>
-                  <div className="font-semibold text-zinc-900">
+                  <div className="font-semibold text-[#18181B]">
                     {item.customerName} · <span className="font-num">{item.loanId}</span>
                   </div>
-                  <div className="text-zinc-600 mt-0.5">{item.description}</div>
+                  <div className="text-[#4B5563] mt-0.5">{item.description}</div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  <span className="font-num font-semibold text-zinc-900 tabular-nums">
+                  <span className="font-num font-semibold text-[#18181B] tabular-nums">
                     {formatCurrency(item.amount, resolveCurrency(item.currency))}
                   </span>
-                  <span className="text-amber-700 font-medium">ລໍຖ້າຊິ້ງ</span>
+                  <span className="text-[#B45309] font-medium">ລໍຖ້າຊິ້ງ</span>
                 </div>
               </div>
             ))}
           </div>
         )}
-      </section>
+      </ScrollReveal>
 
       {/* Audit Log Table */}
-      <section className="glass-surface rounded-3xl overflow-hidden">
-        <div className="p-4 border-b border-zinc-200/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <ScrollReveal as="section" delayMs={140} className="glass-surface rounded-3xl overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-zinc-200/70 bg-white/45 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
-              className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -648,11 +654,11 @@ export function AuditAndSyncView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ຄົ້ນຫາຊື່ພະນັກງານ, ລູກຄ້າ, ລະຫັດ CP-..."
-              className="w-full pl-10 pr-4 py-2 min-h-[44px] text-sm bg-white/65 border border-white/80 rounded-full focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-2xs"
+              className="w-full pl-10 pr-4 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-full placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-white/60 border border-white/80 rounded-full overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 bg-white/75 border border-white/90 rounded-full overflow-x-auto">
             {(
               [
                 ['ALL', 'ທັງໝົດ'],
@@ -674,8 +680,8 @@ export function AuditAndSyncView({
                 onClick={() => setActionFilter(key)}
                 className={`px-3.5 py-1.5 min-h-[44px] text-xs font-medium rounded-full transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   actionFilter === key
-                    ? 'bg-zinc-900 text-amber-50 shadow-sm'
-                    : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/70'
+                    ? 'bg-[#18181B] text-white shadow-sm'
+                    : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
                 }`}
               >
                 {label}
@@ -684,34 +690,34 @@ export function AuditAndSyncView({
           </div>
         </div>
 
-        <div className="divide-y divide-zinc-200/50">
+        <div className="divide-y divide-zinc-200/70">
           {filteredLogs.map((entry) => (
             <div
               key={entry.id}
-              className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/60 transition-colors"
+              className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/60 transition-colors"
             >
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-semibold text-zinc-900">
+                  <span className="font-semibold text-[#18181B]">
                     {ACTION_LABELS[entry.actionType]}
                   </span>
                   <span className="text-zinc-300" aria-hidden="true">·</span>
-                  <span className="font-num text-amber-800 font-medium">{entry.loanId}</span>
+                  <span className="font-num text-[#B45309] font-semibold">{entry.loanId}</span>
                   <span className="text-zinc-300" aria-hidden="true">·</span>
-                  <span className="text-zinc-700">{entry.customerName}</span>
+                  <span className="text-[#4B5563]">{entry.customerName}</span>
                   {entry.syncedFromOffline && (
                     <>
                       <span className="text-zinc-300" aria-hidden="true">·</span>
-                      <span className="text-amber-700 font-medium">ຊິ້ງຈາກອອບລາຍ</span>
+                      <span className="text-[#B45309] font-medium">ຊິ້ງຈາກອອບລາຍ</span>
                     </>
                   )}
                 </div>
 
-                <p className="text-sm text-zinc-800">{entry.summary}</p>
+                <p className="text-sm text-[#18181B]">{entry.summary}</p>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B5563]">
                   <span className="inline-flex items-center gap-1">
-                    <UserCheck className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                    <UserCheck className="w-3.5 h-3.5 text-[#6B7280]" aria-hidden="true" />
                     <span>
                       {entry.officerName} ({entry.officerRole})
                     </span>
@@ -719,7 +725,7 @@ export function AuditAndSyncView({
                   {entry.verifiedMethod && entry.verifiedMethod !== 'SYSTEM' && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                      <span className="inline-flex items-center gap-1 text-[#047857] font-medium">
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>ຢືນຢັນດ້ວຍ {entry.verifiedMethod}</span>
                       </span>
@@ -731,11 +737,11 @@ export function AuditAndSyncView({
               <div className="flex flex-col sm:items-end gap-2 shrink-0">
                 <div className="sm:text-right">
                   {typeof entry.amount === 'number' && (
-                    <div className="font-num font-semibold text-sm text-zinc-900 tabular-nums">
+                    <div className="font-num font-semibold text-sm text-[#047857] tabular-nums">
                       {formatCurrency(entry.amount, resolveCurrency(entry.currency))}
                     </div>
                   )}
-                  <div className="font-num text-xs text-zinc-500 mt-0.5">
+                  <div className="font-num text-xs text-[#6B7280] mt-0.5">
                     {formatDateTimeLao(entry.timestamp)}
                   </div>
                 </div>
@@ -745,9 +751,9 @@ export function AuditAndSyncView({
                       <button
                         type="button"
                         onClick={() => onEditAuditEntry(entry)}
-                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Pencil className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
                         <span>ແກ້ໄຂ</span>
                       </button>
                     )}
@@ -755,7 +761,7 @@ export function AuditAndSyncView({
                       <button
                         type="button"
                         onClick={() => onDeleteAuditEntry(entry)}
-                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-red-700 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>ລຶບ</span>
@@ -767,12 +773,12 @@ export function AuditAndSyncView({
             </div>
           ))}
           {filteredLogs.length === 0 && (
-            <div className="p-8 text-center text-xs text-zinc-500">
+            <div className="p-8 text-center text-xs text-[#4B5563]">
               ບໍ່ມີປະຫວັດລາຍການໃນລະບົບ
             </div>
           )}
         </div>
-      </section>
+      </ScrollReveal>
     </div>
   );
 }

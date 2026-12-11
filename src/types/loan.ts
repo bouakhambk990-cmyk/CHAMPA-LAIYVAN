@@ -100,6 +100,7 @@ export interface InstallmentRow {
 export interface LoanContract {
   id: string;
   internalId?: string;
+  firestoreDocId?: string;
   isArchived?: boolean;
   archivedAt?: string;
   recycledToInternalId?: string;
@@ -201,6 +202,7 @@ export type AuditActionType =
 
 export interface AuditEntry {
   id: string;
+  firestoreDocId?: string;
   timestamp: string;
   officerId: string;
   officerName: string;

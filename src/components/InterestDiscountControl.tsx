@@ -96,31 +96,30 @@ export function InterestDiscountControl({
 
   return (
     <div
-      className={`rounded-2xl bg-white/55 border border-white/85 shadow-[inset_0_1px_1px_rgba(255,255,255,0.85)] ${
+      className={`rounded-2xl bg-white/55 border border-white/85 backdrop-blur-md ${
         compact ? 'p-3.5 space-y-2.5' : 'p-4 space-y-3'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-          <Tag className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#18181B]">
+          <Tag className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
           <span>{title}</span>
         </span>
         {enabled && discountAmount > 0 && (
-          <span className="text-[11px] font-num tabular-nums font-semibold text-emerald-700">
+          <span className="text-[11px] font-num tabular-nums font-semibold text-[#047857]">
             ຫຼຸດ -{formatCurrency(discountAmount, currency)}
           </span>
         )}
       </div>
 
-      {/* Explicit Toggle: ບໍ່ຫຼຸດດອກເບ້ຍ vs ຫຼຸດດອກເບ້ຍ */}
-      <div className="grid grid-cols-2 gap-1 p-1 bg-white/60 border border-white/85 rounded-full">
+      <div className="grid grid-cols-2 gap-1 p-1 bg-white/75 border border-white/90 rounded-full">
         <button
           type="button"
           onClick={() => onChangeEnabled(false)}
-          className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`btn-tactile min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap cursor-pointer ${
             !enabled
-              ? 'bg-zinc-900 text-amber-50 shadow-sm'
-              : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/70'
+              ? 'bg-[#18181B] text-white shadow-sm'
+              : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
           }`}
         >
           ບໍ່ຫຼຸດດອກເບ້ຍ
@@ -128,10 +127,10 @@ export function InterestDiscountControl({
         <button
           type="button"
           onClick={() => onChangeEnabled(true)}
-          className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-full transition-all whitespace-nowrap cursor-pointer ${
+          className={`btn-tactile min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap cursor-pointer ${
             enabled
-              ? 'bg-emerald-700 text-white shadow-sm'
-              : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/70'
+              ? 'bg-[#18181B] text-white shadow-sm'
+              : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/85'
           }`}
         >
           ຫຼຸດດອກເບ້ຍ
@@ -141,15 +140,15 @@ export function InterestDiscountControl({
       {enabled && (
         <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-700">ຫຼຸດເທົ່າໃດ</span>
+            <span className="text-xs font-medium text-[#4B5563]">ຫຼຸດເທົ່າໃດ</span>
             <div className="inline-flex items-center gap-1 p-0.5 bg-white/75 border border-white/90 rounded-full">
               <button
                 type="button"
                 onClick={() => handleModeSwitch('amount')}
-                className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                className={`btn-tactile min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full cursor-pointer whitespace-nowrap ${
                   mode === 'amount'
-                    ? 'bg-zinc-900 text-amber-50'
-                    : 'text-zinc-600 hover:text-zinc-900'
+                    ? 'bg-[#18181B] text-white'
+                    : 'text-[#4B5563] hover:text-[#18181B]'
                 }`}
               >
                 ຈຳນວນເງິນ
@@ -157,10 +156,10 @@ export function InterestDiscountControl({
               <button
                 type="button"
                 onClick={() => handleModeSwitch('percent')}
-                className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full transition-all inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                className={`btn-tactile min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                   mode === 'percent'
-                    ? 'bg-zinc-900 text-amber-50'
-                    : 'text-zinc-600 hover:text-zinc-900'
+                    ? 'bg-[#18181B] text-white'
+                    : 'text-[#4B5563] hover:text-[#18181B]'
                 }`}
               >
                 <Percent className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -178,14 +177,14 @@ export function InterestDiscountControl({
                   value={valueInput}
                   onChange={(e) => handleAmountChange(e.target.value)}
                   placeholder={`ປ້ອນຈຳນວນສ່ວນຫຼຸດ (${curCfg.unitName})`}
-                  className="w-full px-3.5 py-2 pr-16 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/95 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white shadow-2xs tabular-nums"
+                  className="w-full px-3.5 py-2 pr-16 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] shadow-2xs tabular-nums"
                 />
-                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-zinc-500 pointer-events-none">
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#4B5563] pointer-events-none">
                   {curCfg.unitName}
                 </span>
               </div>
               {maxInterest > 0 && (
-                <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-num tabular-nums">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#4B5563] font-num tabular-nums">
                   <span>ສູງສຸດບໍ່ເກີນ: {formatCurrency(maxInterest, currency)}</span>
                   <button
                     type="button"
@@ -194,14 +193,14 @@ export function InterestDiscountControl({
                         formatMoneyInputText(String(Math.round(maxInterest)), false)
                       )
                     }
-                    className="text-emerald-700 font-semibold hover:underline cursor-pointer"
+                    className="text-[#B45309] font-semibold hover:underline cursor-pointer"
                   >
                     ຫຼຸດທັງໝົດ 100%
                   </button>
                 </div>
               )}
               {exceedsMaxAmount && (
-                <p className="text-[11px] text-amber-800 font-medium">
+                <p className="text-[11px] text-[#B45309] font-medium">
                   ຈຳນວນສ່ວນຫຼຸດຖືກຈຳກັດບໍ່ໃຫ້ເກີນດອກເບ້ຍເດີມ ({formatCurrency(maxInterest, currency)})
                 </p>
               )}
@@ -215,9 +214,9 @@ export function InterestDiscountControl({
                   value={valueInput}
                   onChange={(e) => onChangeValueInput(sanitizePercentInput(e.target.value))}
                   placeholder="ປ້ອນ % ສ່ວນຫຼຸດ (0 - 100)"
-                  className="w-full px-3.5 py-2 pr-10 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/95 rounded-xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white shadow-2xs tabular-nums"
+                  className="w-full px-3.5 py-2 pr-10 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] shadow-2xs tabular-nums"
                 />
-                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-500 pointer-events-none">
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-[#4B5563] pointer-events-none">
                   %
                 </span>
               </div>
@@ -227,10 +226,10 @@ export function InterestDiscountControl({
                     key={pct}
                     type="button"
                     onClick={() => onChangeValueInput(String(pct))}
-                    className={`min-h-[36px] px-2 py-1 rounded-xl text-xs font-num font-semibold border transition-all cursor-pointer tabular-nums ${
+                    className={`btn-tactile min-h-[36px] px-2 py-1 rounded-xl text-xs font-num font-semibold border cursor-pointer tabular-nums ${
                       parsedValue === pct
-                        ? 'bg-emerald-700 text-white border-emerald-700'
-                        : 'bg-white/75 text-zinc-700 border-white/90 hover:bg-white'
+                        ? 'bg-[#18181B] text-white border-[#18181B]'
+                        : 'bg-white/80 text-[#4B5563] border-white/90 hover:bg-white'
                     }`}
                   >
                     {pct}%
@@ -241,16 +240,16 @@ export function InterestDiscountControl({
           )}
 
           {maxInterest > 0 && (
-            <div className="rounded-xl bg-emerald-500/8 border border-emerald-500/20 p-2.5 space-y-1 text-xs font-num tabular-nums">
-              <div className="flex items-center justify-between text-zinc-600">
+            <div className="rounded-xl bg-emerald-50/85 border border-emerald-200/80 p-2.5 space-y-1 text-xs font-num tabular-nums">
+              <div className="flex items-center justify-between text-[#4B5563]">
                 <span>ດອກເບ້ຍເດີມ:</span>
                 <span>{formatCurrency(maxInterest, currency)}</span>
               </div>
-              <div className="flex items-center justify-between text-emerald-700 font-medium">
+              <div className="flex items-center justify-between text-[#047857] font-medium">
                 <span>ສ່ວນຫຼຸດດອກເບ້ຍ:</span>
                 <span>-{formatCurrency(discountAmount, currency)}</span>
               </div>
-              <div className="flex items-center justify-between font-bold text-zinc-900 pt-1 border-t border-emerald-500/20">
+              <div className="flex items-center justify-between font-bold text-[#047857] pt-1 border-t border-emerald-200/80">
                 <span>ດອກເບ້ຍສຸດທິ:</span>
                 <span>{formatCurrency(netInterest, currency)}</span>
               </div>

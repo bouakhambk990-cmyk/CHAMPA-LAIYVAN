@@ -28,7 +28,7 @@ export function drawChampaLogoOnCanvas(
   ctx.save();
   const radius = Math.max(8, Math.round(size * 0.28));
 
-  // Soft ambient glow behind the glass medallion
+  // Soft pastel amber-sky glow behind the medallion
   const glowGrad = ctx.createRadialGradient(
     x + size / 2,
     y + size / 2,
@@ -37,9 +37,9 @@ export function drawChampaLogoOnCanvas(
     y + size / 2,
     size * 0.78
   );
-  glowGrad.addColorStop(0, 'rgba(245, 158, 11, 0.24)');
-  glowGrad.addColorStop(0.65, 'rgba(251, 191, 36, 0.08)');
-  glowGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  glowGrad.addColorStop(0, 'rgba(217, 119, 6, 0.22)');
+  glowGrad.addColorStop(0.65, 'rgba(56, 189, 248, 0.10)');
+  glowGrad.addColorStop(1, 'rgba(217, 119, 6, 0)');
   ctx.fillStyle = glowGrad;
   ctx.beginPath();
   ctx.arc(x + size / 2, y + size / 2, size * 0.78, 0, Math.PI * 2);
@@ -54,29 +54,29 @@ export function drawChampaLogoOnCanvas(
     ctx.roundRect(bx, by, bSize, bSize, r);
   };
 
-  // Two-layer floating shadow + translucent frosted glass base
+  // Soft shadow + frosted white glass base
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.20)';
+  ctx.shadowColor = 'rgba(24, 24, 27, 0.14)';
   ctx.shadowBlur = Math.max(10, Math.round(size * 0.24));
   ctx.shadowOffsetY = Math.max(4, Math.round(size * 0.09));
   traceMedallion(0);
   const glassGrad = ctx.createLinearGradient(x, y, x + size, y + size);
   glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-  glassGrad.addColorStop(1, 'rgba(254, 249, 238, 0.88)');
+  glassGrad.addColorStop(1, 'rgba(248, 250, 252, 0.90)');
   ctx.fillStyle = glassGrad;
   ctx.fill();
   ctx.restore();
 
-  // Outer warm specular glass rim
+  // Outer warm gold rim
   traceMedallion(0.5);
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(252, 211, 77, 0.65)';
+  ctx.strokeStyle = 'rgba(217, 119, 6, 0.42)';
   ctx.stroke();
 
   // Top-left crisp inner highlight rim
   traceMedallion(1.5);
   ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
   ctx.stroke();
 
   if (img && img.complete && img.naturalWidth > 0) {
@@ -112,19 +112,19 @@ export function ChampaLogo({ size = 40, className = '' }: ChampaLogoProps) {
       style={{ width: size, height: size }}
       className={`relative inline-flex items-center justify-center shrink-0 select-none ${className}`}
     >
-      {/* Soft ambient radial glow behind glass medallion */}
+      {/* Soft pastel ambient glow behind medallion */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute -inset-1 ${roundedClass} bg-gradient-to-br from-amber-300/45 via-amber-200/20 to-sky-200/25 blur-md opacity-85 print:hidden`}
+        className={`pointer-events-none absolute -inset-1 ${roundedClass} bg-gradient-to-br from-amber-300/35 via-sky-200/30 to-rose-200/30 blur-md opacity-85 print:hidden`}
       />
 
-      {/* 3D Frosted Glass Medallion */}
+      {/* Frosted Pastel Glass Medallion */}
       <div
-        className={`relative w-full h-full ${roundedClass} bg-white/80 backdrop-blur-xl border border-white/75 border-t-white border-l-white shadow-[0_10px_24px_-8px_rgba(15,23,42,0.22),0_3px_8px_-3px_rgba(217,119,6,0.18),inset_0_1.5px_1.5px_rgba(255,255,255,0.96)] overflow-hidden flex items-center justify-center print:shadow-none print:bg-white print:border-zinc-300`}
+        className={`relative w-full h-full ${roundedClass} bg-white/85 backdrop-blur-xl border border-white/90 shadow-[0_10px_22px_-10px_rgba(24,24,27,0.16),0_3px_8px_-3px_rgba(217,119,6,0.14),inset_0_1px_0_rgba(255,255,255,0.98)] overflow-hidden flex items-center justify-center print:shadow-none print:bg-white print:border-zinc-300`}
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/55 to-transparent print:hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/60 to-transparent print:hidden"
         />
         {!imgError ? (
           <img
@@ -138,7 +138,7 @@ export function ChampaLogo({ size = 40, className = '' }: ChampaLogoProps) {
             className={`relative w-full h-full object-contain ${innerPadClass}`}
           />
         ) : (
-          <span className="relative text-xs font-bold text-zinc-900 tracking-tight">ຈປ</span>
+          <span className="relative text-xs font-bold text-[#18181B] tracking-tight">ຈປ</span>
         )}
       </div>
     </div>

@@ -51,7 +51,7 @@ import {
   createCloudAuditEntry,
   createCloudLoan,
   deleteCloudAuditEntry,
-  deleteCloudLoan,
+  deleteCloudLoanWithRelatedData,
   ensureWorkspace,
   migrateCloudLegacyLoanIds,
   removeWorkspaceMember,
@@ -190,6 +190,7 @@ export default function App() {
   const [cloudOperatingExpenses, setCloudOperatingExpenses] = useState<Record<string, OperatingExpenseRecord> | null>(null);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudRetryTick, setCloudRetryTick] = useState(0);
 
   const currentOfficer: StaffOfficer = useMemo(() => {
     if (!cloudUser) {
@@ -323,12 +324,19 @@ export default function App() {
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
   const [pendingPinAction, setPendingPinAction] = useState<PendingPinAction | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [toastNotice, setToastNotice] = useState<{
+    message: string;
+    tone: 'success' | 'error';
+  } | null>(null);
 
   const migratedCloudWorkspacesRef = useRef<Set<string>>(new Set());
   const purgedTrashIdsRef = useRef<Set<string>>(new Set());
+  const hasSeenCloudLoansRef = useRef<boolean>(false);
+  const hasSeenCloudAuditsRef = useRef<boolean>(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isAdminManager = currentOfficer.roleCode === 'manager';
+  const canManagePortfolio = !cloudUser || isAdminManager;
 
   // Effective displayed data: use live Cloud snapshot when authenticated & synced
   const allLoans = useMemo(() => {
@@ -385,9 +393,15 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Ensure workspace and attach real-time onSnapshot listeners when signed in
+  // Reset per-workspace snapshot tracking when user or workspace changes
   useEffect(() => {
-    if (!authReady || !cloudUser || !activeWorkspaceId) return;
+    hasSeenCloudLoansRef.current = false;
+    hasSeenCloudAuditsRef.current = false;
+  }, [cloudUser, activeWorkspaceId]);
+
+  // Ensure workspace and attach real-time onSnapshot listeners when signed in and online
+  useEffect(() => {
+    if (!authReady || !cloudUser || !activeWorkspaceId || isOfflineMode) return;
 
     let unsubMeta: (() => void) | undefined;
     let unsubMyRole: (() => void) | undefined;
@@ -395,27 +409,48 @@ export default function App() {
     let unsubAudit: (() => void) | undefined;
     let unsubCapital: (() => void) | undefined;
     let unsubExpenses: (() => void) | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
     const init = async () => {
       try {
         setCloudError(null);
         if (activeWorkspaceId === `ws_${cloudUser.uid}`) {
-          await ensureWorkspace(
-            activeWorkspaceId,
-            {
-              uid: cloudUser.uid,
-              displayName: cloudUser.displayName,
-              email: cloudUser.email,
-            },
-            `ຈຳປາ ລາຍວັນ (${cloudUser.displayName || 'ສາຂາຫຼັກ'})`
-          );
+          try {
+            await ensureWorkspace(
+              activeWorkspaceId,
+              {
+                uid: cloudUser.uid,
+                displayName: cloudUser.displayName,
+                email: cloudUser.email,
+              },
+              `ຈຳປາ ລາຍວັນ (${cloudUser.displayName || 'ສາຂາຫຼັກ'})`
+            );
+          } catch (ensureErr) {
+            if (cancelled) return;
+            const msg = ensureErr instanceof Error ? ensureErr.message : String(ensureErr);
+            const isTransientOffline = msg.toLowerCase().includes('offline');
+            if (!isTransientOffline) {
+              throw ensureErr;
+            }
+            setCloudError('ບໍ່ສາມາດເຊື່ອມຕໍ່ Cloud Firestore ໄດ້ຊົ່ວຄາວ — ກຳລັງໃຊ້ຂໍ້ມູນໃນເຄື່ອງ ແລະ ພະຍາຍາມເຊື່ອມຕໍ່ໃໝ່...');
+            if (typeof navigator === 'undefined' || navigator.onLine) {
+              retryTimer = setTimeout(() => {
+                if (!cancelled) {
+                  setCloudRetryTick((t) => t + 1);
+                }
+              }, 5000);
+            }
+          }
         }
         if (cancelled) return;
 
         unsubMeta = subscribeWorkspaceMeta(
           activeWorkspaceId,
-          (meta) => setWorkspaceMeta(meta),
+          (meta) => {
+            setWorkspaceMeta(meta);
+            setCloudError(null);
+          },
           (err) => setCloudError(err.message)
         );
 
@@ -430,8 +465,12 @@ export default function App() {
           activeWorkspaceId,
           (items) => {
             setCloudLoans(items);
+            setCloudError(null);
             if (items.length > 0) {
+              hasSeenCloudLoansRef.current = true;
               setLocalLoans(items);
+            } else if (hasSeenCloudLoansRef.current) {
+              setLocalLoans([]);
             }
           },
           (err) => setCloudError(err.message)
@@ -442,7 +481,10 @@ export default function App() {
           (entries) => {
             setCloudAuditLogs(entries);
             if (entries.length > 0) {
+              hasSeenCloudAuditsRef.current = true;
               setLocalAuditLogs(entries);
+            } else if (hasSeenCloudAuditsRef.current) {
+              setLocalAuditLogs([]);
             }
           },
           (err) => setCloudError(err.message)
@@ -480,6 +522,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       if (unsubMeta) unsubMeta();
       if (unsubMyRole) unsubMyRole();
       if (unsubLoans) unsubLoans();
@@ -487,11 +530,11 @@ export default function App() {
       if (unsubCapital) unsubCapital();
       if (unsubExpenses) unsubExpenses();
     };
-  }, [authReady, cloudUser, activeWorkspaceId]);
+  }, [authReady, cloudUser, activeWorkspaceId, isOfflineMode, cloudRetryTick]);
 
-  // Subscribe to full workspace members list only when current user is Admin / Manager
+  // Subscribe to full workspace members list only when current user is Admin / Manager and online
   useEffect(() => {
-    if (!authReady || !cloudUser || !activeWorkspaceId || !isAdminManager) {
+    if (!authReady || !cloudUser || !activeWorkspaceId || !isAdminManager || isOfflineMode) {
       setWorkspaceMembers([]);
       return;
     }
@@ -502,7 +545,7 @@ export default function App() {
       (err) => setCloudError(err.message)
     );
     return unsub;
-  }, [authReady, cloudUser, activeWorkspaceId, isAdminManager]);
+  }, [authReady, cloudUser, activeWorkspaceId, isAdminManager, isOfflineMode, cloudRetryTick]);
 
   useEffect(() => {
     if (
@@ -561,7 +604,10 @@ export default function App() {
   }, [localOperatingExpenses]);
 
   useEffect(() => {
-    const handleOnline = () => setIsOfflineMode(false);
+    const handleOnline = () => {
+      setIsOfflineMode(false);
+      setCloudRetryTick((t) => t + 1);
+    };
     const handleOffline = () => setIsOfflineMode(true);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -571,9 +617,72 @@ export default function App() {
     };
   }, []);
 
-  const showToast = (msg: string) => {
-    setSyncNotice(msg);
-    setTimeout(() => setSyncNotice(null), 4500);
+  const showToast = (message: string, tone: 'success' | 'error' = 'success') => {
+    setToastNotice({ message, tone });
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToastNotice(null);
+      toastTimerRef.current = null;
+    }, tone === 'error' ? 6500 : 4500);
+  };
+
+  const formatCloudActionError = (err: unknown, actionLabel = 'ດຳເນີນການ'): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    let detail = raw;
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed && typeof parsed.error === 'string') {
+        detail = parsed.error;
+      }
+    } catch {
+      // plain text error
+    }
+    const lower = detail.toLowerCase();
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ບໍ່ມີສິດເຂົ້າເຖິງ (Missing or insufficient permissions) — ກະລຸນາກວດສອບສິດບັນຊີ Google ຫຼື Firestore Rules`;
+    }
+    if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ເຄືອຂ່າຍຂັດຂ້ອງ ຫຼື ບໍ່ສາມາດຕິດຕໍ່ Cloud Firestore ໄດ້`;
+    }
+    return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ${detail}`;
+  };
+
+  const findRelatedAuditEntries = (
+    loan: LoanContract,
+    sourceLogs: AuditEntry[],
+    sourceLoans: LoanContract[]
+  ) => {
+    const loanDocKey = getLoanDocKey(loan);
+    const siblingLoans = sourceLoans.filter(
+      (l) => l.id === loan.id && getLoanDocKey(l) !== loanDocKey
+    );
+    const hasDuplicateDisplayId = siblingLoans.length > 0;
+    const loanCreatedMs = Date.parse(loan.createdAt);
+    const newerSiblingTimes = siblingLoans
+      .map((s) => Date.parse(s.createdAt))
+      .filter((t) => Number.isFinite(t) && (!Number.isFinite(loanCreatedMs) || t > loanCreatedMs))
+      .sort((a, b) => a - b);
+    const upperBoundMs = newerSiblingTimes[0];
+
+    const relatedEntries = sourceLogs.filter((entry) => {
+      if (entry.loanId === loanDocKey) return true;
+      if (entry.loanId !== loan.id) return false;
+      if (!hasDuplicateDisplayId) return true;
+      const entryMs = Date.parse(entry.timestamp);
+      if (
+        Number.isFinite(loanCreatedMs) &&
+        Number.isFinite(entryMs) &&
+        entryMs >= loanCreatedMs - 5000 &&
+        (!upperBoundMs || entryMs < upperBoundMs)
+      ) {
+        return true;
+      }
+      return entry.customerName === loan.customerName && !Number.isFinite(entryMs);
+    });
+
+    return { hasDuplicateDisplayId, relatedEntries };
   };
 
   // Automatic local migration from legacy LN- prefix to CP- prefix (preserves all fields & links)
@@ -705,7 +814,7 @@ export default function App() {
         (async () => {
           try {
             for (const loan of expiredLoans) {
-              await deleteCloudLoan(activeWorkspaceId, getLoanDocKey(loan));
+              await deleteCloudLoanWithRelatedData(activeWorkspaceId, loan);
             }
             for (const audit of purgeAudits) {
               await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, audit);
@@ -1145,6 +1254,11 @@ export default function App() {
       verifiedMethod: 'SYSTEM',
     };
 
+    const storedLoan: LoanContract = {
+      ...newLoan,
+      firestoreDocId: getLoanDocKey(newLoan),
+    };
+
     const applyNewAndArchive = (prev: LoanContract[]): LoanContract[] => {
       const updatedPrev = archivedDocKey
         ? prev.map((l) =>
@@ -1153,12 +1267,12 @@ export default function App() {
                   ...l,
                   isArchived: true,
                   archivedAt: nowIso,
-                  recycledToInternalId: newLoan.internalId,
+                  recycledToInternalId: storedLoan.internalId,
                 }
               : l
           )
         : prev;
-      return [newLoan, ...updatedPrev];
+      return [storedLoan, ...updatedPrev];
     };
 
     if (isOfflineMode) {
@@ -1244,7 +1358,7 @@ export default function App() {
   };
 
   const executeResetData = async (scope: ResetDataScope) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     setIsResetModalOpen(false);
     const nowIso = new Date().toISOString();
     const seedLoanSet = new Set(SEED_LOAN_IDS);
@@ -1334,7 +1448,7 @@ export default function App() {
   };
 
   const handleSaveEditedLoan = async (updatedLoan: LoanContract) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     setEditingLoan(null);
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(updatedLoan.currency);
@@ -1380,7 +1494,10 @@ export default function App() {
           await updateCloudLoan(activeWorkspaceId, updatedLoan, true);
           await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
         } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
+          const msg = formatCloudActionError(err, 'ບັນທຶກການແກ້ໄຂ');
+          setCloudError(msg);
+          showToast(msg, 'error');
+          return;
         }
       }
     }
@@ -1388,95 +1505,203 @@ export default function App() {
     showToast(`ບັນທຶກການແກ້ໄຂສັນຍາ ${updatedLoan.customerName} ແລ້ວ`);
   };
 
-  const handleRequestDeleteLoan = (loan: LoanContract) => {
-    if (!isAdminManager) return;
+  const executePermanentLoanDelete = async (
+    loan: LoanContract,
+    verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM'
+  ) => {
+    const nowIso = new Date().toISOString();
+    const loanDocKey = getLoanDocKey(loan);
+    const { hasDuplicateDisplayId, relatedEntries } = findRelatedAuditEntries(
+      loan,
+      auditLogs,
+      allLoans
+    );
+    const relatedAuditDocIds = relatedEntries.map((e) => e.firestoreDocId?.trim() || e.id);
+    const relatedAuditIdSet = new Set(relatedEntries.map((e) => e.id));
+    const relatedDocIdSet = new Set(relatedAuditDocIds);
+
+    const removeAuditLocally = (e: AuditEntry) => {
+      if (relatedAuditIdSet.has(e.id)) return true;
+      if (e.firestoreDocId && relatedDocIdSet.has(e.firestoreDocId)) return true;
+      return false;
+    };
+
+    if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+      setIsCloudBusy(true);
+      try {
+        await deleteCloudLoanWithRelatedData(
+          activeWorkspaceId,
+          loan,
+          relatedAuditDocIds,
+          hasDuplicateDisplayId
+        );
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ລຶບສັນຍາ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        throw new Error(msg);
+      } finally {
+        setIsCloudBusy(false);
+      }
+    }
+
+    setLocalLoans((prev) => prev.filter((item) => getLoanDocKey(item) !== loanDocKey));
+    setCloudLoans((prev) =>
+      prev ? prev.filter((item) => getLoanDocKey(item) !== loanDocKey) : prev
+    );
+    setLocalAuditLogs((prev) => prev.filter((e) => !removeAuditLocally(e)));
+    setCloudAuditLogs((prev) => (prev ? prev.filter((e) => !removeAuditLocally(e)) : prev));
+
+    if (inspectedLoanId === loanDocKey) setInspectedLoanId(null);
+    if (editingLoan && getLoanDocKey(editingLoan) === loanDocKey) setEditingLoan(null);
+    if (collectLoan && getLoanDocKey(collectLoan) === loanDocKey) setCollectLoan(null);
+    if (earlyPayoffLoan && getLoanDocKey(earlyPayoffLoan) === loanDocKey) setEarlyPayoffLoan(null);
+    if (printContractLoan && getLoanDocKey(printContractLoan) === loanDocKey) {
+      setPrintContractLoan(null);
+    }
+    if (editingInstallment && getLoanDocKey(editingInstallment.loan) === loanDocKey) {
+      setEditingInstallment(null);
+    }
+
+    if (isOfflineMode && cloudUser && activeWorkspaceId) {
+      const loanCurrency = resolveCurrency(loan.currency);
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'PERMANENT_DELETE_LOAN',
+          loanId: loanDocKey,
+          customerName: loan.customerName,
+          amount: loan.principalAmount,
+          currency: loanCurrency,
+          description: `ລຶບສັນຍາຖາວອນ ${loan.id}`,
+          payload: { verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN' },
+        },
+        ...prev.filter((q) => q.loanId !== loanDocKey && q.loanId !== loan.id),
+      ]);
+      setDeleteTarget(null);
+      showToast(`ລຶບສັນຍາ ${loan.id} ໃນເຄື່ອງແລ້ວ (ລໍຖ້າຊິ້ງລຶບ Cloud ເມື່ອອອນລາຍ)`);
+      return;
+    }
+
+    setOfflineQueue((prev) =>
+      prev.filter((q) => q.loanId !== loanDocKey && q.loanId !== loan.id)
+    );
+    setDeleteTarget(null);
+    showToast(`ລຶບສັນຍາ ${loan.id} (${loan.customerName}) ແລະ ປະຫວັດທີ່ກ່ຽວຂ້ອງອອກຈາກລະບົບແລ້ວ`);
+  };
+
+  const executeSoftDeleteLoan = async (
+    loan: LoanContract,
+    verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM'
+  ) => {
+    const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(loan.currency);
     const amountText = formatCurrency(loan.principalAmount, loanCurrency);
     const loanDocKey = getLoanDocKey(loan);
-    setDeleteTarget({
-      title: 'ຢືນຢັນການລຶບສັນຍາສິນເຊື່ອ (ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອ)',
-      itemCode: loan.id,
-      itemName: loan.customerName,
-      itemAmountText: amountText,
-      description: `ທ່ານຕ້ອງການຍ້າຍສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ໄປໄວ້ໃນຖັງຂີ້ເຫຍື້ອບໍ່?`,
-      warningText:
-        'ສັນຍານີ້ຈະຖືກຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອເປັນເວລາ 30 ມື້ (ຫຼັງຄົບ 30 ມື້ຈະຖືກລຶບຖາວອນ ແລະ ການລຶບຖາວອນນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້)',
-      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
-      isSoftDelete: true,
-      onConfirm: async (verifiedMethod) => {
-        setDeleteTarget(null);
-        const nowIso = new Date().toISOString();
-        const expiresAt = computeTrashExpiryIso(nowIso);
-        const trashedLoan: LoanContract = {
-          ...loan,
-          isDeleted: true,
+    const expiresAt = computeTrashExpiryIso(nowIso);
+    const trashedLoan: LoanContract = {
+      ...loan,
+      isDeleted: true,
+      deletedAt: nowIso,
+      deletedBy: currentOfficer.name,
+      expiresAt,
+    };
+
+    const auditEntry: AuditEntry = {
+      id: `AUD-${Date.now()}`,
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: currentOfficer.name,
+      officerRole: currentOfficer.role,
+      actionType: 'SOFT_DELETE_LOAN',
+      loanId: loan.id,
+      customerName: loan.customerName,
+      summary: `ຍ້າຍສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ເຂົ້າຖັງຂີ້ເຫຍື້ອ 30 ມື້ ໂດຍ ${currentOfficer.name}`,
+      amount: loan.principalAmount,
+      currency: loanCurrency,
+      verifiedMethod,
+    };
+
+    if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+      setIsCloudBusy(true);
+      try {
+        await softDeleteCloudLoan(activeWorkspaceId, loanDocKey, {
           deletedAt: nowIso,
           deletedBy: currentOfficer.name,
           expiresAt,
-        };
+        });
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ຍ້າຍສັນຍາເຂົ້າຖັງຂີ້ເຫຍື້ອ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        throw new Error(msg);
+      } finally {
+        setIsCloudBusy(false);
+      }
+    }
 
-        setLocalLoans((prev) =>
-          prev.map((item) => (getLoanDocKey(item) === loanDocKey ? trashedLoan : item))
-        );
-        if (inspectedLoanId === loanDocKey) setInspectedLoanId(null);
+    setLocalLoans((prev) =>
+      prev.map((item) => (getLoanDocKey(item) === loanDocKey ? trashedLoan : item))
+    );
+    setCloudLoans((prev) =>
+      prev ? prev.map((item) => (getLoanDocKey(item) === loanDocKey ? trashedLoan : item)) : prev
+    );
+    if (inspectedLoanId === loanDocKey) setInspectedLoanId(null);
 
-        const auditEntry: AuditEntry = {
-          id: `AUD-${Date.now()}`,
-          timestamp: nowIso,
-          officerId: currentOfficer.id,
-          officerName: currentOfficer.name,
-          officerRole: currentOfficer.role,
-          actionType: 'SOFT_DELETE_LOAN',
-          loanId: loan.id,
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          queuedAt: nowIso,
+          type: 'SOFT_DELETE_LOAN',
+          loanId: loanDocKey,
           customerName: loan.customerName,
-          summary: `ຍ້າຍສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ເຂົ້າຖັງຂີ້ເຫຍື້ອ 30 ມື້ ໂດຍ ${currentOfficer.name}`,
           amount: loan.principalAmount,
           currency: loanCurrency,
-          verifiedMethod,
-        };
+          description: `ຍ້າຍສັນຍາ ${loan.id} ເຂົ້າຖັງຂີ້ເຫຍື້ອ`,
+          payload: {
+            newLoan: trashedLoan,
+            verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
+          },
+        },
+        ...prev.filter((q) => q.loanId !== loanDocKey),
+      ]);
+    }
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    setDeleteTarget(null);
+    showToast(`ຍ້າຍສັນຍາ ${loan.id} ໄປຖັງຂີ້ເຫຍື້ອ (ເກັບໄວ້ 30 ມື້) ແລ້ວ`);
+  };
 
-        if (isOfflineMode) {
-          setOfflineQueue((prev) => [
-            {
-              id: `OFF-${Date.now()}`,
-              queuedAt: nowIso,
-              type: 'SOFT_DELETE_LOAN',
-              loanId: loanDocKey,
-              customerName: loan.customerName,
-              amount: loan.principalAmount,
-              currency: loanCurrency,
-              description: `ຍ້າຍສັນຍາ ${loan.id} ເຂົ້າຖັງຂີ້ເຫຍື້ອ`,
-              payload: {
-                newLoan: trashedLoan,
-                verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
-              },
-            },
-            ...prev.filter((q) => q.loanId !== loanDocKey),
-          ]);
-          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-        } else {
-          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-          if (cloudUser && activeWorkspaceId) {
-            try {
-              await softDeleteCloudLoan(activeWorkspaceId, loanDocKey, {
-                deletedAt: nowIso,
-                deletedBy: currentOfficer.name,
-                expiresAt,
-              });
-              await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-            } catch (err) {
-              setCloudError(err instanceof Error ? err.message : String(err));
-            }
-          }
-        }
-
-        showToast(`ຍ້າຍສັນຍາ ${loan.id} ໄປຖັງຂີ້ເຫຍື້ອ (ເກັບໄວ້ 30 ມື້) ແລ້ວ`);
+  const handleRequestDeleteLoan = (loan: LoanContract) => {
+    if (!canManagePortfolio) return;
+    const loanCurrency = resolveCurrency(loan.currency);
+    const amountText = formatCurrency(loan.principalAmount, loanCurrency);
+    setDeleteTarget({
+      title: 'ຢືນຢັນການລຶບສັນຍາສິນເຊື່ອ',
+      itemCode: loan.id,
+      itemName: loan.customerName,
+      itemAmountText: amountText,
+      description: `ທ່ານຕ້ອງການລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ອອກຈາກລະບົບ ແລະ Cloud Firestore ແທ້ບໍ່?`,
+      warningText:
+        'ການລຶບນີ້ຈະລຶບສັນຍາ ຕາຕະລາງຜ່ອນຊຳລະ ແລະ ປະຫວັດການຊຳລະທີ່ກ່ຽວຂ້ອງອອກທັນທີ ແລະ ຄຳນວນຍອດລວມໃໝ່ (ບໍ່ສາມາດກູ້ຄືນໄດ້).',
+      confirmButtonLabel: 'ຢືນຢັນການລຶບຖາວອນ',
+      isSoftDelete: false,
+      onConfirm: async (verifiedMethod) => {
+        await executePermanentLoanDelete(loan, verifiedMethod);
+      },
+      secondaryAction: {
+        label: 'ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອຊົ່ວຄາວ (30 ມື້)',
+        onConfirm: async (verifiedMethod) => {
+          await executeSoftDeleteLoan(loan, verifiedMethod);
+        },
       },
     });
   };
 
   const handleRestoreLoan = async (loan: LoanContract) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(loan.currency);
     const loanDocKey = getLoanDocKey(loan);
@@ -1487,10 +1712,6 @@ export default function App() {
       deletedBy: undefined,
       expiresAt: undefined,
     };
-
-    setLocalLoans((prev) =>
-      prev.map((item) => (getLoanDocKey(item) === loanDocKey ? restoredLoan : item))
-    );
 
     const auditEntry: AuditEntry = {
       id: `AUD-${Date.now()}`,
@@ -1507,6 +1728,28 @@ export default function App() {
       verifiedMethod: 'SYSTEM',
     };
 
+    if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+      setIsCloudBusy(true);
+      try {
+        await restoreCloudLoan(activeWorkspaceId, loanDocKey);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ກູ້ຄືນສັນຍາ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
+      } finally {
+        setIsCloudBusy(false);
+      }
+    }
+
+    setLocalLoans((prev) =>
+      prev.map((item) => (getLoanDocKey(item) === loanDocKey ? restoredLoan : item))
+    );
+    setCloudLoans((prev) =>
+      prev ? prev.map((item) => (getLoanDocKey(item) === loanDocKey ? restoredLoan : item)) : prev
+    );
+
     if (isOfflineMode) {
       setOfflineQueue((prev) => [
         {
@@ -1522,85 +1765,28 @@ export default function App() {
         },
         ...prev,
       ]);
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-    } else {
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-      if (cloudUser && activeWorkspaceId) {
-        try {
-          await restoreCloudLoan(activeWorkspaceId, loanDocKey);
-          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-        } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
-        }
-      }
     }
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
 
     showToast(`ກູ້ຄືນສັນຍາ ${loan.customerName} (${loan.id}) ແລ້ວ`);
   };
 
   const handleRequestPermanentDeleteLoan = (loan: LoanContract) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     const loanCurrency = resolveCurrency(loan.currency);
     const amountText = formatCurrency(loan.principalAmount, loanCurrency);
-    const loanDocKey = getLoanDocKey(loan);
     setDeleteTarget({
       title: 'ຢືນຢັນການລຶບສັນຍາຖາວອນ',
       itemCode: loan.id,
       itemName: loan.customerName,
       itemAmountText: amountText,
       description: `ທ່ານຕ້ອງການລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ອອກຈາກຖານຂໍ້ມູນຢ່າງຖາວອນແທ້ບໍ່?`,
-      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
+      warningText:
+        'ການລຶບນີ້ຈະລຶບສັນຍາ ຕາຕະລາງຜ່ອນຊຳລະ ແລະ ປະຫວັດການຊຳລະທີ່ກ່ຽວຂ້ອງອອກຢ່າງຖາວອນ ບໍ່ສາມາດກູ້ຄືນໄດ້.',
       confirmButtonLabel: 'ຢືນຢັນການລຶບຖາວອນ',
       isSoftDelete: false,
       onConfirm: async (verifiedMethod) => {
-        setDeleteTarget(null);
-        const nowIso = new Date().toISOString();
-        setLocalLoans((prev) => prev.filter((item) => getLoanDocKey(item) !== loanDocKey));
-
-        const auditEntry: AuditEntry = {
-          id: `AUD-${Date.now()}`,
-          timestamp: nowIso,
-          officerId: currentOfficer.id,
-          officerName: currentOfficer.name,
-          officerRole: currentOfficer.role,
-          actionType: 'PERMANENT_DELETE_LOAN',
-          loanId: loan.id,
-          customerName: loan.customerName,
-          summary: `ລຶບສັນຍາ ${loan.id} ຂອງ ${loan.customerName} (${amountText}) ຖາວອນໂດຍ ${currentOfficer.name}`,
-          amount: loan.principalAmount,
-          currency: loanCurrency,
-          verifiedMethod,
-        };
-
-        if (isOfflineMode) {
-          setOfflineQueue((prev) => [
-            {
-              id: `OFF-${Date.now()}`,
-              queuedAt: nowIso,
-              type: 'PERMANENT_DELETE_LOAN',
-              loanId: loanDocKey,
-              customerName: loan.customerName,
-              amount: loan.principalAmount,
-              currency: loanCurrency,
-              description: `ລຶບສັນຍາຖາວອນ ${loan.id}`,
-              payload: { verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN' },
-            },
-            ...prev.filter((q) => q.loanId !== loanDocKey),
-          ]);
-          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-        } else {
-          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-          if (cloudUser && activeWorkspaceId) {
-            try {
-              await deleteCloudLoan(activeWorkspaceId, loanDocKey);
-              await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-            } catch (err) {
-              setCloudError(err instanceof Error ? err.message : String(err));
-            }
-          }
-        }
-
-        showToast(`ລຶບສັນຍາ ${loan.id} ຖາວອນແລ້ວ`);
+        await executePermanentLoanDelete(loan, verifiedMethod);
       },
     });
   };
@@ -1652,9 +1838,6 @@ export default function App() {
       status: deriveLoanStatus(updatedSchedule, todayIso),
     };
 
-    setLocalLoans((prev) =>
-      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
-    );
     const loanCurrency = resolveCurrency(loan.currency);
 
     const auditEntry: AuditEntry = {
@@ -1671,6 +1854,28 @@ export default function App() {
       currency: loanCurrency,
       verifiedMethod,
     };
+
+    if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+      setIsCloudBusy(true);
+      try {
+        await updateCloudLoan(activeWorkspaceId, updatedLoan, true);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, actionLabel);
+        setCloudError(msg);
+        showToast(msg, 'error');
+        throw new Error(msg);
+      } finally {
+        setIsCloudBusy(false);
+      }
+    }
+
+    setLocalLoans((prev) =>
+      prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
+    );
+    setCloudLoans((prev) =>
+      prev ? prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l)) : prev
+    );
 
     if (isOfflineMode) {
       setOfflineQueue((prev) => [
@@ -1690,30 +1895,20 @@ export default function App() {
         },
         ...prev,
       ]);
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-    } else {
-      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-      if (cloudUser && activeWorkspaceId) {
-        try {
-          await updateCloudLoan(activeWorkspaceId, updatedLoan, true);
-          await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-        } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
-        }
-      }
     }
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
 
     showToast(`${actionLabel} ງວດທີ #${updatedRow.installmentNo} ແລ້ວ`);
   };
 
   const handleSaveEditedInstallment = async (loan: LoanContract, updatedRow: InstallmentRow) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     setEditingInstallment(null);
     await applyInstallmentChange(loan, updatedRow, 'ແກ້ໄຂລາຍການຊຳລະ');
   };
 
   const handleRequestDeleteInstallmentPayment = (loan: LoanContract, row: InstallmentRow) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     const todayIso = getTodayIso();
     const loanCurrency = resolveCurrency(loan.currency);
     const paidText = formatCurrency(row.paidAmount ?? row.totalDue, loanCurrency);
@@ -1727,7 +1922,6 @@ export default function App() {
       confirmButtonLabel: 'ຢືນຢັນການລຶບ',
       isSoftDelete: false,
       onConfirm: async (verifiedMethod) => {
-        setDeleteTarget(null);
         const revertedRow: InstallmentRow = {
           ...row,
           status: row.dueDate < todayIso ? 'overdue' : 'pending',
@@ -1739,24 +1933,25 @@ export default function App() {
           partialPayments: undefined,
         };
         await applyInstallmentChange(loan, revertedRow, 'ລຶບປະຫວັດການຊຳລະ', verifiedMethod);
+        setDeleteTarget(null);
       },
     });
   };
 
   const handleSaveEditedAudit = async (updatedEntry: AuditEntry) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     setEditingAuditEntry(null);
     const nowIso = new Date().toISOString();
-    setLocalAuditLogs((prev) => prev.map((e) => (e.id === updatedEntry.id ? updatedEntry : e)));
 
     if (isOfflineMode) {
+      setLocalAuditLogs((prev) => prev.map((e) => (e.id === updatedEntry.id ? updatedEntry : e)));
       if (cloudUser && activeWorkspaceId) {
         setOfflineQueue((prev) => [
           {
             id: `OFF-${Date.now()}`,
             queuedAt: nowIso,
             type: 'EDIT_AUDIT',
-            loanId: updatedEntry.id,
+            loanId: updatedEntry.firestoreDocId?.trim() || updatedEntry.id,
             customerName: updatedEntry.customerName,
             amount: updatedEntry.amount ?? 0,
             currency: resolveCurrency(updatedEntry.currency),
@@ -1770,18 +1965,25 @@ export default function App() {
       try {
         await updateCloudAuditEntry(activeWorkspaceId, updatedEntry);
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : String(err));
+        const msg = formatCloudActionError(err, 'ແກ້ໄຂປະຫວັດ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
       }
+      setLocalAuditLogs((prev) => prev.map((e) => (e.id === updatedEntry.id ? updatedEntry : e)));
+    } else {
+      setLocalAuditLogs((prev) => prev.map((e) => (e.id === updatedEntry.id ? updatedEntry : e)));
     }
 
     showToast(`ແກ້ໄຂປະຫວັດລາຍການ ${updatedEntry.customerName} ແລ້ວ`);
   };
 
   const handleRequestDeleteAudit = (entry: AuditEntry) => {
-    if (!isAdminManager) return;
+    if (!canManagePortfolio) return;
     const entryCur = resolveCurrency(entry.currency);
     const amountText =
       typeof entry.amount === 'number' ? formatCurrency(entry.amount, entryCur) : undefined;
+    const auditDocId = entry.firestoreDocId?.trim() || entry.id;
     setDeleteTarget({
       title: 'ຢືນຢັນການລຶບປະຫວັດກວດທານ',
       itemCode: `${entry.loanId} (${entry.id})`,
@@ -1791,53 +1993,47 @@ export default function App() {
       warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
       confirmButtonLabel: 'ຢືນຢັນການລຶບ',
       isSoftDelete: false,
-      onConfirm: async (verifiedMethod) => {
-        setDeleteTarget(null);
+      onConfirm: async () => {
         const nowIso = new Date().toISOString();
-        const deleteLog: AuditEntry = {
-          id: `AUD-${Date.now()}`,
-          timestamp: nowIso,
-          officerId: currentOfficer.id,
-          officerName: currentOfficer.name,
-          officerRole: currentOfficer.role,
-          actionType: 'DELETE_AUDIT',
-          loanId: entry.loanId,
-          customerName: entry.customerName,
-          summary: `ລຶບປະຫວັດກວດທານ (${entry.id}): ${entry.summary}`,
-          ...(typeof entry.amount === 'number' ? { amount: entry.amount, currency: entryCur } : {}),
-          verifiedMethod,
-        };
 
-        setLocalAuditLogs((prev) => [deleteLog, ...prev.filter((e) => e.id !== entry.id)]);
-
-        if (isOfflineMode) {
-          if (cloudUser && activeWorkspaceId) {
-            setOfflineQueue((prev) => [
-              {
-                id: `OFF-${Date.now()}`,
-                queuedAt: nowIso,
-                type: 'DELETE_AUDIT',
-                loanId: entry.id,
-                customerName: entry.customerName,
-                amount: entry.amount ?? 0,
-                currency: entryCur,
-                description: `ລຶບປະຫວັດ ${entry.id}`,
-                payload: {
-                  verifiedMethod: verifiedMethod === 'BIOMETRIC' ? 'BIOMETRIC' : 'PIN',
-                },
-              },
-              ...prev,
-            ]);
-          }
-        } else if (cloudUser && activeWorkspaceId) {
+        if (!isOfflineMode && cloudUser && activeWorkspaceId) {
+          setIsCloudBusy(true);
           try {
-            await deleteCloudAuditEntry(activeWorkspaceId, entry.id);
-            await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, deleteLog);
+            await deleteCloudAuditEntry(activeWorkspaceId, auditDocId);
           } catch (err) {
-            setCloudError(err instanceof Error ? err.message : String(err));
+            const msg = formatCloudActionError(err, 'ລຶບປະຫວັດ');
+            setCloudError(msg);
+            showToast(msg, 'error');
+            throw new Error(msg);
+          } finally {
+            setIsCloudBusy(false);
           }
         }
 
+        const isSameEntry = (e: AuditEntry) =>
+          e.id === entry.id || (Boolean(e.firestoreDocId) && e.firestoreDocId === auditDocId);
+
+        setLocalAuditLogs((prev) => prev.filter((e) => !isSameEntry(e)));
+        setCloudAuditLogs((prev) => (prev ? prev.filter((e) => !isSameEntry(e)) : prev));
+
+        if (isOfflineMode && cloudUser && activeWorkspaceId) {
+          setOfflineQueue((prev) => [
+            {
+              id: `OFF-${Date.now()}`,
+              queuedAt: nowIso,
+              type: 'DELETE_AUDIT',
+              loanId: auditDocId,
+              customerName: entry.customerName,
+              amount: entry.amount ?? 0,
+              currency: entryCur,
+              description: `ລຶບປະຫວັດ ${entry.id}`,
+              payload: { verifiedMethod: 'PIN' },
+            },
+            ...prev,
+          ]);
+        }
+
+        setDeleteTarget(null);
         showToast(`ລຶບປະຫວັດລາຍການ ${entry.customerName} ແລ້ວ`);
       },
     });
@@ -2162,7 +2358,7 @@ export default function App() {
       setPendingPinAction(null);
       setActiveReceipt(receipt);
     } else if (type === 'RESET_DATA' && pendingPinAction.resetScope) {
-      if (currentOfficer.roleCode !== 'manager') {
+      if (!canManagePortfolio) {
         setPendingPinAction(null);
         return;
       }
@@ -2336,9 +2532,9 @@ export default function App() {
           ) {
             await updateCloudLoan(activeWorkspaceId, item.payload.newLoan, true);
           } else if (item.type === 'DELETE_LOAN' || item.type === 'PERMANENT_DELETE_LOAN') {
-            await deleteCloudLoan(
+            await deleteCloudLoanWithRelatedData(
               activeWorkspaceId,
-              matchingLoan ? getLoanDocKey(matchingLoan) : item.loanId
+              matchingLoan ?? { id: item.loanId }
             );
           } else if (item.type === 'EDIT_AUDIT' && item.payload.auditEntry) {
             await updateCloudAuditEntry(activeWorkspaceId, item.payload.auditEntry);
@@ -2366,7 +2562,10 @@ export default function App() {
           await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, log);
         }
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : String(err));
+        const msg = formatCloudActionError(err, 'ຊິ້ງຂໍ້ມູນອອບລາຍ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
       } finally {
         setIsCloudBusy(false);
       }
@@ -2503,33 +2702,33 @@ export default function App() {
   const activeTitle = navItems.find((n) => n.key === activeTab)?.label ?? 'ພາບລວມ';
 
   return (
-    <div className="relative min-h-screen bg-[#eef2f8] text-zinc-900 flex overflow-x-clip max-w-full">
-      {/* Slowly Animated Soft Ambient Gradient Blobs */}
+    <div className="relative min-h-screen text-[#1F2937] flex overflow-x-clip max-w-full">
+      {/* Subtle Animated Soft Pastel Ambient Blobs */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden print:hidden"
       >
-        <div className="animate-ambient-slow absolute -top-32 -left-24 w-[440px] h-[440px] rounded-full bg-sky-300/45 blur-3xl" />
-        <div className="animate-ambient-reverse absolute -top-20 right-[-8%] w-[480px] h-[480px] rounded-full bg-amber-200/50 blur-3xl" />
-        <div className="animate-ambient-slow absolute top-[42%] left-[12%] w-[380px] h-[380px] rounded-full bg-indigo-200/35 blur-3xl" />
-        <div className="animate-ambient-reverse absolute bottom-[-10%] right-[14%] w-[520px] h-[440px] rounded-full bg-emerald-200/45 blur-3xl" />
+        <div className="animate-ambient-slow absolute -top-28 -left-24 w-[460px] h-[460px] rounded-full bg-[#BAE6FD]/45 blur-3xl" />
+        <div className="animate-ambient-reverse absolute -top-20 right-[-6%] w-[460px] h-[460px] rounded-full bg-[#FDE68A]/40 blur-3xl" />
+        <div className="animate-ambient-slow absolute top-[45%] left-[12%] w-[380px] h-[380px] rounded-full bg-[#FED7AA]/35 blur-3xl" />
+        <div className="animate-ambient-reverse absolute bottom-[-10%] right-[12%] w-[480px] h-[420px] rounded-full bg-[#FBCFE8]/35 blur-3xl" />
       </div>
 
-      {/* Desktop Thick-Glass Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white/60 backdrop-blur-2xl border-r border-white/85 shadow-[6px_0_32px_-14px_rgba(15,23,42,0.12),inset_-1px_0_0_rgba(255,255,255,0.6)] z-30">
-        <div className="h-16 px-4 flex items-center gap-3 border-b border-zinc-900/6">
+      {/* Desktop Frosted Pastel Glass Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white/75 backdrop-blur-2xl border-r border-white/85 shadow-[6px_0_28px_-14px_rgba(24,24,27,0.08)] z-30">
+        <div className="h-16 px-5 flex items-center gap-3 border-b border-zinc-200/70">
           <ChampaLogo size={40} className="shrink-0" />
           <div className="min-w-0">
-            <span className="block text-base font-bold tracking-tight text-zinc-900 whitespace-nowrap truncate">
+            <span className="block text-base font-bold tracking-tight text-[#18181B] whitespace-nowrap truncate">
               ຈຳປາ ລາຍວັນ
             </span>
-            <span className="block text-[10px] font-medium tracking-wider text-amber-800 uppercase truncate">
+            <span className="block text-[10px] font-semibold tracking-wider text-[#D97706] uppercase truncate">
               CHAMPA LAIYVAN
             </span>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1.5" aria-label="ເມນູຫຼັກ">
+        <nav className="flex-1 p-3.5 space-y-1.5" aria-label="ເມນູຫຼັກ">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.key;
@@ -2540,32 +2739,44 @@ export default function App() {
                 onClick={() => setActiveTab(item.key)}
                 className={`group btn-tactile w-full flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[44px] rounded-2xl text-sm font-medium cursor-pointer ${
                   isActive
-                    ? 'bg-gradient-to-b from-zinc-800 to-zinc-950 text-amber-50 border border-zinc-700/60 shadow-[0_10px_20px_-8px_rgba(24,24,27,0.45),inset_0_1px_0_rgba(255,255,255,0.2)]'
-                    : 'text-zinc-600 hover:bg-white/70 hover:text-zinc-900 border border-transparent hover:border-white/80'
+                    ? 'bg-[#18181B] text-white shadow-[0_10px_22px_-8px_rgba(24,24,27,0.34)]'
+                    : 'text-[#4B5563] hover:bg-white/75 hover:text-[#18181B] border border-transparent hover:border-white/90'
                 }`}
               >
                 <span className="flex items-center gap-3 whitespace-nowrap">
                   <Icon
                     strokeWidth={1.9}
-                    className={`w-4.5 h-4.5 shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                      isActive ? 'text-amber-300' : ''
+                    className={`w-4.5 h-4.5 shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                      isActive ? 'text-[#F59E0B]' : 'text-[#6B7280]'
                     }`}
                     aria-hidden="true"
                   />
                   <span>{item.label}</span>
                 </span>
                 {item.key === 'notifications' && dueNotificationCount > 0 && (
-                  <span className="font-num text-xs font-semibold text-amber-700">
+                  <span
+                    className={`font-num text-xs font-bold tabular-nums ${
+                      isActive ? 'text-[#F59E0B]' : 'text-[#EA580C]'
+                    }`}
+                  >
                     {dueNotificationCount}
                   </span>
                 )}
                 {item.key === 'trash' && trashedLoans.length > 0 && (
-                  <span className="font-num text-xs font-semibold text-red-700">
+                  <span
+                    className={`font-num text-xs font-bold tabular-nums ${
+                      isActive ? 'text-red-300' : 'text-[#DC2626]'
+                    }`}
+                  >
                     {trashedLoans.length}
                   </span>
                 )}
                 {item.key === 'audit' && offlineQueue.length > 0 && (
-                  <span className="font-num text-xs font-semibold text-amber-800">
+                  <span
+                    className={`font-num text-xs font-bold tabular-nums ${
+                      isActive ? 'text-[#F59E0B]' : 'text-[#D97706]'
+                    }`}
+                  >
                     {offlineQueue.length}
                   </span>
                 )}
@@ -2575,28 +2786,28 @@ export default function App() {
         </nav>
 
         {/* Cloud Auth Account + Role Badge + Screen Lock */}
-        <div className="p-4 border-t border-zinc-900/6 space-y-3">
+        <div className="p-4 border-t border-zinc-200/70 space-y-3">
           {cloudUser ? (
-            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 space-y-2">
+            <div className="rounded-2xl bg-white/70 border border-white/90 p-3 space-y-2 shadow-2xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-zinc-950 truncate">
+                  <div className="text-xs font-bold text-[#1F2937] truncate">
                     {currentOfficer.name}
                   </div>
-                  <div className="text-[11px] text-zinc-600 truncate">
+                  <div className="text-[11px] text-[#6B7280] truncate">
                     {cloudUser.email || cloudUser.uid}
                   </div>
                 </div>
                 <TactileIconBadge icon={Cloud} tone="amber" size="xs" rounded="lg" />
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-500/15">
-                <span className="text-[11px] font-semibold text-amber-900 truncate">
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70">
+                <span className="text-[11px] font-semibold text-[#D97706] truncate">
                   {currentOfficer.role}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('audit')}
-                  className="text-[11px] font-medium text-amber-800 hover:underline shrink-0 cursor-pointer"
+                  className="text-[11px] font-semibold text-[#18181B] hover:underline shrink-0 cursor-pointer"
                 >
                   ຈັດການ
                 </button>
@@ -2606,9 +2817,9 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignInGoogle}
-              className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full cursor-pointer"
+              className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full cursor-pointer shadow-xs"
             >
-              <Cloud className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
+              <Cloud className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
               <span>ເຂົ້າສູ່ລະບົບດ້ວຍ Google</span>
             </button>
           )}
@@ -2618,9 +2829,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsScreenLocked(true)}
-            className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-zinc-700 bg-white/75 hover:bg-white border border-white/90 rounded-full cursor-pointer"
+            className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-[#1F2937] bg-white/80 hover:bg-white border border-white/90 rounded-full cursor-pointer"
           >
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            <Lock className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
             <span>ລັອກໜ້າຈໍຄວາມປອດໄພ</span>
           </button>
         </div>
@@ -2628,15 +2839,15 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="relative z-10 flex-1 lg:pl-64 flex flex-col min-w-0 max-w-full">
-        {/* Top Glass Bar */}
-        <header className="sticky top-0 z-20 min-h-[56px] lg:h-16 bg-white/60 backdrop-blur-2xl border-b border-white/85 shadow-[0_6px_24px_-10px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.9)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+        {/* Top Frosted Glass Bar */}
+        <header className="sticky top-0 z-20 min-h-[56px] lg:h-16 bg-white/75 backdrop-blur-2xl border-b border-white/85 shadow-[0_4px_18px_-10px_rgba(24,24,27,0.08)] px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <ChampaLogo size={32} className="lg:hidden shrink-0" />
-            <span className="lg:hidden font-bold text-sm text-zinc-900 whitespace-nowrap tracking-tight">
+            <span className="lg:hidden font-bold text-sm text-[#18181B] whitespace-nowrap tracking-tight">
               ຈຳປາ ລາຍວັນ
             </span>
             <span className="hidden sm:inline lg:hidden text-zinc-300" aria-hidden="true">/</span>
-            <span className="hidden sm:inline text-sm font-semibold text-zinc-800 truncate">
+            <span className="hidden sm:inline text-sm font-semibold text-[#1F2937] truncate">
               {activeTitle}
             </span>
           </div>
@@ -2649,18 +2860,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('audit')}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-amber-500/12 border border-amber-500/25 text-zinc-900 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold rounded-full bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/80 text-[#B45309] whitespace-nowrap cursor-pointer"
               >
-                <Cloud className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                <Cloud className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Cloud Sync</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleSignInGoogle}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-zinc-900 hover:bg-zinc-800 text-amber-50 whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-[#18181B] hover:bg-[#27272A] text-white whitespace-nowrap cursor-pointer shadow-xs"
               >
-                <CloudOff className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <CloudOff className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
                 <span className="hidden sm:inline">ເຊື່ອມຕໍ່ Cloud</span>
                 <span className="sm:hidden">Cloud</span>
               </button>
@@ -2673,23 +2884,23 @@ export default function App() {
               title="ສະຫຼັບໂໝດອອນລາຍ / ອອບລາຍ"
               className={`btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full border whitespace-nowrap cursor-pointer ${
                 isOfflineMode
-                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-900'
-                  : 'bg-white/75 border-white/90 text-zinc-700 hover:bg-white'
+                  ? 'bg-amber-50/90 border-amber-200/80 text-[#B45309]'
+                  : 'bg-white/80 border-white/90 text-[#1F2937] hover:bg-white'
               }`}
             >
               {isOfflineMode ? (
                 <>
-                  <WifiOff className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                  <WifiOff className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
                   <span className="hidden xs:inline sm:inline">ອອບລາຍ</span>
                 </>
               ) : (
                 <>
-                  <Wifi className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                  <Wifi className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">ອອນລາຍ</span>
                 </>
               )}
               {offlineQueue.length > 0 && (
-                <span className="font-num text-amber-800 font-semibold">
+                <span className="font-num text-[#D97706] font-semibold">
                   ({offlineQueue.length})
                 </span>
               )}
@@ -2699,7 +2910,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSyncOfflineQueue}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-full whitespace-nowrap cursor-pointer"
+                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold bg-[#D97706] hover:bg-[#B45309] text-white rounded-full whitespace-nowrap cursor-pointer shadow-xs"
               >
                 <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">ຊິ້ງຂໍ້ມູນ</span>
@@ -2710,27 +2921,42 @@ export default function App() {
               type="button"
               onClick={() => setIsScreenLocked(true)}
               aria-label="ລັອກໜ້າຈໍ"
-              className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/75 border border-white/90 text-zinc-700 hover:bg-white cursor-pointer"
+              className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#1F2937] hover:bg-white cursor-pointer"
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        {/* Sync / Cloud Notices */}
-        {syncNotice && (
-          <div className="mx-3 sm:mx-6 mt-4 p-3.5 rounded-2xl bg-emerald-500/12 backdrop-blur-md border border-emerald-500/25 text-xs sm:text-sm text-emerald-950 font-medium shadow-sm">
-            {syncNotice}
+        {/* Floating Toast Notification (Success / Error) */}
+        {toastNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed top-4 right-3 left-3 sm:left-auto sm:right-6 z-[60] max-w-md p-3.5 sm:p-4 rounded-2xl border shadow-xl backdrop-blur-xl flex items-start justify-between gap-3 text-xs sm:text-sm font-medium print:hidden ${
+              toastNotice.tone === 'error'
+                ? 'bg-red-50/95 border-red-300 text-[#B91C1C]'
+                : 'bg-emerald-50/95 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <span className="break-words min-w-0 leading-relaxed">{toastNotice.message}</span>
+            <button
+              type="button"
+              onClick={() => setToastNotice(null)}
+              className="text-xs font-semibold opacity-75 hover:opacity-100 shrink-0 cursor-pointer"
+            >
+              ປິດ
+            </button>
           </div>
         )}
 
         {cloudError && (
-          <div className="mx-3 sm:mx-6 mt-4 p-3.5 rounded-2xl bg-red-500/12 backdrop-blur-md border border-red-500/25 text-xs text-red-950 flex items-center justify-between gap-3 shadow-sm">
+          <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-red-50/85 border border-red-200/80 text-xs text-red-700 flex items-center justify-between gap-3 shadow-xs backdrop-blur-md">
             <span className="break-words min-w-0">{cloudError}</span>
             <button
               type="button"
               onClick={() => setCloudError(null)}
-              className="min-h-[44px] px-2 text-xs font-semibold text-red-800 hover:underline shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-2 text-xs font-semibold text-red-700 hover:underline shrink-0 cursor-pointer"
             >
               ປິດ
             </button>
@@ -2739,15 +2965,15 @@ export default function App() {
 
         {/* Prompt to Sign In with Google when not yet authenticated */}
         {authReady && !cloudUser && (
-          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/70 backdrop-blur-md border border-white/85 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-zinc-900">
-              <span className="font-semibold">ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Google:</span>{' '}
+          <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/78 backdrop-blur-xl border border-white/85 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-[#4B5563]">
+              <span className="font-semibold text-[#18181B]">ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Google:</span>{' '}
               ເພື່ອຊິ້ງຂໍ້ມູນຂຶ້ນ Cloud ອັດຕະໂນມັດ
             </div>
             <button
               type="button"
               onClick={handleSignInGoogle}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
               ເຂົ້າສູ່ລະບົບດ້ວຍ Google
             </button>
@@ -2756,16 +2982,16 @@ export default function App() {
 
         {/* Prompt to upload local data if Cloud workspace is signed in & empty */}
         {cloudUser && cloudLoans !== null && cloudLoans.length === 0 && localLoans.length > 0 && !isOfflineMode && (
-          <div className="mx-3 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/70 backdrop-blur-md border border-white/85 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-zinc-900">
-              <span className="font-semibold">ຖານຂໍ້ມູນ Cloud ຍັງວ່າງ:</span>{' '}
+          <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/78 backdrop-blur-xl border border-white/85 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-[#4B5563]">
+              <span className="font-semibold text-[#18181B]">ຖານຂໍ້ມູນ Cloud ຍັງວ່າງ:</span>{' '}
               ອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({localLoans.length} ສັນຍາ) ຂຶ້ນ Cloud
             </div>
             <button
               type="button"
               onClick={handleUploadLocalToCloud}
               disabled={isCloudBusy}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-amber-50 text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
               {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂຶ້ນ Cloud'}
             </button>
@@ -2773,13 +2999,13 @@ export default function App() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 px-3.5 py-5 sm:p-6 pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-10 max-w-7xl w-full mx-auto overflow-x-hidden">
+        <main className="flex-1 px-4 py-6 sm:px-7 sm:py-7 pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:pb-12 max-w-7xl w-full mx-auto overflow-x-hidden">
           {activeTab === 'dashboard' && (
             <DashboardView
               loans={loans}
               capitalSettings={capitalSettings}
-              canEditCapital={!cloudUser || isAdminManager}
-              isAdminManager={isAdminManager}
+              canEditCapital={canManagePortfolio}
+              isAdminManager={canManagePortfolio}
               onUpdateCapitalSettings={handleUpdateCapitalSettings}
               onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={(loan) => setCollectLoan(loan)}
@@ -2797,8 +3023,8 @@ export default function App() {
             <DashboardView
               loans={loans}
               capitalSettings={capitalSettings}
-              canEditCapital={!cloudUser || isAdminManager}
-              isAdminManager={isAdminManager}
+              canEditCapital={canManagePortfolio}
+              isAdminManager={canManagePortfolio}
               onUpdateCapitalSettings={handleUpdateCapitalSettings}
               onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={(loan) => setCollectLoan(loan)}
@@ -2845,7 +3071,7 @@ export default function App() {
           {activeTab === 'trash' && (
             <TrashView
               trashedLoans={trashedLoans}
-              isAdminManager={isAdminManager}
+              isAdminManager={canManagePortfolio}
               onRestoreLoan={handleRestoreLoan}
               onPermanentDeleteLoan={handleRequestPermanentDeleteLoan}
             />
@@ -2880,8 +3106,9 @@ export default function App() {
               cloudLoansCount={cloudLoans?.length ?? 0}
               isCloudBusy={isCloudBusy}
               currentOfficer={currentOfficer}
+              canManage={canManagePortfolio}
               onOpenResetModal={() => {
-                if (isAdminManager) {
+                if (canManagePortfolio) {
                   setIsResetModalOpen(true);
                 }
               }}
@@ -2894,7 +3121,7 @@ export default function App() {
         </main>
       </div>
 
-      {/* Floating Glass Dock (Mobile) */}
+      {/* Floating Mobile Dock */}
       <nav
         aria-label="ເມນູມືຖື"
         className="lg:hidden fixed inset-x-2.5 bottom-[max(0.7rem,env(safe-area-inset-bottom))] z-30 glass-dock rounded-full px-1.5 py-1.5 grid grid-cols-7 items-center print:hidden"
@@ -2916,21 +3143,21 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.key)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[48px] px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px] leading-tight font-medium relative active:scale-[0.95] transition-all duration-200 cursor-pointer ${
+              className={`min-h-[48px] px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10px] sm:text-[11px] leading-tight font-medium relative active:scale-[0.97] transition-all duration-200 cursor-pointer ${
                 isActive
-                  ? 'bg-gradient-to-b from-zinc-800 to-zinc-950 text-amber-50 font-semibold border border-white/15 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.5),inset_0_1px_0_rgba(255,255,255,0.22)]'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/65'
+                  ? 'bg-[#18181B] text-white font-semibold shadow-[0_8px_18px_-4px_rgba(24,24,27,0.34)]'
+                  : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/75'
               }`}
             >
               <span className="relative inline-flex items-center justify-center">
                 <Icon
                   className={`w-[17px] h-[17px] shrink-0 transition-transform duration-200 ${
-                    isActive ? 'text-amber-300 scale-105' : ''
+                    isActive ? 'text-[#F59E0B] scale-105' : ''
                   }`}
                   aria-hidden="true"
                 />
                 {badgeCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-amber-600 text-white font-num tabular-nums text-[9px] font-bold flex items-center justify-center shadow-xs">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#EA580C] text-white font-num tabular-nums text-[9px] font-bold flex items-center justify-center shadow-xs">
                     {badgeCount > 99 ? '99+' : badgeCount}
                   </span>
                 )}
@@ -2939,7 +3166,7 @@ export default function App() {
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="w-3.5 h-[2.5px] rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                  className="w-3.5 h-[2px] rounded-full bg-[#F59E0B]"
                 />
               )}
             </button>
@@ -2951,6 +3178,7 @@ export default function App() {
       <LoanDetailDrawer
         loan={inspectedLoan}
         currentOfficer={currentOfficer}
+        canManage={canManagePortfolio}
         onClose={() => setInspectedLoanId(null)}
         onCollectPayment={(loan) => setCollectLoan(loan)}
         onEarlyPayoff={(loan) => setEarlyPayoffLoan(loan)}
@@ -2984,10 +3212,10 @@ export default function App() {
         onSave={handleSaveEditedAudit}
       />
 
-      {/* Admin-Only Delete Confirmation Modal (Keyword "ຢືນຢັນ" OR PIN) */}
+      {/* Delete Confirmation Modal (Single-Click Confirm OR PIN) */}
       <DeleteConfirmationModal
         target={deleteTarget}
-        isAdminManager={isAdminManager}
+        isAdminManager={canManagePortfolio}
         onCancel={() => setDeleteTarget(null)}
         onRequestPinVerification={() => {
           if (!deleteTarget) return;
@@ -3101,7 +3329,7 @@ export default function App() {
       {/* Mobile / Field Officer Auto-Lock Screen Overlay */}
       {isScreenLocked && (
         <div
-          className="fixed inset-0 z-50 bg-zinc-950 text-white flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#18181B] text-white flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="ໜ້າຈໍລັອກຄວາມປອດໄພ"
@@ -3111,11 +3339,11 @@ export default function App() {
               <div className="flex justify-center">
                 <ChampaLogo size={64} />
               </div>
-              <div className="text-sm font-bold tracking-wide text-amber-300">
+              <div className="text-sm font-bold tracking-wide text-[#F59E0B]">
                 ຈຳປາ ລາຍວັນ
               </div>
               <h2 className="text-lg font-bold">ລັອກໜ້າຈໍຄວາມປອດໄພ</h2>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-zinc-300">
                 {currentOfficer.name} · ປ້ອນ PIN 4 ຫຼັກເພື່ອປົດລັອກ (1234)
               </p>
             </div>
@@ -3126,14 +3354,14 @@ export default function App() {
                   key={idx}
                   className={`w-3.5 h-3.5 rounded-full border-2 transition-colors ${
                     unlockPin.length > idx
-                      ? 'bg-amber-500 border-amber-500'
-                      : 'border-zinc-700'
+                      ? 'bg-[#F59E0B] border-[#D97706]'
+                      : 'border-zinc-600'
                   }`}
                 />
               ))}
             </div>
 
-            {unlockError && <p className="text-xs text-red-400">{unlockError}</p>}
+            {unlockError && <p className="text-xs text-red-300">{unlockError}</p>}
 
             <div className="grid grid-cols-3 gap-2.5">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
@@ -3141,7 +3369,7 @@ export default function App() {
                   key={d}
                   type="button"
                   onClick={() => handleUnlockDigit(d)}
-                  className="btn-tactile min-h-[52px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-lg font-num font-semibold cursor-pointer"
+                  className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-lg font-num font-semibold cursor-pointer"
                 >
                   {d}
                 </button>
@@ -3153,7 +3381,7 @@ export default function App() {
                   setUnlockPin('');
                   setUnlockError(null);
                 }}
-                className="btn-tactile min-h-[52px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 flex items-center justify-center cursor-pointer"
+                className="btn-tactile min-h-[52px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[#F59E0B] flex items-center justify-center cursor-pointer"
                 aria-label="ປົດລັອກດ້ວຍລາຍນິ້ວມື"
               >
                 <Fingerprint className="w-5 h-5" aria-hidden="true" />
@@ -3161,14 +3389,14 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleUnlockDigit('0')}
-                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-lg font-num font-semibold cursor-pointer"
+                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-lg font-num font-semibold cursor-pointer"
               >
                 0
               </button>
               <button
                 type="button"
                 onClick={() => setUnlockPin((prev) => prev.slice(0, -1))}
-                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium cursor-pointer"
+                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium cursor-pointer"
               >
                 ລຶບ
               </button>

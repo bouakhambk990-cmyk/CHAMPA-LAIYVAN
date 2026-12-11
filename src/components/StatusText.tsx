@@ -11,14 +11,14 @@ export function StatusText({ status, daysDelta, compact = false }: StatusTextPro
   switch (status) {
     case 'active':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/12 text-emerald-800 border border-emerald-500/20 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-50/90 text-[#0369A1] border border-sky-200/80 whitespace-nowrap">
           <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>ປົກກະຕິ</span>
         </span>
       );
     case 'due_soon':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-900 border border-amber-500/25 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50/90 text-[#B45309] border border-amber-200/80 whitespace-nowrap">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>
             {compact
@@ -33,7 +33,7 @@ export function StatusText({ status, daysDelta, compact = false }: StatusTextPro
       );
     case 'overdue':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-orange-500/15 text-orange-800 border border-orange-500/25 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-orange-50/90 text-[#C2410C] border border-orange-200/80 whitespace-nowrap">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>
             {compact
@@ -46,7 +46,7 @@ export function StatusText({ status, daysDelta, compact = false }: StatusTextPro
       );
     case 'npl':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-500/15 text-red-800 border border-red-500/25 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-50/90 text-[#B91C1C] border border-red-200/80 whitespace-nowrap">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>
             {compact
@@ -59,7 +59,7 @@ export function StatusText({ status, daysDelta, compact = false }: StatusTextPro
       );
     case 'closed':
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-800 border border-emerald-500/25 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50/90 text-[#047857] border border-emerald-200/80 whitespace-nowrap">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>ສຳເລັດ</span>
         </span>

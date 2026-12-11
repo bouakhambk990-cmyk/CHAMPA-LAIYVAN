@@ -121,21 +121,21 @@ export function CollectPaymentModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-zinc-950/35 backdrop-blur-sm p-2.5 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="collect-modal-title"
     >
-      <div className="w-[95vw] sm:w-full sm:max-w-md bg-white/85 backdrop-blur-xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl">
+      <div className="w-[95vw] sm:w-full sm:max-w-md bg-white/88 backdrop-blur-2xl rounded-3xl border border-white/90 p-4 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <TactileIconBadge icon={Banknote} tone="amber" size="md" rounded="2xl" />
             <div className="min-w-0">
-              <h2 id="collect-modal-title" className="text-base sm:text-lg font-bold text-zinc-900">
+              <h2 id="collect-modal-title" className="text-base sm:text-lg font-bold text-[#18181B]">
                 ຮັບຊຳລະຄ່າງວດສິນເຊື່ອ
               </h2>
-              <p className="text-xs text-zinc-500 mt-0.5 break-words">
-                {loan.customerName} · <span className="font-num">{loan.id}</span>
+              <p className="text-xs text-[#4B5563] mt-0.5 break-words">
+                {loan.customerName} · <span className="font-num text-[#B45309] font-semibold">{loan.id}</span>
               </p>
             </div>
           </div>
@@ -143,14 +143,14 @@ export function CollectPaymentModal({
             type="button"
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/70 border border-white/80 text-zinc-500 hover:text-zinc-800 hover:bg-white cursor-pointer shrink-0 shadow-xs"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#4B5563] hover:text-[#18181B] hover:bg-white cursor-pointer shrink-0 shadow-xs"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {isOfflineMode && (
-          <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-500/12 border border-amber-500/25 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/85 border border-amber-200/80 text-xs text-[#B45309]">
             <TactileIconBadge icon={WifiOff} tone="amber" size="xs" rounded="lg" className="mt-0.5" />
             <span>
               ໂໝດອອບລາຍ: ລາຍການຮັບເງິນນີ້ຈະຖືກບັນທຶກໄວ້ໃນເຄື່ອງ ແລະ ຊິ້ງອັດຕະໂນມັດເມື່ອອອນລາຍ.
@@ -158,38 +158,38 @@ export function CollectPaymentModal({
           </div>
         )}
 
-        <div className="bg-white/60 border border-white/80 rounded-2xl p-4 space-y-2 text-sm shadow-2xs">
+        <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-2 text-sm shadow-2xs">
           <div className="flex justify-between items-center gap-2">
-            <span className="text-zinc-600">ງວດທີຕ້ອງຊຳລະ</span>
-            <span className="font-num font-semibold text-zinc-900 tabular-nums">
+            <span className="text-[#4B5563]">ງວດທີຕ້ອງຊຳລະ</span>
+            <span className="font-num font-semibold text-[#18181B] tabular-nums">
               ງວດທີ {next.installmentNo} / {loan.termCount}
               {next.status === 'partial' && (
-                <span className="ml-1.5 text-xs font-medium text-amber-700">(ຈ່າຍບາງສ່ວນແລ້ວ)</span>
+                <span className="ml-1.5 text-xs font-medium text-[#B45309]">(ຈ່າຍບາງສ່ວນແລ້ວ)</span>
               )}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-600">ວັນຄົບກຳນົດ</span>
-            <span className="font-num text-zinc-900">{formatDateLao(next.dueDate)}</span>
+            <span className="text-[#4B5563]">ວັນຄົບກຳນົດ</span>
+            <span className="font-num text-[#18181B]">{formatDateLao(next.dueDate)}</span>
           </div>
           {alreadyPaidBase > 0 && (
             <>
-              <div className="flex justify-between text-xs text-zinc-500">
+              <div className="flex justify-between text-xs text-[#4B5563]">
                 <span>ຍອດງວດເຕັມຕາມສັນຍາ</span>
                 <span className="font-num tabular-nums">{formatCurrency(next.totalDue, cur)}</span>
               </div>
-              <div className="flex justify-between text-xs text-emerald-700">
+              <div className="flex justify-between text-xs text-[#047857]">
                 <span>ຈ່າຍຍ່ອຍມາກ່ອນແລ້ວ</span>
                 <span className="font-num font-medium tabular-nums">-{formatCurrency(alreadyPaidBase, cur)}</span>
               </div>
             </>
           )}
           <div className="flex justify-between">
-            <span className="text-zinc-600">{alreadyPaidBase > 0 ? 'ຕົ້ນທຶນຄ້າງງວດນີ້' : 'ຊຳລະຕົ້ນທຶນ'}</span>
-            <span className="font-num text-zinc-900 tabular-nums">{formatCurrency(remainingPrincipal, cur)}</span>
+            <span className="text-[#4B5563]">{alreadyPaidBase > 0 ? 'ຕົ້ນທຶນຄ້າງງວດນີ້' : 'ຊຳລະຕົ້ນທຶນ'}</span>
+            <span className="font-num text-[#18181B] tabular-nums">{formatCurrency(remainingPrincipal, cur)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-600">
+            <span className="text-[#4B5563]">
               {interestDiscountApplied > 0
                 ? 'ດອກເບ້ຍເດີມງວດນີ້'
                 : alreadyPaidBase > 0
@@ -198,7 +198,7 @@ export function CollectPaymentModal({
             </span>
             <span
               className={`font-num tabular-nums ${
-                interestDiscountApplied > 0 ? 'text-zinc-500 line-through' : 'text-emerald-700'
+                interestDiscountApplied > 0 ? 'text-[#6B7280] line-through' : 'text-[#047857]'
               }`}
             >
               {formatCurrency(remainingInterest, cur)}
@@ -206,22 +206,22 @@ export function CollectPaymentModal({
           </div>
           {interestDiscountApplied > 0 && (
             <>
-              <div className="flex justify-between text-emerald-700">
+              <div className="flex justify-between text-[#047857]">
                 <span>ສ່ວນຫຼຸດດອກເບ້ຍ</span>
                 <span className="font-num font-semibold tabular-nums">
                   -{formatCurrency(interestDiscountApplied, cur)}
                 </span>
               </div>
               <div className="flex justify-between font-medium">
-                <span className="text-zinc-700">ດອກເບ້ຍສຸດທິທີ່ຕ້ອງຈ່າຍ</span>
-                <span className="font-num text-emerald-700 font-bold tabular-nums">
+                <span className="text-[#18181B]">ດອກເບ້ຍສຸດທິທີ່ຕ້ອງຈ່າຍ</span>
+                <span className="font-num text-[#047857] font-bold tabular-nums">
                   {formatCurrency(netRemainingInterest, cur)}
                 </span>
               </div>
             </>
           )}
           {lateFee > 0 && (
-            <div className="flex justify-between text-red-700">
+            <div className="flex justify-between text-[#DC2626]">
               <span>
                 ຄ່າປັບໃໝຊັກຊ້າ (<span className="font-num">{overdueDays}</span> ວັນ ·{' '}
                 <span className="font-num">{penaltyRateLabel}</span>)
@@ -229,9 +229,9 @@ export function CollectPaymentModal({
               <span className="font-num font-semibold tabular-nums">+{formatCurrency(lateFee, cur)}</span>
             </div>
           )}
-          <div className="pt-2 border-t border-zinc-200/60 flex justify-between items-baseline">
-            <span className="font-semibold text-zinc-900">ຍອດຄ້າງຊຳລະງວດນີ້</span>
-            <span className="text-lg font-bold font-num text-amber-800 tabular-nums">
+          <div className="pt-2 border-t border-zinc-200/70 flex justify-between items-baseline">
+            <span className="font-semibold text-[#18181B]">ຍອດຄ້າງຊຳລະງວດນີ້</span>
+            <span className="text-lg font-bold font-num text-[#B45309] tabular-nums">
               {formatCurrency(grandTotal, cur)}
             </span>
           </div>
@@ -263,10 +263,10 @@ export function CollectPaymentModal({
         {/* Flexible Actual Payment Amount Input & Presets */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="collect-amount-input" className="text-xs font-semibold text-zinc-800">
+            <label htmlFor="collect-amount-input" className="text-xs font-semibold text-[#18181B]">
               ຈຳນວນເງິນທີ່ລູກຄ້າຈ່າຍຕົວຈິງ ({unitName})
             </label>
-            <span className="text-[11px] text-zinc-500">ປ້ອນຈ່າຍຍ່ອຍ ຫຼື ເຕັມງວດໄດ້</span>
+            <span className="text-[11px] text-[#4B5563]">ປ້ອນຈ່າຍຍ່ອຍ ຫຼື ເຕັມງວດໄດ້</span>
           </div>
 
           <input
@@ -279,7 +279,7 @@ export function CollectPaymentModal({
               setAmountInput(formatMoneyInputText(e.target.value, false));
             }}
             placeholder={`ປ້ອນຍອດເງິນທີ່ຮັບຕົວຈິງ (${unitName})`}
-            className="w-full px-4 py-2.5 min-h-[48px] text-base font-num font-bold text-zinc-900 bg-white/80 border border-white/95 rounded-2xl placeholder:text-zinc-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white shadow-sm tabular-nums"
+            className="w-full px-4 py-2.5 min-h-[48px] text-base font-num font-bold text-[#18181B] bg-white/85 border border-white/90 rounded-2xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] shadow-sm tabular-nums"
           />
 
           <div className="grid grid-cols-2 gap-2">
@@ -291,8 +291,8 @@ export function CollectPaymentModal({
               }}
               className={`btn-tactile min-h-[44px] px-3 py-2 text-xs font-semibold rounded-full border cursor-pointer transition-colors ${
                 enteredAmount === grandTotal
-                  ? 'bg-zinc-900 text-amber-50 border-zinc-900 shadow-sm'
-                  : 'bg-white/65 hover:bg-white text-zinc-800 border-white/85'
+                  ? 'bg-[#18181B] text-white border-[#18181B] shadow-sm'
+                  : 'bg-white/80 hover:bg-white text-[#18181B] border-white/90'
               }`}
             >
               ຈ່າຍເຕັມ ({formatCurrency(grandTotal, cur)})
@@ -306,8 +306,8 @@ export function CollectPaymentModal({
               }}
               className={`btn-tactile min-h-[44px] px-3 py-2 text-xs font-semibold rounded-full border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                 enteredAmount === halfGrandTotal && halfGrandTotal < grandTotal
-                  ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
-                  : 'bg-amber-500/12 hover:bg-amber-500/22 text-amber-900 border-amber-500/25'
+                  ? 'bg-[#D97706] text-white border-[#D97706] shadow-sm'
+                  : 'bg-amber-50/90 hover:bg-amber-100/90 text-[#B45309] border-amber-200/80'
               }`}
             >
               ຈ່າຍເຄິ່ງ ({formatCurrency(grandTotal > 0 ? halfGrandTotal : 0, cur)})
@@ -316,31 +316,31 @@ export function CollectPaymentModal({
 
           {/* Live Payment Impact Feedback */}
           {!canSubmit ? (
-            <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-red-500/10 border border-red-500/25 text-xs text-red-800">
+            <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-red-50/85 border border-red-200/80 text-xs text-[#DC2626]">
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>ກະລຸນາປ້ອນຈຳນວນເງິນທີ່ລູກຄ້າຈ່າຍຫຼາຍກວ່າ 0</span>
             </div>
           ) : isPartial ? (
-            <div className="p-3 rounded-2xl bg-amber-500/12 border border-amber-500/25 space-y-1 text-xs">
-              <div className="flex items-center justify-between font-semibold text-amber-900">
+            <div className="p-3 rounded-2xl bg-amber-50/85 border border-amber-200/80 space-y-1 text-xs">
+              <div className="flex items-center justify-between font-semibold text-[#B45309]">
                 <span>ສະຖານະ: ຈ່າຍບາງສ່ວນ (Partial)</span>
                 <span className="font-num tabular-nums">{formatCurrency(enteredAmount, cur)}</span>
               </div>
-              <div className="flex items-center justify-between text-amber-800">
+              <div className="flex items-center justify-between text-[#4B5563]">
                 <span>ຍອດຄ້າງງວດທີ #{next.installmentNo}:</span>
-                <span className="font-num font-bold text-red-700 tabular-nums">
+                <span className="font-num font-bold text-[#DC2626] tabular-nums">
                   {formatCurrency(remainingAfterPartial, cur)}
                 </span>
               </div>
             </div>
           ) : isOverpayment ? (
-            <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/20 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between font-semibold text-sky-900">
+            <div className="p-3 rounded-2xl bg-sky-50/85 border border-sky-200/80 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between font-semibold text-[#0369A1]">
                 <span>ຊຳລະເກີນຍອດງວດປັດຈຸບັນ</span>
                 <span className="font-num tabular-nums">+{formatCurrency(excessAmount, cur)}</span>
               </div>
               <div>
-                <div className="text-sky-800 mb-1.5 font-medium">
+                <div className="text-[#0369A1] mb-1.5 font-medium">
                   ເລືອກວິທີຈັດການຍອດເງິນສ່ວນເກີນ:
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -349,8 +349,8 @@ export function CollectPaymentModal({
                     onClick={() => setOverpaymentRule('next_installment')}
                     className={`min-h-[44px] px-2.5 py-2 rounded-full border font-medium cursor-pointer transition-colors ${
                       overpaymentRule === 'next_installment'
-                        ? 'bg-sky-700 text-white border-sky-700'
-                        : 'bg-white/75 text-sky-900 border-sky-500/25 hover:bg-white'
+                        ? 'bg-[#18181B] text-white border-[#18181B]'
+                        : 'bg-white/85 text-[#18181B] border-white/90 hover:bg-white'
                     }`}
                   >
                     ຫັກເຂົ້າງວດຖັດໄປ
@@ -360,8 +360,8 @@ export function CollectPaymentModal({
                     onClick={() => setOverpaymentRule('reduce_principal')}
                     className={`min-h-[44px] px-2.5 py-2 rounded-full border font-medium cursor-pointer transition-colors ${
                       overpaymentRule === 'reduce_principal'
-                        ? 'bg-sky-700 text-white border-sky-700'
-                        : 'bg-white/75 text-sky-900 border-sky-500/25 hover:bg-white'
+                        ? 'bg-[#18181B] text-white border-[#18181B]'
+                        : 'bg-white/85 text-[#18181B] border-white/90 hover:bg-white'
                     }`}
                   >
                     ຕັດຕົ້ນທຶນຄົງຄ້າງ
@@ -369,14 +369,14 @@ export function CollectPaymentModal({
                 </div>
               </div>
               {changeAmount > 0 && (
-                <div className="text-emerald-800 font-medium pt-0.5">
+                <div className="text-[#0369A1] font-medium pt-0.5">
                   ຍອດເກີນມູນຄ່າສັນຍາທັງໝົດ · ເງິນທອນ{' '}
                   <span className="font-num font-bold tabular-nums">{formatCurrency(changeAmount, cur)}</span>
                 </div>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-800 font-medium">
+            <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-emerald-50/85 border border-emerald-200/80 text-xs text-[#047857] font-medium">
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 {isZeroInterestWaiverOnly
@@ -388,7 +388,7 @@ export function CollectPaymentModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-zinc-700 mb-2">
+          <label className="block text-xs font-medium text-[#4B5563] mb-2">
             ຊ່ອງທາງການຮັບຊຳລະ
           </label>
           <div className="grid grid-cols-2 gap-2.5">
@@ -397,11 +397,11 @@ export function CollectPaymentModal({
               onClick={() => setChannel('cash')}
               className={`btn-tactile flex items-center justify-center gap-2 min-h-[46px] px-3 py-2.5 rounded-full border text-xs font-medium cursor-pointer ${
                 channel === 'cash'
-                  ? 'bg-amber-500/15 border-amber-500/40 text-zinc-900 shadow-xs'
-                  : 'bg-white/65 border-white/85 text-zinc-700 hover:bg-white'
+                  ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
+                  : 'bg-white/80 border-white/90 text-[#4B5563] hover:bg-white hover:text-[#18181B]'
               }`}
             >
-              <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Banknote className={`w-4 h-4 shrink-0 ${channel === 'cash' ? 'text-[#F59E0B]' : ''}`} aria-hidden="true" />
               <span>ເງິນສົດ (Cash)</span>
             </button>
             <button
@@ -409,27 +409,27 @@ export function CollectPaymentModal({
               onClick={() => setChannel('transfer')}
               className={`btn-tactile flex items-center justify-center gap-2 min-h-[46px] px-3 py-2.5 rounded-full border text-xs font-medium cursor-pointer ${
                 channel === 'transfer'
-                  ? 'bg-amber-500/15 border-amber-500/40 text-zinc-900 shadow-xs'
-                  : 'bg-white/65 border-white/85 text-zinc-700 hover:bg-white'
+                  ? 'bg-[#18181B] border-[#18181B] text-white shadow-sm'
+                  : 'bg-white/80 border-white/90 text-[#4B5563] hover:bg-white hover:text-[#18181B]'
               }`}
             >
-              <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Building2 className={`w-4 h-4 shrink-0 ${channel === 'transfer' ? 'text-[#F59E0B]' : ''}`} aria-hidden="true" />
               <span>Mobile Banking / QR</span>
             </button>
           </div>
         </div>
 
         {channel === 'transfer' && (
-          <div className="bg-amber-500/8 border border-amber-500/20 rounded-2xl p-3.5 flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-2xl bg-white/85 border border-white flex items-center justify-center shrink-0 shadow-xs">
-              <QrCode className="w-11 h-11 text-zinc-900" aria-hidden="true" />
+          <div className="bg-amber-50/85 border border-amber-200/80 rounded-2xl p-3.5 flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-2xl bg-white/90 border border-white/95 flex items-center justify-center shrink-0 shadow-xs">
+              <QrCode className="w-11 h-11 text-[#18181B]" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1 text-xs space-y-1">
-              <div className="font-bold text-zinc-900">LAO QR — BCEL One / LDB Trust</div>
-              <div className="text-zinc-600">
-                ບັນຊີ: <span className="font-semibold text-zinc-900">ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN)</span>
+              <div className="font-bold text-[#18181B]">LAO QR — BCEL One / LDB Trust</div>
+              <div className="text-[#4B5563]">
+                ບັນຊີ: <span className="font-semibold text-[#18181B]">ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN)</span>
               </div>
-              <div className="font-num text-amber-800 font-semibold tabular-nums">
+              <div className="font-num text-[#B45309] font-semibold tabular-nums">
                 ອ້າງອີງ: PAY-{loan.id}-{next.installmentNo} · {formatCurrency(enteredAmount, cur)}
               </div>
             </div>
@@ -440,7 +440,7 @@ export function CollectPaymentModal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 text-sm font-medium text-zinc-700 bg-white/75 border border-white/90 hover:bg-white rounded-full cursor-pointer"
+            className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 text-sm font-medium text-[#18181B] bg-white/80 border border-white/90 hover:bg-white rounded-full cursor-pointer"
           >
             ຍົກເລີກ
           </button>
@@ -458,9 +458,9 @@ export function CollectPaymentModal({
                 interestDiscountApplied
               )
             }
-            className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-amber-50 bg-zinc-900 hover:bg-zinc-800 rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
+            className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
           >
-            <Lock className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
+            <Lock className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
             <span>ຢືນຢັນດ້ວຍ PIN / ລາຍນິ້ວມື</span>
           </button>
         </div>

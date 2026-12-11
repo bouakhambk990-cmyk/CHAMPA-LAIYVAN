@@ -1466,7 +1466,11 @@ export function createInternalLoanId(): string {
   return `LID-${Date.now()}-${rand}`;
 }
 
-export function getLoanDocKey(loan: Pick<LoanContract, 'id' | 'internalId'>): string {
+export function getLoanDocKey(
+  loan: Pick<LoanContract, 'id' | 'internalId' | 'firestoreDocId'>
+): string {
+  const firestoreDocId = loan.firestoreDocId?.trim();
+  if (firestoreDocId) return firestoreDocId;
   const internal = loan.internalId?.trim();
   return internal ? internal : loan.id;
 }
@@ -1491,6 +1495,7 @@ export function generateRecycledContractId(
 
   const occupiedExactIds = new Set<string>();
   const occupiedNormalizedCodes = new Set<string>();
+  const recyclableBySeq = new Map<number, LoanContract>();
   let maxSequentialNum = 0;
 
   for (const loan of existingLoans) {
@@ -1517,47 +1522,59 @@ export function generateRecycledContractId(
     }
   }
 
-  // 1. Reuse smallest-sequence closed (non-deleted, non-archived) contract ID in the current year
-  const recyclableCandidates = existingLoans
-    .filter((loan) => !loan.isDeleted && loan.isArchived !== true && loan.status === 'closed')
-    .map((loan) => {
-      const trimmedId = (loan.id || '').trim();
-      const match = prefixRegex.exec(trimmedId);
-      if (!match) return null;
-      const seqNum = parseInt(match[1], 10);
-      if (!Number.isFinite(seqNum) || seqNum <= 0) return null;
-      const exactUpper = trimmedId.toUpperCase();
-      const normUpper = formatSequentialContractId(targetYear, seqNum).toUpperCase();
-      if (occupiedExactIds.has(exactUpper) || occupiedNormalizedCodes.has(normUpper)) {
-        return null;
-      }
-      return { loan, seqNum };
-    })
-    .filter((item): item is { loan: LoanContract; seqNum: number } => item !== null)
-    .sort((a, b) => a.seqNum - b.seqNum);
-
-  if (recyclableCandidates.length > 0) {
-    const chosen = recyclableCandidates[0];
-    return {
-      id: chosen.loan.id.trim(),
-      isRecycled: true,
-      recycledFromLoan: chosen.loan,
-    };
+  for (const loan of existingLoans) {
+    if (loan.isDeleted || loan.isArchived === true || loan.status !== 'closed') continue;
+    const trimmedId = (loan.id || '').trim();
+    const match = prefixRegex.exec(trimmedId);
+    if (!match) continue;
+    const seqNum = parseInt(match[1], 10);
+    if (!Number.isFinite(seqNum) || seqNum <= 0) continue;
+    const exactUpper = trimmedId.toUpperCase();
+    const normUpper = formatSequentialContractId(targetYear, seqNum).toUpperCase();
+    if (occupiedExactIds.has(exactUpper) || occupiedNormalizedCodes.has(normUpper)) continue;
+    if (!recyclableBySeq.has(seqNum)) {
+      recyclableBySeq.set(seqNum, loan);
+    }
   }
 
-  // 2. Otherwise generate next sequential contract ID (CP-YYYY-01, CP-YYYY-02, ...)
-  let nextSeq = maxSequentialNum + 1;
-  let candidate = formatSequentialContractId(targetYear, nextSeq);
-  while (
-    occupiedExactIds.has(candidate.toUpperCase()) ||
-    occupiedNormalizedCodes.has(candidate.toUpperCase())
-  ) {
+  // Scan from 1 upward so both deleted-contract gaps (e.g., CP-2026-01 deleted) and closed recyclable contracts reuse the smallest slot
+  let nextSeq = 1;
+  const maxScan = Math.max(maxSequentialNum + existingLoans.length + 5, 10);
+  while (nextSeq <= maxScan) {
+    const candidate = formatSequentialContractId(targetYear, nextSeq);
+    const candidateUpper = candidate.toUpperCase();
+    const isOccupied =
+      occupiedExactIds.has(candidateUpper) || occupiedNormalizedCodes.has(candidateUpper);
+
+    if (!isOccupied) {
+      const recyclable = recyclableBySeq.get(nextSeq);
+      if (recyclable) {
+        return {
+          id: recyclable.id.trim(),
+          isRecycled: true,
+          recycledFromLoan: recyclable,
+        };
+      }
+      return {
+        id: candidate,
+        isRecycled: false,
+      };
+    }
     nextSeq += 1;
-    candidate = formatSequentialContractId(targetYear, nextSeq);
+  }
+
+  let fallbackSeq = maxSequentialNum + 1;
+  let fallback = formatSequentialContractId(targetYear, fallbackSeq);
+  while (
+    occupiedExactIds.has(fallback.toUpperCase()) ||
+    occupiedNormalizedCodes.has(fallback.toUpperCase())
+  ) {
+    fallbackSeq += 1;
+    fallback = formatSequentialContractId(targetYear, fallbackSeq);
   }
 
   return {
-    id: candidate,
+    id: fallback,
     isRecycled: false,
   };
 }
