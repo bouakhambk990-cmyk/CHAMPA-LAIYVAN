@@ -1,4 +1,4 @@
-import { Save, X } from 'lucide-react';
+import { CalendarRange, ChevronDown, ChevronUp, RotateCcw, Save, X } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   CollateralType,
@@ -9,6 +9,7 @@ import {
   PaymentFrequency,
 } from '../types/loan';
 import {
+  addPeriodDate,
   applyScheduleInterestDiscount,
   calculateCreditAnalysis,
   calculatePenaltyPercent,
@@ -17,6 +18,7 @@ import {
   CURRENCY_CONFIG,
   deriveLoanStatus,
   formatCurrency,
+  formatDateLao,
   formatMoneyInputText,
   formatNumberToInputText,
   FREQUENCY_LABELS,
@@ -30,6 +32,7 @@ import {
   getLoanTotalPaidInterest,
   getLoanTotalPaidPrincipal,
   getMonthlyInstallmentEquivalent,
+  getScheduleDateRuleSummary,
   getTodayIso,
   normalizeCustomIntervalDays,
   parseMoneyInputText,
@@ -75,6 +78,8 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const [frequency, setFrequency] = useState<PaymentFrequency>('monthly');
   const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
   const [startDate, setStartDate] = useState('');
+  const [customDueDates, setCustomDueDates] = useState<Record<number, string>>({});
+  const [showDateEditor, setShowDateEditor] = useState(false);
 
   const [interestDiscountEnabled, setInterestDiscountEnabled] = useState(false);
   const [interestDiscountMode, setInterestDiscountMode] = useState<InterestDiscountMode>('amount');
@@ -114,6 +119,21 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     );
     setStartDate(loan.startDate);
 
+    const detectedOverrides: Record<number, string> = {};
+    loan.schedule.forEach((row) => {
+      const autoDate = addPeriodDate(
+        loan.startDate,
+        row.installmentNo,
+        loan.frequency,
+        loan.customIntervalDays
+      );
+      if (row.dueDate && row.dueDate !== autoDate) {
+        detectedOverrides[row.installmentNo] = row.dueDate;
+      }
+    });
+    setCustomDueDates(detectedOverrides);
+    setShowDateEditor(false);
+
     const discEnabled = Boolean(loan.interestDiscountEnabled);
     const discMode: InterestDiscountMode =
       loan.interestDiscountMode === 'percent' ? 'percent' : 'amount';
@@ -149,6 +169,19 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const activeCustomDays = frequency === 'custom' ? parsedCustomDays : undefined;
   const autoTermCount = getAutoTermCount(frequency, activeCustomDays);
   const frequencyShortLabel = getFrequencyShortLabel(frequency, activeCustomDays);
+  const dateRuleSummary = getScheduleDateRuleSummary(frequency, activeCustomDays);
+  const customDateCount = Object.keys(customDueDates).length;
+
+  const handleDueDateChange = (installmentNo: number, nextDate: string) => {
+    setCustomDueDates((prev) => {
+      if (!nextDate) {
+        const copy = { ...prev };
+        delete copy[installmentNo];
+        return copy;
+      }
+      return { ...prev, [installmentNo]: nextDate };
+    });
+  };
 
   const parsedDiscountValue = parseInterestDiscountInput(
     interestDiscountMode,
@@ -157,7 +190,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
 
   const previewScheduleResult = useMemo(() => {
     if (parsedPrincipal <= 0) {
-      return { firstInstallment: 0, originalTotalInterest: 0 };
+      return { firstInstallment: 0, originalTotalInterest: 0, schedule: [] };
     }
     const rows = generateAmortizationSchedule({
       principalAmount: parsedPrincipal,
@@ -168,6 +201,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       customIntervalDays: activeCustomDays,
       startDate: startDate || getTodayIso(),
       currency,
+      customDueDates,
     });
     const discounted = applyScheduleInterestDiscount({
       schedule: rows,
@@ -179,6 +213,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     return {
       firstInstallment: discounted.schedule[0]?.totalDue ?? 0,
       originalTotalInterest: discounted.originalTotalInterest,
+      schedule: discounted.schedule,
     };
   }, [
     parsedPrincipal,
@@ -189,6 +224,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     activeCustomDays,
     startDate,
     currency,
+    customDueDates,
     interestDiscountEnabled,
     interestDiscountMode,
     parsedDiscountValue,
@@ -254,6 +290,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
         customIntervalDays: nextCustomDays,
         startDate: startDate || loan.startDate,
         currency,
+        customDueDates,
       });
 
       const discounted = applyScheduleInterestDiscount({
@@ -287,19 +324,47 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       });
       totalPrincipalPaid = getLoanTotalPaidPrincipal(nextSchedule);
       totalInterestPaid = getLoanTotalPaidInterest(nextSchedule);
-    } else if (discountChanged) {
-      const discounted = applyScheduleInterestDiscount({
-        schedule: loan.schedule,
-        enabled: interestDiscountEnabled,
-        mode: interestDiscountMode,
-        value: parsedDiscountValue,
-        currency,
+    } else {
+      const baseSchedule = discountChanged
+        ? applyScheduleInterestDiscount({
+            schedule: loan.schedule,
+            enabled: interestDiscountEnabled,
+            mode: interestDiscountMode,
+            value: parsedDiscountValue,
+            currency,
+          })
+        : null;
+
+      if (baseSchedule) {
+        nextOriginalTotalInterest = baseSchedule.originalTotalInterest;
+        nextInterestDiscountAmount = baseSchedule.discountAmount;
+      }
+
+      const workingRows = baseSchedule ? baseSchedule.schedule : loan.schedule;
+      const targetStart = startDate || loan.startDate;
+      let anyDateUpdated = false;
+      const dateUpdatedRows = workingRows.map((row) => {
+        const targetDate =
+          customDueDates[row.installmentNo] ||
+          addPeriodDate(targetStart, row.installmentNo, frequency, nextCustomDays);
+        if (targetDate !== row.dueDate) {
+          anyDateUpdated = true;
+          const nextStatus =
+            row.status === 'paid' || row.status === 'partial'
+              ? row.status
+              : targetDate < todayIso
+                ? ('overdue' as const)
+                : ('pending' as const);
+          return { ...row, dueDate: targetDate, status: nextStatus };
+        }
+        return row;
       });
-      nextSchedule = discounted.schedule;
-      nextOriginalTotalInterest = discounted.originalTotalInterest;
-      nextInterestDiscountAmount = discounted.discountAmount;
-      totalPrincipalPaid = getLoanTotalPaidPrincipal(nextSchedule);
-      totalInterestPaid = getLoanTotalPaidInterest(nextSchedule);
+
+      if (anyDateUpdated || baseSchedule) {
+        nextSchedule = dateUpdatedRows;
+        totalPrincipalPaid = getLoanTotalPaidPrincipal(nextSchedule);
+        totalInterestPaid = getLoanTotalPaidInterest(nextSchedule);
+      }
     }
 
     const firstDue = nextSchedule[0]?.totalDue ?? cleanPrincipal;
@@ -520,7 +585,10 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <label className="block text-xs font-medium text-[#4B5563] mb-1">ຮອບຊຳລະ</label>
               <select
                 value={frequency}
-                onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
+                onChange={(e) => {
+                  setFrequency(e.target.value as PaymentFrequency);
+                  setCustomDueDates({});
+                }}
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm text-[#18181B] bg-white/85 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors"
               >
                 {FREQUENCY_OPTIONS.map((opt) => (
@@ -532,6 +600,9 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
                 ຄຳນວນອັດຕະໂນມັດ {autoTermCount} ງວດ ({frequencyShortLabel})
               </p>
+              <p className="text-[11px] text-[#B45309] mt-0.5 font-num tabular-nums">
+                {dateRuleSummary}
+              </p>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#4B5563] mb-1">ວັນທີເລີ່ມສັນຍາ</label>
@@ -539,7 +610,10 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 type="date"
                 required
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setCustomDueDates({});
+                }}
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums text-[#18181B] bg-white/85 border border-white/90 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors"
               />
             </div>
@@ -554,13 +628,99 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                   inputMode="numeric"
                   required
                   value={customIntervalDaysInput}
-                  onChange={(e) => setCustomIntervalDaysInput(sanitizeIntText(e.target.value))}
+                  onChange={(e) => {
+                    setCustomIntervalDaysInput(sanitizeIntText(e.target.value));
+                    setCustomDueDates({});
+                  }}
                   placeholder="ເຊັ່ນ: 20 ຫຼື 45"
                   className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums text-[#18181B] bg-white/85 border border-white/90 rounded-xl shadow-xs placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors"
                 />
                 <p className="text-[11px] text-[#B45309] mt-1 font-num tabular-nums">
                   ຄຳນວນວັນກຳນົດ ແລະ ດອກເບ້ຍທຸກໆ {parsedCustomDays} ມື້ · ອັດຕະໂນມັດ {autoTermCount} ງວດ
                 </p>
+              </div>
+            )}
+
+            {/* Collapsible Per-Installment Due Date Editor */}
+            {previewScheduleResult.schedule.length > 0 && (
+              <div className="sm:col-span-2 rounded-2xl bg-white/60 border border-white/85 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDateEditor((prev) => !prev)}
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-[#18181B] hover:text-[#B45309] cursor-pointer"
+                  >
+                    <CalendarRange className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+                    <span>
+                      ປັບແກ້ວັນທີຄົບກຳນົດແຕ່ລະງວດ ({previewScheduleResult.schedule.length} ງວດ)
+                    </span>
+                    {customDateCount > 0 && (
+                      <span className="text-[11px] font-num tabular-nums text-[#B45309]">
+                        · ປັບເອງ {customDateCount} ງວດ
+                      </span>
+                    )}
+                    {showDateEditor ? (
+                      <ChevronUp className="w-4 h-4 text-[#4B5563]" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#4B5563]" aria-hidden="true" />
+                    )}
+                  </button>
+                  {customDateCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomDueDates({})}
+                      className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#B45309] bg-amber-50/90 border border-amber-200/80 hover:bg-amber-100/90 rounded-full cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>ຄືນຄ່າວັນທີ</span>
+                    </button>
+                  )}
+                </div>
+
+                {showDateEditor && (
+                  <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1.5 pt-1 border-t border-zinc-200/70">
+                    {previewScheduleResult.schedule.map((row, idx) => {
+                      const prevStatus = loan.schedule[idx]?.status;
+                      const isEdited = Boolean(customDueDates[row.installmentNo]);
+                      return (
+                        <div
+                          key={row.installmentNo}
+                          className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/75 border border-white/90 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-num tabular-nums font-bold text-[#B45309] w-8">
+                              #{row.installmentNo}
+                            </span>
+                            <span className="font-num tabular-nums text-[#4B5563]">
+                              {formatCurrency(row.totalDue, currency)}
+                            </span>
+                            {prevStatus === 'paid' && (
+                              <span className="text-[10px] font-semibold text-[#047857]">
+                                · ຈ່າຍແລ້ວ
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="date"
+                              aria-label={`ວັນກຳນົດງວດທີ ${row.installmentNo}`}
+                              value={row.dueDate}
+                              onChange={(e) => handleDueDateChange(row.installmentNo, e.target.value)}
+                              className={`px-2 py-1 text-xs font-num tabular-nums rounded-lg border focus:outline-none focus:ring-2 focus:ring-[#D97706] ${
+                                isEdited
+                                  ? 'bg-amber-50/90 border-amber-300 text-[#B45309] font-semibold'
+                                  : 'bg-white border-zinc-200 text-[#18181B]'
+                              }`}
+                            />
+                            <span className="hidden sm:inline text-[11px] font-num tabular-nums text-[#6B7280] w-20 text-right">
+                              {formatDateLao(row.dueDate)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

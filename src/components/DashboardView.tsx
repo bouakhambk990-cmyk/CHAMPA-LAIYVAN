@@ -762,7 +762,11 @@ export function DashboardView({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="whitespace-nowrap">
-                          {getFrequencyShortLabel(loan.frequency, loan.customIntervalDays)}
+                          {getFrequencyShortLabel(
+                            loan.frequency,
+                            loan.customIntervalDays,
+                            loan.firstInstallmentDays
+                          )}
                         </span>
                         {loan.isArchived && (
                           <>

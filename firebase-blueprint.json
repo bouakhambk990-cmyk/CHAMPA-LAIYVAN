@@ -163,6 +163,10 @@
         "monthlyInterestRate": {
           "type": "number"
         },
+        "interestRateBasis": {
+          "type": "string",
+          "enum": ["monthly", "total_contract"]
+        },
         "termCount": {
           "type": "integer"
         },
@@ -181,12 +185,17 @@
             "every_14_days",
             "every_15_days",
             "monthly",
+            "every_n_days",
             "custom"
           ]
         },
         "customIntervalDays": {
           "type": "integer",
-          "description": "Custom number of days between installments when frequency is custom"
+          "description": "Number of days between installments when frequency is every_n_days or custom"
+        },
+        "firstInstallmentDays": {
+          "type": "integer",
+          "description": "Days from startDate to the first installment when customized"
         },
         "startDate": {
           "type": "string",
@@ -500,9 +509,59 @@
         }
       },
       "required": ["id", "ownerId", "periodKey", "amountsByCurrency", "createdAt", "updatedAt"]
+    },
+    "UserWorkspaceAccess": {
+      "title": "UserWorkspaceAccess",
+      "description": "User-scoped workspace access index enabling automatic workspace discovery and immediate role sync upon Google sign-in",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager", "reviewer", "officer"]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["workspaceId", "workspaceName", "memberId", "role", "displayName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/userInvites/{emailKey}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceAccess" },
+      "description": "Email-scoped workspace assignment index for instant workspace & role sync on sign-in"
+    },
+    "/userMemberships/{uid}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceAccess" },
+      "description": "UID-scoped workspace assignment index for instant workspace & role sync on sign-in"
+    },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },
       "description": "Workspace root document owned by authenticated user for multi-device sync"

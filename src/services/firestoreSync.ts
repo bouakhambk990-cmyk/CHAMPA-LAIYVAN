@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  AssignedWorkspaceSummary,
   AuditEntry,
   CapitalSettings,
   CurrencyCode,
@@ -190,43 +191,143 @@ export function subscribeWorkspaceMembers(
   );
 }
 
+function cleanWorkspaceLabel(name?: string): string {
+  return clampString(name || 'ຈຳປາ ລາຍວັນ', 100) || 'ຈຳປາ ລາຍວັນ';
+}
+
+function isValidEmailAddress(email: string): boolean {
+  return (
+    email.length >= 3 &&
+    email.length <= 128 &&
+    /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email) &&
+    !email.includes('..')
+  );
+}
+
 export function subscribeMyMembershipRole(
   workspaceId: string,
   uid: string,
   email: string | null,
-  onRole: (role: WorkspaceMemberRole | null) => void
+  onRole: (role: WorkspaceMemberRole | null, resolved: boolean) => void
 ): () => void {
   let uidRole: WorkspaceMemberRole | null = null;
   let emailRole: WorkspaceMemberRole | null = null;
+  let uidDone = false;
+  const cleanEmail = email?.trim().toLowerCase() ?? '';
+  let emailDone = !cleanEmail;
 
   const emit = () => {
-    onRole(uidRole ?? emailRole ?? null);
+    onRole(uidRole ?? emailRole ?? null, uidDone && emailDone);
   };
 
   const unsubUid = onSnapshot(
     doc(db, 'workspaces', workspaceId, 'members', uid),
     (snap) => {
+      uidDone = true;
       uidRole = snap.exists() ? ((snap.data()?.role as WorkspaceMemberRole) ?? null) : null;
       emit();
     },
     () => {
+      uidDone = true;
       uidRole = null;
       emit();
     }
   );
 
   let unsubEmail: (() => void) | undefined;
-  const cleanEmail = email?.trim().toLowerCase();
   if (cleanEmail) {
     unsubEmail = onSnapshot(
       doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail),
       (snap) => {
+        emailDone = true;
         emailRole = snap.exists() ? ((snap.data()?.role as WorkspaceMemberRole) ?? null) : null;
         emit();
       },
       () => {
+        emailDone = true;
         emailRole = null;
         emit();
+      }
+    );
+  }
+
+  return () => {
+    unsubUid();
+    if (unsubEmail) unsubEmail();
+  };
+}
+
+export function subscribeMyAssignedWorkspaces(
+  uid: string,
+  email: string | null,
+  onData: (workspaces: AssignedWorkspaceSummary[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const byUidMap = new Map<string, AssignedWorkspaceSummary>();
+  const byEmailMap = new Map<string, AssignedWorkspaceSummary>();
+
+  const emit = () => {
+    const merged = new Map<string, AssignedWorkspaceSummary>();
+    for (const [wsId, item] of byEmailMap.entries()) {
+      merged.set(wsId, item);
+    }
+    for (const [wsId, item] of byUidMap.entries()) {
+      const existing = merged.get(wsId);
+      if (!existing || (item.updatedAt ?? '') >= (existing.updatedAt ?? '')) {
+        merged.set(wsId, item);
+      }
+    }
+    const list = Array.from(merged.values()).sort((a, b) =>
+      (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
+    );
+    onData(list);
+  };
+
+  const mapDoc = (d: { id: string; data: () => Record<string, unknown> }): AssignedWorkspaceSummary => {
+    const raw = d.data();
+    return {
+      workspaceId: typeof raw.workspaceId === 'string' && raw.workspaceId ? raw.workspaceId : d.id,
+      workspaceName:
+        typeof raw.workspaceName === 'string' && raw.workspaceName
+          ? raw.workspaceName
+          : 'ຈຳປາ ລາຍວັນ',
+      memberId: typeof raw.memberId === 'string' ? raw.memberId : '',
+      role: (raw.role as WorkspaceMemberRole) ?? 'officer',
+      displayName: typeof raw.displayName === 'string' ? raw.displayName : 'ຜູ້ໃຊ້ງານ',
+      updatedAt: raw.updatedAt ? toIsoString(raw.updatedAt) : undefined,
+    };
+  };
+
+  const unsubUid = onSnapshot(
+    query(collection(db, 'userMemberships', uid, 'workspaces'), limit(20)),
+    (snap) => {
+      byUidMap.clear();
+      snap.docs.forEach((d) => {
+        const item = mapDoc(d);
+        byUidMap.set(item.workspaceId, item);
+      });
+      emit();
+    },
+    (err) => {
+      if (onError) onError(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+
+  let unsubEmail: (() => void) | undefined;
+  const cleanEmail = email?.trim().toLowerCase() ?? '';
+  if (cleanEmail && isValidEmailAddress(cleanEmail)) {
+    unsubEmail = onSnapshot(
+      query(collection(db, 'userInvites', cleanEmail, 'workspaces'), limit(20)),
+      (snap) => {
+        byEmailMap.clear();
+        snap.docs.forEach((d) => {
+          const item = mapDoc(d);
+          byEmailMap.set(item.workspaceId, item);
+        });
+        emit();
+      },
+      (err) => {
+        if (onError) onError(err instanceof Error ? err : new Error(String(err)));
       }
     );
   }
@@ -243,10 +344,12 @@ export async function addWorkspaceMember(
     displayName: string;
     identifier: string;
     role: 'manager' | 'reviewer' | 'officer';
+    workspaceName?: string;
   }
 ): Promise<void> {
   const rawIdentifier = params.identifier.trim();
   const cleanName = clampString(params.displayName, 120);
+  const wsName = cleanWorkspaceLabel(params.workspaceName);
   if (!cleanName) {
     throw new Error('ກະລຸນາປ້ອນຊື່ຜູ້ໃຊ້ງານ');
   }
@@ -256,34 +359,101 @@ export async function addWorkspaceMember(
 
   if (isEmail) {
     const cleanEmail = rawIdentifier.toLowerCase();
-    const emailValid =
-      cleanEmail.length >= 3 &&
-      cleanEmail.length <= 128 &&
-      /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleanEmail) &&
-      !cleanEmail.includes('..');
-    if (!emailValid) {
+    if (!isValidEmailAddress(cleanEmail)) {
       throw new Error('ຮູບແບບອີເມວບໍ່ຖືກຕ້ອງ');
     }
 
-    const memberId = `MBR-${Date.now()}`;
-    const path = `workspaces/${workspaceId}/members/${memberId}`;
+    const path = `workspaces/${workspaceId}/emailInvites/${cleanEmail}`;
     try {
-      batch.set(doc(db, 'workspaces', workspaceId, 'members', memberId), {
-        id: memberId,
-        email: cleanEmail,
-        role: params.role,
-        displayName: cleanName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail), {
-        email: cleanEmail,
-        memberId,
-        role: params.role,
-        displayName: cleanName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const existingSnap = await getDocs(
+        query(collection(db, 'workspaces', workspaceId, 'members'), where('email', '==', cleanEmail))
+      );
+      const existingDoc = existingSnap.docs[0];
+      const memberId = existingDoc ? existingDoc.id : `MBR-${Date.now()}`;
+      const memberRef = doc(db, 'workspaces', workspaceId, 'members', memberId);
+
+      if (existingDoc) {
+        batch.update(memberRef, {
+          role: params.role,
+          displayName: cleanName,
+          email: cleanEmail,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(memberRef, {
+          id: memberId,
+          email: cleanEmail,
+          role: params.role,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail);
+      const inviteSnap = await getDoc(inviteRef);
+      if (inviteSnap.exists()) {
+        batch.update(inviteRef, {
+          role: params.role,
+          displayName: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(inviteRef, {
+          email: cleanEmail,
+          memberId,
+          role: params.role,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const userInviteRef = doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId);
+      const userInviteSnap = await getDoc(userInviteRef);
+      if (userInviteSnap.exists()) {
+        batch.update(userInviteRef, {
+          role: params.role,
+          displayName: cleanName,
+          workspaceName: wsName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(userInviteRef, {
+          workspaceId,
+          workspaceName: wsName,
+          memberId,
+          role: params.role,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const existingUid = existingDoc?.data()?.uid;
+      if (typeof existingUid === 'string' && /^[a-zA-Z0-9_-]+$/.test(existingUid)) {
+        const userMemberRef = doc(db, 'userMemberships', existingUid, 'workspaces', workspaceId);
+        const userMemberSnap = await getDoc(userMemberRef);
+        if (userMemberSnap.exists()) {
+          batch.update(userMemberRef, {
+            role: params.role,
+            displayName: cleanName,
+            workspaceName: wsName,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(userMemberRef, {
+            workspaceId,
+            workspaceName: wsName,
+            memberId,
+            role: params.role,
+            displayName: cleanName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -296,14 +466,47 @@ export async function addWorkspaceMember(
 
     const path = `workspaces/${workspaceId}/members/${cleanUid}`;
     try {
-      batch.set(doc(db, 'workspaces', workspaceId, 'members', cleanUid), {
-        id: cleanUid,
-        uid: cleanUid,
-        role: params.role,
-        displayName: cleanName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const memberRef = doc(db, 'workspaces', workspaceId, 'members', cleanUid);
+      const memberSnap = await getDoc(memberRef);
+      if (memberSnap.exists()) {
+        batch.update(memberRef, {
+          uid: cleanUid,
+          role: params.role,
+          displayName: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(memberRef, {
+          id: cleanUid,
+          uid: cleanUid,
+          role: params.role,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const userMemberRef = doc(db, 'userMemberships', cleanUid, 'workspaces', workspaceId);
+      const userMemberSnap = await getDoc(userMemberRef);
+      if (userMemberSnap.exists()) {
+        batch.update(userMemberRef, {
+          role: params.role,
+          displayName: cleanName,
+          workspaceName: wsName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(userMemberRef, {
+          workspaceId,
+          workspaceName: wsName,
+          memberId: cleanUid,
+          role: params.role,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -314,23 +517,88 @@ export async function addWorkspaceMember(
 export async function updateWorkspaceMemberRole(
   workspaceId: string,
   member: WorkspaceMember,
-  nextRole: 'manager' | 'reviewer' | 'officer'
+  nextRole: 'manager' | 'reviewer' | 'officer',
+  workspaceName?: string
 ): Promise<void> {
   if (member.role === 'owner') return;
   const path = `workspaces/${workspaceId}/members/${member.id}`;
+  const cleanName = clampString(member.displayName, 120) || 'ຜູ້ໃຊ້ງານ';
+  const wsName = cleanWorkspaceLabel(workspaceName);
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'workspaces', workspaceId, 'members', member.id), {
       role: nextRole,
       updatedAt: serverTimestamp(),
     });
+
     if (member.email) {
-      const cleanEmail = member.email.toLowerCase();
-      batch.update(doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail), {
-        role: nextRole,
-        updatedAt: serverTimestamp(),
-      });
+      const cleanEmail = member.email.trim().toLowerCase();
+      if (isValidEmailAddress(cleanEmail)) {
+        const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail);
+        const inviteSnap = await getDoc(inviteRef);
+        if (inviteSnap.exists()) {
+          batch.update(inviteRef, {
+            role: nextRole,
+            displayName: cleanName,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(inviteRef, {
+            email: cleanEmail,
+            memberId: member.id,
+            role: nextRole,
+            displayName: cleanName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const userInviteRef = doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId);
+        const userInviteSnap = await getDoc(userInviteRef);
+        if (userInviteSnap.exists()) {
+          batch.update(userInviteRef, {
+            role: nextRole,
+            displayName: cleanName,
+            workspaceName: wsName,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(userInviteRef, {
+            workspaceId,
+            workspaceName: wsName,
+            memberId: member.id,
+            role: nextRole,
+            displayName: cleanName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     }
+
+    if (member.uid && /^[a-zA-Z0-9_-]+$/.test(member.uid)) {
+      const userMemberRef = doc(db, 'userMemberships', member.uid, 'workspaces', workspaceId);
+      const userMemberSnap = await getDoc(userMemberRef);
+      if (userMemberSnap.exists()) {
+        batch.update(userMemberRef, {
+          role: nextRole,
+          displayName: cleanName,
+          workspaceName: wsName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(userMemberRef, {
+          workspaceId,
+          workspaceName: wsName,
+          memberId: member.id,
+          role: nextRole,
+          displayName: cleanName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -347,11 +615,128 @@ export async function removeWorkspaceMember(
     const batch = writeBatch(db);
     batch.delete(doc(db, 'workspaces', workspaceId, 'members', member.id));
     if (member.email) {
-      batch.delete(doc(db, 'workspaces', workspaceId, 'emailInvites', member.email.toLowerCase()));
+      const cleanEmail = member.email.trim().toLowerCase();
+      if (isValidEmailAddress(cleanEmail)) {
+        batch.delete(doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail));
+        batch.delete(doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId));
+      }
+    }
+    if (member.uid && /^[a-zA-Z0-9_-]+$/.test(member.uid)) {
+      batch.delete(doc(db, 'userMemberships', member.uid, 'workspaces', workspaceId));
     }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncExistingWorkspaceMembersAccess(
+  workspaceId: string,
+  workspaceName: string,
+  members: WorkspaceMember[]
+): Promise<void> {
+  const wsName = cleanWorkspaceLabel(workspaceName);
+  const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const member of members) {
+    if (member.role === 'owner') continue;
+    const cleanName = clampString(member.displayName, 120) || 'ຜູ້ໃຊ້ງານ';
+
+    if (member.email) {
+      const cleanEmail = member.email.trim().toLowerCase();
+      if (isValidEmailAddress(cleanEmail)) {
+        const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail);
+        const inviteSnap = await getDoc(inviteRef);
+        if (!inviteSnap.exists()) {
+          ops.push((b) =>
+            b.set(inviteRef, {
+              email: cleanEmail,
+              memberId: member.id,
+              role: member.role,
+              displayName: cleanName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+        } else if (inviteSnap.data()?.role !== member.role) {
+          ops.push((b) =>
+            b.update(inviteRef, {
+              role: member.role,
+              displayName: cleanName,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+
+        const userInviteRef = doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId);
+        const userInviteSnap = await getDoc(userInviteRef);
+        if (!userInviteSnap.exists()) {
+          ops.push((b) =>
+            b.set(userInviteRef, {
+              workspaceId,
+              workspaceName: wsName,
+              memberId: member.id,
+              role: member.role,
+              displayName: cleanName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+        } else if (
+          userInviteSnap.data()?.role !== member.role ||
+          userInviteSnap.data()?.workspaceName !== wsName
+        ) {
+          ops.push((b) =>
+            b.update(userInviteRef, {
+              role: member.role,
+              displayName: cleanName,
+              workspaceName: wsName,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    }
+
+    if (member.uid && /^[a-zA-Z0-9_-]+$/.test(member.uid)) {
+      const userMemberRef = doc(db, 'userMemberships', member.uid, 'workspaces', workspaceId);
+      const userMemberSnap = await getDoc(userMemberRef);
+      if (!userMemberSnap.exists()) {
+        ops.push((b) =>
+          b.set(userMemberRef, {
+            workspaceId,
+            workspaceName: wsName,
+            memberId: member.id,
+            role: member.role,
+            displayName: cleanName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } else if (
+        userMemberSnap.data()?.role !== member.role ||
+        userMemberSnap.data()?.workspaceName !== wsName
+      ) {
+        ops.push((b) =>
+          b.update(userMemberRef, {
+            role: member.role,
+            displayName: cleanName,
+            workspaceName: wsName,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    }
+  }
+
+  if (ops.length === 0) return;
+  const CHUNK = 400;
+  for (let i = 0; i < ops.length; i += CHUNK) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + CHUNK)) {
+      op(batch);
+    }
+    await batch.commit();
   }
 }
 
@@ -499,12 +884,18 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
     updatePayload.currency = resolveCurrency(loan.currency);
     updatePayload.principalAmount = Math.max(1, safeNonNeg(loan.principalAmount, 1));
     updatePayload.monthlyInterestRate = Math.min(100, safeNonNeg(loan.monthlyInterestRate));
+    updatePayload.interestRateBasis =
+      loan.interestRateBasis === 'total_contract' ? 'total_contract' : 'monthly';
     updatePayload.termCount = safeIntRange(loan.termCount, 1, 365, Math.max(1, safeSchedule.length));
     updatePayload.interestMethod = loan.interestMethod;
     updatePayload.frequency = loan.frequency;
-    updatePayload.customIntervalDays =
-      loan.frequency === 'custom'
-        ? normalizeCustomIntervalDays(loan.customIntervalDays)
+    const isIntervalFreq = loan.frequency === 'custom' || loan.frequency === 'every_n_days';
+    updatePayload.customIntervalDays = isIntervalFreq
+      ? normalizeCustomIntervalDays(loan.customIntervalDays)
+      : deleteField();
+    updatePayload.firstInstallmentDays =
+      isIntervalFreq && typeof loan.firstInstallmentDays === 'number' && loan.firstInstallmentDays >= 1
+        ? normalizeCustomIntervalDays(loan.firstInstallmentDays)
         : deleteField();
     updatePayload.startDate = startDateClean.length >= 8 ? startDateClean : getFallbackDateIso();
     updatePayload.dailyPenaltyRate = Math.min(100, safeNonNeg(loan.dailyPenaltyRate));
@@ -575,6 +966,9 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string, docKey?: st
     currency: resolveCurrency(loan.currency),
     principalAmount: Math.max(1, safeNonNeg(loan.principalAmount, 1)),
     monthlyInterestRate: Math.min(100, safeNonNeg(loan.monthlyInterestRate)),
+    ...(loan.interestRateBasis === 'total_contract' || loan.interestRateBasis === 'monthly'
+      ? { interestRateBasis: loan.interestRateBasis }
+      : {}),
     termCount: safeIntRange(loan.termCount, 1, 365, Math.max(1, safeSchedule.length)),
     interestMethod: loan.interestMethod,
     frequency: loan.frequency,
@@ -612,8 +1006,11 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string, docKey?: st
   if (recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)) {
     payload.recycledToInternalId = recycledClean;
   }
-  if (loan.frequency === 'custom') {
+  if (loan.frequency === 'custom' || loan.frequency === 'every_n_days') {
     payload.customIntervalDays = normalizeCustomIntervalDays(loan.customIntervalDays);
+    if (typeof loan.firstInstallmentDays === 'number' && loan.firstInstallmentDays >= 1) {
+      payload.firstInstallmentDays = normalizeCustomIntervalDays(loan.firstInstallmentDays);
+    }
   }
   if (typeof loan.dailyPenaltyAmount === 'number' && Number.isFinite(loan.dailyPenaltyAmount)) {
     payload.dailyPenaltyAmount = safeNonNeg(loan.dailyPenaltyAmount);
@@ -950,15 +1347,15 @@ export async function deleteCloudAuditEntry(workspaceId: string, auditId: string
 
 function serializeAuditForCreate(entry: AuditEntry, ownerId: string) {
   const payload: Record<string, unknown> = {
-    id: clampString(entry.id, 64),
+    id: clampString(entry.id, 64) || `AUD-${Date.now()}`,
     ownerId,
     officerId: clampString(entry.officerId, 128) || ownerId,
     officerName: clampString(entry.officerName, 120) || 'ຜູ້ດູແລລະບົບ',
     officerRole: clampString(entry.officerRole, 120) || 'ຜູ້ຈັດການສາຂາ',
     actionType: entry.actionType,
-    loanId: clampString(entry.loanId, 64),
-    customerName: clampString(entry.customerName, 150),
-    summary: clampString(entry.summary, 300),
+    loanId: clampString(entry.loanId, 64) || 'SYSTEM',
+    customerName: clampString(entry.customerName, 150) || 'ລູກຄ້າ',
+    summary: clampString(entry.summary, 300) || 'ບັນທຶກລາຍການ',
     currency: resolveCurrency(entry.currency),
     createdAt: serverTimestamp(),
   };
@@ -1117,12 +1514,18 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
     currency: resolveCurrency(raw.currency as CurrencyCode | undefined),
     principalAmount: raw.principalAmount as number,
     monthlyInterestRate: raw.monthlyInterestRate as number,
+    interestRateBasis:
+      raw.interestRateBasis === 'total_contract' ? 'total_contract' : 'monthly',
     termCount: raw.termCount as number,
     interestMethod: raw.interestMethod as LoanContract['interestMethod'],
     frequency: raw.frequency as LoanContract['frequency'],
     customIntervalDays:
       typeof raw.customIntervalDays === 'number'
         ? normalizeCustomIntervalDays(raw.customIntervalDays)
+        : undefined,
+    firstInstallmentDays:
+      typeof raw.firstInstallmentDays === 'number'
+        ? normalizeCustomIntervalDays(raw.firstInstallmentDays)
         : undefined,
     startDate: raw.startDate as string,
     createdAt: toIsoString(raw.createdAt),

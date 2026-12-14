@@ -1,4 +1,4 @@
-import { Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
+import { AlertCircle, Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { InterestDiscountMode, LoanContract, PaymentChannel } from '../types/loan';
 import { calculateEarlyPayoff, formatCurrency, getTodayIso, resolveCurrency } from '../utils/loanMath';
@@ -14,6 +14,9 @@ export interface EarlyPayoffDiscountConfig {
 interface EarlyPayoffModalProps {
   loan: LoanContract | null;
   isOfflineMode: boolean;
+  isCloudSignedIn?: boolean;
+  connectionWarning?: string | null;
+  onEnableOfflineMode?: () => void;
   onClose: () => void;
   onProceedToPin: (
     loan: LoanContract,
@@ -25,6 +28,9 @@ interface EarlyPayoffModalProps {
 export function EarlyPayoffModal({
   loan,
   isOfflineMode,
+  isCloudSignedIn = true,
+  connectionWarning,
+  onEnableOfflineMode,
   onClose,
   onProceedToPin,
 }: EarlyPayoffModalProps) {
@@ -84,6 +90,33 @@ export function EarlyPayoffModal({
             <TactileIconBadge icon={WifiOff} tone="amber" size="xs" rounded="lg" className="mt-0.5" />
             <span>
               ໂໝດອອບລາຍ: ລາຍການປິດບັນຊີຈະຖືກບັນທຶກລໍຖ້າຊິ້ງກັບລະບົບຫຼັກ.
+            </span>
+          </div>
+        )}
+
+        {!isOfflineMode && connectionWarning && (
+          <div className="flex flex-col gap-2 p-3 rounded-2xl bg-red-50/90 border border-red-200/80 text-xs text-[#B91C1C]">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{connectionWarning}</span>
+            </div>
+            {onEnableOfflineMode && (
+              <button
+                type="button"
+                onClick={onEnableOfflineMode}
+                className="self-start px-3 py-1.5 rounded-full bg-[#18181B] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                ສະຫຼັບເປັນໂໝດອອບລາຍເພື່ອປິດບັນຊີຕໍ່
+              </button>
+            )}
+          </div>
+        )}
+
+        {!isOfflineMode && !isCloudSignedIn && !connectionWarning && (
+          <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-sky-50/85 border border-sky-200/80 text-xs text-[#0369A1]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              ຍັງບໍ່ໄດ້ລັອກອິນ Google Cloud: ການປິດບັນຊີນີ້ຈະບັນທຶກໄວ້ໃນເຄື່ອງກ່ອນ ຈົນກວ່າຈະເຊື່ອມຕໍ່ບັນຊີ Google.
             </span>
           </div>
         )}

@@ -87,6 +87,21 @@ service cloud.firestore {
       );
     }
 
+    function isWorkspaceCollectorOrManager(workspaceId) {
+      return isSignedIn() && (
+        isWorkspaceOwner(workspaceId) ||
+        isAdmin() ||
+        (
+          hasUidMember(workspaceId) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role in ['owner', 'manager', 'officer']
+        ) ||
+        (
+          hasEmailInvite(workspaceId) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)/emailInvites/$(request.auth.token.email.lower())).data.role in ['owner', 'manager', 'officer']
+        )
+      );
+    }
+
     // Entity Validators
     function isValidWorkspace(data) {
       return data.keys().hasAll(['name', 'ownerId', 'createdAt', 'updatedAt'])
@@ -120,6 +135,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserWorkspaceAccess(data) {
+      return data.keys().hasAll(['workspaceId', 'workspaceName', 'memberId', 'role', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'workspaceName', 'memberId', 'role', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.workspaceId)
+        && data.workspaceName is string && data.workspaceName.size() >= 1 && data.workspaceName.size() <= 100
+        && isValidId(data.memberId)
+        && data.role in ['owner', 'manager', 'reviewer', 'officer']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidLoanContract(data) {
       return data.keys().hasAll([
           'id', 'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose',
@@ -130,8 +157,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'internalId', 'isArchived', 'archivedAt', 'recycledToInternalId',
           'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
-          'principalAmount', 'monthlyInterestRate', 'termCount', 'interestMethod', 'frequency',
-          'customIntervalDays', 'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
+          'principalAmount', 'monthlyInterestRate', 'interestRateBasis', 'termCount', 'interestMethod', 'frequency',
+          'customIntervalDays', 'firstInstallmentDays', 'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
           'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate', 'dailyPenaltyAmount',
           'earlyPayoffClosed', 'earlyPayoffRebate',
           'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
@@ -154,10 +181,12 @@ service cloud.firestore {
         && (!('currency' in data) || data.currency in ['LAK', 'THB', 'USD'])
         && data.principalAmount is number && data.principalAmount > 0
         && data.monthlyInterestRate is number && data.monthlyInterestRate >= 0 && data.monthlyInterestRate <= 100
+        && (!('interestRateBasis' in data) || data.interestRateBasis in ['monthly', 'total_contract'])
         && data.termCount is int && data.termCount >= 1 && data.termCount <= 365
         && data.interestMethod in ['flat', 'reducing']
-        && data.frequency in ['daily', 'every_3_days', 'every_5_days', 'weekly', 'every_10_days', 'every_14_days', 'every_15_days', 'monthly', 'custom']
+        && data.frequency in ['daily', 'every_3_days', 'every_5_days', 'weekly', 'every_10_days', 'every_14_days', 'every_15_days', 'monthly', 'every_n_days', 'custom']
         && (!('customIntervalDays' in data) || (data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 365))
+        && (!('firstInstallmentDays' in data) || (data.firstInstallmentDays is int && data.firstInstallmentDays >= 1 && data.firstInstallmentDays <= 365))
         && data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
         && data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 120
@@ -258,6 +287,72 @@ service cloud.firestore {
     // Connection test helper document
     match /test/connection {
       allow get: if isSignedIn();
+    }
+
+    // Email-scoped workspace access index for automatic workspace discovery
+    match /userInvites/{emailKey}/workspaces/{workspaceId} {
+      allow get: if isSignedIn() && isValidEmailKey(emailKey) && isValidId(workspaceId) && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailKey) ||
+        isWorkspaceManagerOrOwner(workspaceId)
+      );
+      allow list: if isSignedIn() && isValidEmailKey(emailKey) && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailKey) ||
+        isAdmin()
+      );
+      allow create: if isSignedIn()
+        && isValidEmailKey(emailKey)
+        && isValidId(workspaceId)
+        && isValidUserWorkspaceAccess(incoming())
+        && incoming().workspaceId == workspaceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isWorkspaceManagerOrOwner(workspaceId);
+      allow update: if isSignedIn()
+        && isValidEmailKey(emailKey)
+        && isValidId(workspaceId)
+        && isValidUserWorkspaceAccess(incoming())
+        && isWorkspaceManagerOrOwner(workspaceId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'workspaceName', 'updatedAt']);
+      allow delete: if isValidEmailKey(emailKey)
+        && isValidId(workspaceId)
+        && isWorkspaceManagerOrOwner(workspaceId);
+    }
+
+    // UID-scoped workspace access index for automatic workspace discovery
+    match /userMemberships/{uid}/workspaces/{workspaceId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(workspaceId) && (
+        request.auth.uid == uid ||
+        isWorkspaceManagerOrOwner(workspaceId)
+      );
+      allow list: if isSignedIn() && isValidId(uid) && (
+        request.auth.uid == uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidId(workspaceId)
+        && isValidUserWorkspaceAccess(incoming())
+        && incoming().workspaceId == workspaceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isWorkspaceManagerOrOwner(workspaceId);
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidId(workspaceId)
+        && isValidUserWorkspaceAccess(incoming())
+        && isWorkspaceManagerOrOwner(workspaceId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'workspaceName', 'updatedAt']);
+      allow delete: if isValidId(uid)
+        && isValidId(workspaceId)
+        && isWorkspaceManagerOrOwner(workspaceId);
     }
 
     // Workspaces collection
@@ -376,19 +471,23 @@ service cloud.firestore {
             (
               existing().status != 'closed' && (
                 isWorkspaceManagerOrOwner(workspaceId) ||
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
-                  'earlyPayoffClosed', 'earlyPayoffRebate',
-                  'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
-                  'originalTotalInterest', 'interestDiscountAmount',
-                  'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
-                ])
+                (
+                  isWorkspaceCollectorOrManager(workspaceId) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'schedule', 'status', 'totalInterestPaid', 'totalPrincipalPaid', 'totalLateFeePaid',
+                    'earlyPayoffClosed', 'earlyPayoffRebate',
+                    'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
+                    'originalTotalInterest', 'interestDiscountAmount',
+                    'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
+                  ])
+                )
               )
             ) || (
               existing().status == 'closed' && (
                 isWorkspaceManagerOrOwner(workspaceId) ||
                 (
-                  (!('isArchived' in existing()) || existing().isArchived == false)
+                  isWorkspaceCollectorOrManager(workspaceId)
+                  && (!('isArchived' in existing()) || existing().isArchived == false)
                   && incoming().isArchived == true
                   && incoming().diff(existing()).affectedKeys().hasOnly([
                     'isArchived', 'archivedAt', 'recycledToInternalId', 'updatedAt'

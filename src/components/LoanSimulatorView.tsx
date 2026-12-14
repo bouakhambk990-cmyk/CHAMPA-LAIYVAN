@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Calculator,
   CalendarRange,
+  Check,
   CheckCircle2,
+  Download,
   FilePlus2,
   Landmark,
   Loader2,
@@ -43,11 +45,13 @@ import {
   getLoanDocKey,
   getMonthlyInstallmentEquivalent,
   getPeriodsPerMonth,
+  getScheduleDateRuleSummary,
   getTodayIso,
   normalizeCustomIntervalDays,
   parseMoneyInputText,
   resolveCurrency,
 } from '../utils/loanMath';
+import { drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
 import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 import { ScrollReveal } from './ScrollReveal';
 import { TactileIconBadge } from './TactileIconBadge';
@@ -112,6 +116,8 @@ export function LoanSimulatorView({
   const [frequency, setFrequency] = useState<PaymentFrequency>('monthly');
   const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
   const [startDate, setStartDate] = useState<string>(todayIso);
+  const [customDueDates, setCustomDueDates] = useState<Record<number, string>>({});
+  const [savedPreviewPng, setSavedPreviewPng] = useState(false);
 
   // Interest Discount inputs
   const [interestDiscountEnabled, setInterestDiscountEnabled] = useState(false);
@@ -174,6 +180,7 @@ export function LoanSimulatorView({
       customIntervalDays,
       startDate: startDate || todayIso,
       currency,
+      customDueDates,
     });
   }, [
     principalAmount,
@@ -185,6 +192,7 @@ export function LoanSimulatorView({
     startDate,
     todayIso,
     currency,
+    customDueDates,
   ]);
 
   const parsedDiscountValue = parseInterestDiscountInput(
@@ -269,6 +277,19 @@ export function LoanSimulatorView({
   const periodsPerMonth = getPeriodsPerMonth(frequency, customIntervalDays);
   const periodRatePct = interestRateInput !== '' ? monthlyInterestRate / periodsPerMonth : null;
   const frequencyShortLabel = getFrequencyShortLabel(frequency, customIntervalDays);
+  const dateRuleSummary = getScheduleDateRuleSummary(frequency, customIntervalDays);
+  const customDateCount = Object.keys(customDueDates).length;
+
+  const handleDueDateChange = (installmentNo: number, nextDate: string) => {
+    setCustomDueDates((prev) => {
+      if (!nextDate) {
+        const copy = { ...prev };
+        delete copy[installmentNo];
+        return copy;
+      }
+      return { ...prev, [installmentNo]: nextDate };
+    });
+  };
 
   const allKnownLoans = useMemo(() => {
     const map = new Map<string, LoanContract>();
@@ -360,6 +381,7 @@ export function LoanSimulatorView({
     setFrequency('monthly');
     setCustomIntervalDaysInput('20');
     setStartDate(todayIso);
+    setCustomDueDates({});
     setInterestDiscountEnabled(false);
     setInterestDiscountMode('amount');
     setInterestDiscountValueInput('');
@@ -430,6 +452,7 @@ export function LoanSimulatorView({
         customIntervalDays,
         startDate: startDate || todayIso,
         currency,
+        customDueDates,
       });
 
       const discountAppliedResult = applyScheduleInterestDiscount({
@@ -549,6 +572,169 @@ export function LoanSimulatorView({
     setFormError(null);
   };
 
+  const handleExportSimulatedPng = async () => {
+    if (simulatedSchedule.length === 0) return;
+    const logoImg = await loadChampaLogoImage();
+    const canvas = document.createElement('canvas');
+    const width = 1080;
+    const pad = 36;
+    const cardW = width - pad * 2;
+    const headerCardH = totals.discountAmount > 0 ? 228 : 202;
+    const colHeaderH = 44;
+    const rowH = 54;
+    const rowGap = 8;
+    const footerH = 66;
+    const totalRowsH =
+      simulatedSchedule.length * rowH + Math.max(0, simulatedSchedule.length - 1) * rowGap;
+    const height = pad + headerCardH + 20 + colHeaderH + 8 + totalRowsH + footerH + pad;
+
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+    bgGrad.addColorStop(0, '#E0F2FE');
+    bgGrad.addColorStop(0.35, '#FEF9C3');
+    bgGrad.addColorStop(0.7, '#FFEDD5');
+    bgGrad.addColorStop(1, '#FCE7F3');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(24, 24, 27, 0.08)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, cardW, headerCardH, 24);
+    ctx.fill();
+    ctx.restore();
+
+    drawChampaLogoOnCanvas(ctx, logoImg, pad + 26, pad + 24, 68);
+    const textX = pad + 112;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#B45309';
+    ctx.font = 'bold 18px Phetsarath, sans-serif';
+    ctx.fillText('ຈຳປາ ລາຍວັນ (CHAMPA LAIYVAN) · ຕາຕະລາງຜ່ອນຊຳລະ (ຈຳລອງ)', textX, pad + 44);
+
+    ctx.fillStyle = '#18181B';
+    ctx.font = 'bold 26px Phetsarath, sans-serif';
+    ctx.fillText(customerName.trim() || nextContractIdInfo.id, textX, pad + 82);
+
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '16px Phetsarath, sans-serif';
+    ctx.fillText(
+      `ເລີ່ມສັນຍາ: ${formatDateLao(startDate || todayIso)}   ·   ${simulatedSchedule.length} ງວດ (${frequencyShortLabel})   ·   ${currencyMeta.label}`,
+      pad + 26,
+      pad + 124
+    );
+
+    ctx.fillStyle = '#18181B';
+    ctx.font = 'bold 18px Phetsarath, sans-serif';
+    ctx.fillText(
+      `ວົງເງິນກູ້: ${formatCurrency(totals.totalPrincipal, currency)}   ·   ດອກເບ້ຍ: ${formatCurrency(totals.totalInterest, currency)}   ·   ລວມຊຳລະ: ${formatCurrency(totals.totalPayable, currency)}`,
+      pad + 26,
+      pad + 158
+    );
+
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '14px Phetsarath, sans-serif';
+    ctx.fillText(dateRuleSummary, pad + 26, pad + 186);
+
+    if (totals.discountAmount > 0) {
+      ctx.fillStyle = '#047857';
+      ctx.font = 'bold 15px Phetsarath, sans-serif';
+      ctx.fillText(
+        `ດອກເບ້ຍເດີມ: ${formatCurrency(totals.originalTotalInterest, currency)}   ·   ສ່ວນຫຼຸດ: -${formatCurrency(totals.discountAmount, currency)}`,
+        pad + 26,
+        pad + 212
+      );
+    }
+
+    const colTop = pad + headerCardH + 20;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(pad, colTop, cardW, colHeaderH, 14);
+    ctx.fill();
+
+    const colX = {
+      no: pad + 22,
+      due: pad + 110,
+      principal: pad + 420,
+      interest: pad + 600,
+      total: pad + 800,
+      balance: pad + cardW - 22,
+    };
+
+    ctx.fillStyle = '#4B5563';
+    ctx.font = 'bold 15px Phetsarath, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ງວດ', colX.no, colTop + 28);
+    ctx.fillText('ວັນກຳນົດ', colX.due, colTop + 28);
+    ctx.textAlign = 'right';
+    ctx.fillText('ຕົ້ນທຶນ', colX.principal, colTop + 28);
+    ctx.fillText('ດອກເບ້ຍ', colX.interest, colTop + 28);
+    ctx.fillText('ຍອດຕ້ອງຈ່າຍ', colX.total, colTop + 28);
+    ctx.fillText('ຄົງເຫຼືອ', colX.balance, colTop + 28);
+
+    let ry = colTop + colHeaderH + 8;
+    simulatedSchedule.forEach((row) => {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(pad, ry, cardW, rowH, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#E4E4E7';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pad, ry, cardW, rowH, 14);
+      ctx.stroke();
+
+      const ty = ry + 33;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#B45309';
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText(`#${row.installmentNo}`, colX.no, ty);
+
+      ctx.fillStyle = '#18181B';
+      ctx.font = '16px Phetsarath, sans-serif';
+      ctx.fillText(formatDateLao(row.dueDate), colX.due, ty);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#18181B';
+      ctx.fillText(formatCurrency(row.principalDue, currency), colX.principal, ty);
+      ctx.fillStyle = '#047857';
+      ctx.fillText(formatCurrency(row.interestDue, currency), colX.interest, ty);
+      ctx.fillStyle = '#18181B';
+      ctx.font = 'bold 16px Phetsarath, sans-serif';
+      ctx.fillText(formatCurrency(row.totalDue, currency), colX.total, ty);
+      ctx.fillStyle = '#4B5563';
+      ctx.font = '16px Phetsarath, sans-serif';
+      ctx.fillText(formatCurrency(row.endingBalance, currency), colX.balance, ty);
+
+      ry += rowH + rowGap;
+    });
+
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '14px Phetsarath, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`ພິມວັນທີ: ${formatDateLao(todayIso)}`, pad + 8, ry + 36);
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `champa-simulator-${nextContractIdInfo.id}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSavedPreviewPng(true);
+      setTimeout(() => setSavedPreviewPng(false), 2400);
+    }, 'image/png');
+  };
+
   const riskColorClass = !hasCreditInputs
     ? 'text-[#6B7280]'
     : liveCreditAnalysis.riskGrade === 'A'
@@ -665,7 +851,10 @@ export function LoanSimulatorView({
                 <input
                   type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setCustomDueDates({});
+                  }}
                   className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D97706]"
                 />
               </div>
@@ -759,7 +948,10 @@ export function LoanSimulatorView({
               <select
                 id="frequency-select"
                 value={frequency}
-                onChange={(e) => setFrequency(e.target.value as PaymentFrequency)}
+                onChange={(e) => {
+                  setFrequency(e.target.value as PaymentFrequency);
+                  setCustomDueDates({});
+                }}
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm font-medium bg-white/85 border border-white/90 rounded-xl text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               >
                 {FREQUENCY_OPTIONS.map((opt) => (
@@ -770,6 +962,9 @@ export function LoanSimulatorView({
               </select>
               <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
                 ຄຳນວນອັດຕະໂນມັດ {termCount} ງວດ ({frequencyShortLabel})
+              </p>
+              <p className="text-[11px] text-[#B45309] mt-0.5 font-num tabular-nums">
+                {dateRuleSummary}
               </p>
             </div>
 
@@ -789,7 +984,10 @@ export function LoanSimulatorView({
                     type="text"
                     inputMode="numeric"
                     value={customIntervalDaysInput}
-                    onChange={(e) => setCustomIntervalDaysInput(sanitizeIntText(e.target.value))}
+                    onChange={(e) => {
+                      setCustomIntervalDaysInput(sanitizeIntText(e.target.value));
+                      setCustomDueDates({});
+                    }}
                     placeholder="ເຊັ່ນ: 20 ຫຼື 45"
                     className="flex-1 px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
                   />
@@ -797,7 +995,10 @@ export function LoanSimulatorView({
                     <button
                       key={presetDays}
                       type="button"
-                      onClick={() => setCustomIntervalDaysInput(String(presetDays))}
+                      onClick={() => {
+                        setCustomIntervalDaysInput(String(presetDays));
+                        setCustomDueDates({});
+                      }}
                       className={`btn-tactile min-h-[44px] px-3 text-xs font-num font-semibold rounded-xl border cursor-pointer whitespace-nowrap ${
                         customIntervalDays === presetDays
                           ? 'bg-[#18181B] text-white border-[#18181B]'
@@ -1147,14 +1348,50 @@ export function LoanSimulatorView({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <TactileIconBadge icon={CalendarRange} tone="amber" size="sm" />
-                  <h2 className="text-base font-semibold text-[#18181B]">
-                    ຕາຕະລາງຜ່ອນຊຳລະ ({currencyMeta.label})
-                  </h2>
+                  <div>
+                    <h2 className="text-base font-semibold text-[#18181B]">
+                      ຕາຕະລາງຜ່ອນຊຳລະ ({currencyMeta.label})
+                    </h2>
+                    <p className="text-[11px] text-[#4B5563] font-num tabular-nums mt-0.5">
+                      {dateRuleSummary}
+                    </p>
+                  </div>
                 </div>
-                <span className="text-xs font-medium text-[#B45309] font-num tabular-nums">
-                  {simulatedSchedule.length} ງວດ · {frequencyShortLabel} ·{' '}
-                  {interestMethod === 'flat' ? 'Flat' : 'Reducing'}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {customDateCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomDueDates({})}
+                      className="btn-tactile inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-[11px] font-medium text-[#B45309] bg-amber-50/90 border border-amber-200/80 hover:bg-amber-100/90 rounded-full cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>ຄືນຄ່າວັນທີ ({customDateCount})</span>
+                    </button>
+                  )}
+                  {simulatedSchedule.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportSimulatedPng}
+                      className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs font-medium text-[#18181B] bg-white/85 border border-white/90 hover:bg-white rounded-full cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      {savedPreviewPng ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#047857] shrink-0" aria-hidden="true" />
+                          <span>ບັນທຶກ PNG ແລ້ວ</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
+                          <span>ສົ່ງອອກ PNG</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <span className="text-xs font-medium text-[#B45309] font-num tabular-nums">
+                    {simulatedSchedule.length} ງວດ · {frequencyShortLabel} ·{' '}
+                    {interestMethod === 'flat' ? 'Flat' : 'Reducing'}
+                  </span>
+                </div>
               </div>
 
               {/* Summary Strip */}
@@ -1204,10 +1441,13 @@ export function LoanSimulatorView({
               </div>
             ) : (
               <div className="max-h-[480px] overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">
+                <div className="px-1 text-[11px] text-[#6B7280]">
+                  ສາມາດກົດປ່ຽນວັນທີຄົບກຳນົດໃນແຕ່ລະງວດໄດ້ໂດຍກົງຖ້າຕ້ອງການປັບສະເພາະກໍລະນີ
+                </div>
                 {/* Desktop Column Header */}
                 <div className="hidden md:grid md:grid-cols-12 gap-2 px-3.5 pb-1 text-[11px] font-semibold text-[#4B5563]">
                   <div className="col-span-1">ງວດ</div>
-                  <div className="col-span-3">ວັນກຳນົດ</div>
+                  <div className="col-span-3">ວັນກຳນົດ (ແກ້ໄດ້)</div>
                   <div className="col-span-2 text-right">ຕົ້ນທຶນ</div>
                   <div className="col-span-2 text-right">ດອກເບ້ຍ</div>
                   <div className="col-span-2 text-right">ຍອດຕ້ອງຈ່າຍ</div>
@@ -1217,21 +1457,30 @@ export function LoanSimulatorView({
                 {simulatedSchedule.map((row) => {
                   const rowDisc = row.interestDiscountAmount ?? 0;
                   const rowOrigInt = row.originalInterestDue ?? row.interestDue;
+                  const isCustomDate = Boolean(customDueDates[row.installmentNo]);
                   return (
                     <div
                       key={row.installmentNo}
                       className="glass-card-hover rounded-2xl bg-white/60 border border-white/85 p-3 sm:px-3.5 sm:py-2.5"
                     >
                       {/* Mobile Compact Card (Zero Horizontal Overflow) */}
-                      <div className="md:hidden space-y-1.5">
+                      <div className="md:hidden space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="text-xs font-num tabular-nums font-bold text-[#B45309]">
                               #{row.installmentNo}
                             </span>
-                            <span className="text-xs font-num tabular-nums text-[#4B5563]">
-                              {formatDateLao(row.dueDate)}
-                            </span>
+                            <input
+                              type="date"
+                              aria-label={`ວັນກຳນົດງວດທີ ${row.installmentNo}`}
+                              value={row.dueDate}
+                              onChange={(e) => handleDueDateChange(row.installmentNo, e.target.value)}
+                              className={`px-2 py-1 text-xs font-num tabular-nums rounded-lg border focus:outline-none focus:ring-2 focus:ring-[#D97706] ${
+                                isCustomDate
+                                  ? 'bg-amber-50/90 border-amber-300 text-[#B45309] font-semibold'
+                                  : 'bg-white/85 border-zinc-200/80 text-[#18181B]'
+                              }`}
+                            />
                           </div>
                           <span className="text-sm font-bold font-num tabular-nums text-[#18181B] whitespace-nowrap">
                             {formatCurrency(row.totalDue, currency)}
@@ -1260,8 +1509,18 @@ export function LoanSimulatorView({
                         <div className="col-span-1 font-num tabular-nums font-bold text-[#B45309]">
                           #{row.installmentNo}
                         </div>
-                        <div className="col-span-3 font-num tabular-nums text-[#4B5563] whitespace-nowrap">
-                          {formatDateLao(row.dueDate)}
+                        <div className="col-span-3">
+                          <input
+                            type="date"
+                            aria-label={`ວັນກຳນົດງວດທີ ${row.installmentNo}`}
+                            value={row.dueDate}
+                            onChange={(e) => handleDueDateChange(row.installmentNo, e.target.value)}
+                            className={`w-full max-w-[144px] px-2 py-1 text-xs font-num tabular-nums rounded-lg border focus:outline-none focus:ring-2 focus:ring-[#D97706] ${
+                              isCustomDate
+                                ? 'bg-amber-50/90 border-amber-300 text-[#B45309] font-semibold'
+                                : 'bg-white/85 border-zinc-200/80 text-[#18181B]'
+                            }`}
+                          />
                         </div>
                         <div className="col-span-2 text-right font-num tabular-nums text-[#18181B] whitespace-nowrap">
                           {formatCurrency(row.principalDue, currency)}

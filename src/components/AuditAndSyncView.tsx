@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Cloud,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import {
+  AssignedWorkspaceSummary,
   AuditActionType,
   AuditEntry,
   OfflineQueueItem,
@@ -46,7 +48,10 @@ interface AuditAndSyncViewProps {
   } | null;
   workspaceId: string;
   workspaceOwnerId: string;
+  assignedWorkspaces?: AssignedWorkspaceSummary[];
+  hasWorkspaceAccess?: boolean;
   members: WorkspaceMember[];
+  updatingMemberId?: string | null;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onUploadLocalToCloud: () => Promise<void>;
@@ -109,7 +114,10 @@ export function AuditAndSyncView({
   cloudUser,
   workspaceId,
   workspaceOwnerId,
+  assignedWorkspaces = [],
+  hasWorkspaceAccess = true,
   members,
+  updatingMemberId = null,
   onSignInGoogle,
   onSignOutGoogle,
   onUploadLocalToCloud,
@@ -394,6 +402,94 @@ export function AuditAndSyncView({
             </div>
           </div>
         )}
+
+        {cloudUser && !hasWorkspaceAccess && (
+          <div className="rounded-2xl bg-red-50/90 border border-red-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#B91C1C]">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-semibold">
+                  ບັນຊີຂອງທ່ານຍັງບໍ່ມີສິດເຂົ້າເຖິງ Workspace ({workspaceId})
+                </div>
+                <p>
+                  ກະລຸນາແຈ້ງ Admin ສູງສຸດເພີ່ມອີເມວ {cloudUser.email || cloudUser.uid} ຫຼື ເລືອກ Workspace ທີ່ໄດ້ຮັບສິດດ້ານລຸ່ມ.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJoinWorkspace(`ws_${cloudUser.uid}`)}
+              className="btn-tactile min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#18181B] text-white text-xs font-medium shrink-0 cursor-pointer"
+            >
+              ກັບຄືນ Workspace ສ່ວນຕົວ
+            </button>
+          </div>
+        )}
+
+        {cloudUser && assignedWorkspaces.length > 0 && (
+          <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-[#18181B]">
+                  Workspace ທີ່ໄດ້ຮັບສິດອັດຕະໂນມັດ
+                </div>
+                <p className="text-[11px] text-[#4B5563]">
+                  ສິດທີ່ Admin ສູງສຸດກຳນົດໃຫ້ບັນຊີນີ້ຈະຊິ້ງທັນທີໂດຍບໍ່ຕ້ອງໃສ່ລະຫັດຊ້ຳ
+                </p>
+              </div>
+              {workspaceId !== `ws_${cloudUser.uid}` && (
+                <button
+                  type="button"
+                  onClick={() => onJoinWorkspace(`ws_${cloudUser.uid}`)}
+                  className="text-xs font-medium text-[#4B5563] hover:text-[#18181B] hover:underline cursor-pointer"
+                >
+                  ສະຫຼັບໄປ Workspace ສ່ວນຕົວ
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {assignedWorkspaces.map((ws) => {
+                const isCurrent = ws.workspaceId === workspaceId;
+                return (
+                  <div
+                    key={ws.workspaceId}
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+                      isCurrent
+                        ? 'bg-emerald-50/85 border-emerald-200/80'
+                        : 'bg-white/80 border-white/90'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-bold text-[#18181B] truncate">
+                        {ws.workspaceName}
+                      </div>
+                      <div className="text-[11px] font-medium text-[#B45309] truncate">
+                        ສິດ: {ROLE_LABELS[ws.role]}
+                      </div>
+                      <div className="text-[10px] font-num text-[#6B7280] truncate">
+                        {ws.workspaceId}
+                      </div>
+                    </div>
+                    {isCurrent ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>ກຳລັງໃຊ້</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onJoinWorkspace(ws.workspaceId)}
+                        className="btn-tactile min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium shrink-0 cursor-pointer"
+                      >
+                        ເຂົ້າໃຊ້ງານ
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </ScrollReveal>
 
       {/* User & Role Management Panel (Admin / Manager Only) */}
@@ -527,6 +623,7 @@ export function AuditAndSyncView({
                       <>
                         <select
                           value={member.role}
+                          disabled={updatingMemberId === member.id}
                           onChange={(e) =>
                             onUpdateMemberRole(
                               member,
@@ -534,7 +631,7 @@ export function AuditAndSyncView({
                             )
                           }
                           aria-label={`ປ່ຽນບົດບາດຂອງ ${member.displayName}`}
-                          className="px-3 py-1.5 min-h-[44px] text-xs font-medium bg-white/85 border border-white/90 rounded-full text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+                          className="px-3 py-1.5 min-h-[44px] text-xs font-medium bg-white/85 border border-white/90 rounded-full text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706] disabled:opacity-55"
                         >
                           <option value="officer">ພະນັກງານພາກສະໜາມ</option>
                           <option value="reviewer">ຜູ້ກວດກາ ແລະ ການເງິນ</option>
@@ -542,11 +639,12 @@ export function AuditAndSyncView({
                         </select>
                         <button
                           type="button"
+                          disabled={updatingMemberId === member.id}
                           onClick={() => onDeleteMember(member)}
-                          className="btn-tactile px-3 py-1.5 min-h-[44px] text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1 cursor-pointer"
+                          className="btn-tactile px-3 py-1.5 min-h-[44px] text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1 cursor-pointer disabled:opacity-55"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>ລຶບ</span>
+                          <span>{updatingMemberId === member.id ? 'ກຳລັງບັນທຶກ...' : 'ລຶບ'}</span>
                         </button>
                       </>
                     )}

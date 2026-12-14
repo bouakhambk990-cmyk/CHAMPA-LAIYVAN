@@ -1,8 +1,9 @@
-import { Check, Download, FileText, Landmark, Printer, ShieldAlert, UserCheck, X } from 'lucide-react';
+import { Check, Download, FileSpreadsheet, FileText, Landmark, Printer, ShieldAlert, UserCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { LoanContract } from '../types/loan';
 import {
   COLLATERAL_LABELS,
+  computeScheduleRunningBalances,
   CURRENCY_CONFIG,
   formatCurrency,
   formatDateLao,
@@ -11,11 +12,13 @@ import {
   getContractPurposeDisplay,
   getFrequencyShortLabel,
   getLoanInterestSummary,
+  getRateBasisDisplayText,
   getRowPaidBaseTotal,
   getRowRemainingDue,
   hasContractCollateral,
   resolveCurrency,
 } from '../utils/loanMath';
+import { exportScheduleToExcel } from '../utils/scheduleExport';
 import { ChampaLogo, drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
 import { TactileIconBadge } from './TactileIconBadge';
 
@@ -80,7 +83,13 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
   const hasInterestDiscount = interestSummary.discountAmount > 0;
   const totalScheduledInterest = interestSummary.netTotalInterest;
   const totalScheduledPayable = loan.schedule.reduce((s, r) => s + r.totalDue, 0);
-  const frequencyShortLabel = getFrequencyShortLabel(loan.frequency, loan.customIntervalDays);
+  const frequencyShortLabel = getFrequencyShortLabel(
+    loan.frequency,
+    loan.customIntervalDays,
+    loan.firstInstallmentDays
+  );
+  const scheduleBalances = computeScheduleRunningBalances(loan.schedule);
+  const rateDisplayText = getRateBasisDisplayText(loan.monthlyInterestRate, loan.interestRateBasis);
   const phoneDisplay = getContractPhoneDisplay(loan.customerPhone);
   const addressDisplay = getContractAddressDisplay(loan.villageDistrict);
   const purposeDisplay = getContractPurposeDisplay(loan.purpose);
@@ -90,11 +99,27 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       ? `${formatCurrency(loan.dailyPenaltyAmount, cur)} ຕໍ່ມື້ (${loan.dailyPenaltyRate ?? 0}%)`
       : `${loan.dailyPenaltyRate ?? 0.15}% ຕໍ່ມື້`;
 
+  const handleExportExcel = () => {
+    exportScheduleToExcel({
+      title: 'ໃບສັນຍາເງິນກູ້ຢືມ ແລະ ຕາຕະລາງຜ່ອນຊຳລະ',
+      contractId: loan.id,
+      customerName: loan.customerName,
+      currency: cur,
+      principalAmount: loan.principalAmount,
+      interestRate: loan.monthlyInterestRate,
+      interestRateBasis: loan.interestRateBasis,
+      interestMethod: loan.interestMethod,
+      frequencyLabel: frequencyShortLabel,
+      startDate: loan.startDate,
+      schedule: loan.schedule,
+    });
+  };
+
   const handleSaveContractPng = async () => {
     const logoImg = await loadChampaLogoImage();
 
     const canvas = document.createElement('canvas');
-    const width = 1080;
+    const width = 1280;
     const outerPad = 36;
     const sheetX = outerPad;
     const sheetY = outerPad;
@@ -119,7 +144,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
     const financeItems = [
       `ວົງເງິນຕົ້ນທຶນ: ${formatCurrency(loan.principalAmount, cur)}`,
-      `ອັດຕາດອກເບ້ຍ: ${loan.monthlyInterestRate}%/ເດືອນ (${loan.interestMethod === 'flat' ? 'ຄົງທີ່ Flat Rate' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})`,
+      `ອັດຕາດອກເບ້ຍ: ${rateDisplayText} (${loan.interestMethod === 'flat' ? 'ຄົງທີ່ Flat Rate' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})`,
       `ໄລຍະເວລາ: ${loan.termCount} ງວດ (${frequencyShortLabel})`,
       ...(hasInterestDiscount
         ? [
@@ -345,30 +370,39 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
     ctx.fill();
 
     const tCol = {
-      no: cx + 18,
-      due: cx + 82,
-      principal: cx + 330,
-      interest: cx + 485,
-      total: cx + 650,
-      balance: cx + 810,
-      status: cx + 835,
+      no: cx + 14,
+      due: cx + 66,
+      principal: cx + 286,
+      interest: cx + 414,
+      total: cx + 548,
+      remPrincipal: cx + 694,
+      remInterest: cx + 836,
+      remTotal: cx + 988,
+      status: cx + 1008,
     };
 
     ctx.fillStyle = '#4B5563';
-    ctx.font = 'bold 14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('ງວດ', tCol.no, cy + 26);
-    ctx.fillText('ວັນກຳນົດ', tCol.due, cy + 26);
+    ctx.fillText('ວັນທີຈ່າຍ', tCol.due, cy + 26);
     ctx.textAlign = 'right';
     ctx.fillText('ຕົ້ນທຶນ', tCol.principal, cy + 26);
     ctx.fillText('ດອກເບ້ຍ', tCol.interest, cy + 26);
-    ctx.fillText('ລວມຕ້ອງຊຳລະ', tCol.total, cy + 26);
-    ctx.fillText('ຍອດຄົງເຫຼືອ', tCol.balance, cy + 26);
+    ctx.fillText('ລວມຈ່າຍ', tCol.total, cy + 26);
+    ctx.fillText('ຄ້າງຕົ້ນທຶນ', tCol.remPrincipal, cy + 26);
+    ctx.fillText('ຄ້າງດອກເບ້ຍ', tCol.remInterest, cy + 26);
+    ctx.fillText('ລວມຄ້າງ', tCol.remTotal, cy + 26);
     ctx.textAlign = 'left';
     ctx.fillText('ສະຖານະ', tCol.status, cy + 26);
 
     let ry = cy + tableHeadH;
-    loan.schedule.forEach((r) => {
+    loan.schedule.forEach((r, idx) => {
+      const bal = scheduleBalances[idx] ?? {
+        remainingPrincipalAfter: r.endingBalance,
+        remainingInterestAfter: 0,
+        remainingTotalAfter: r.endingBalance,
+      };
       ctx.strokeStyle = '#E4E4E7';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -379,10 +413,10 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       const textY = ry + 27;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 14px monospace';
+      ctx.font = 'bold 13px monospace';
       ctx.fillText(`#${r.installmentNo}`, tCol.no, textY);
 
-      ctx.font = '14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.font = '13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
       ctx.fillStyle = '#374151';
       ctx.fillText(formatDateLao(r.dueDate), tCol.due, textY);
 
@@ -391,25 +425,30 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       ctx.fillText(formatCurrency(r.interestDue, cur), tCol.interest, textY);
 
       ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
       ctx.fillText(formatCurrency(r.totalDue, cur), tCol.total, textY);
 
       ctx.fillStyle = '#4B5563';
-      ctx.font = '14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
-      ctx.fillText(formatCurrency(r.endingBalance, cur), tCol.balance, textY);
+      ctx.font = '13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText(formatCurrency(bal.remainingPrincipalAfter, cur), tCol.remPrincipal, textY);
+      ctx.fillStyle = '#047857';
+      ctx.fillText(formatCurrency(bal.remainingInterestAfter, cur), tCol.remInterest, textY);
+      ctx.fillStyle = '#18181B';
+      ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText(formatCurrency(bal.remainingTotalAfter, cur), tCol.remTotal, textY);
 
       ctx.textAlign = 'left';
       if (r.status === 'paid') {
         ctx.fillStyle = '#047857';
-        ctx.font = 'bold 14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+        ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
         ctx.fillText('ຈ່າຍແລ້ວ', tCol.status, textY);
       } else if (r.status === 'partial') {
         ctx.fillStyle = '#B45309';
-        ctx.font = 'bold 14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+        ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
         ctx.fillText('ຈ່າຍບາງສ່ວນ', tCol.status, textY);
       } else {
         ctx.fillStyle = '#6B7280';
-        ctx.font = '14px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+        ctx.font = '13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
         ctx.fillText('ລໍຖ້າຊຳລະ', tCol.status, textY);
       }
 
@@ -464,7 +503,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       aria-modal="true"
       aria-labelledby="contract-print-title"
     >
-      <div className="w-[95vw] sm:w-full max-w-3xl bg-white/88 backdrop-blur-2xl rounded-3xl border border-white/90 overflow-hidden shadow-2xl my-auto max-h-[88vh] sm:max-h-[92vh] flex flex-col print:bg-white print:shadow-none print:border-0 print:rounded-none print:max-h-none print:backdrop-blur-none">
+      <div className="w-[95vw] sm:w-full max-w-4xl print:max-w-none print:w-full bg-white/88 backdrop-blur-2xl rounded-3xl border border-white/90 overflow-hidden shadow-2xl my-auto max-h-[88vh] sm:max-h-[92vh] flex flex-col print:bg-white print:shadow-none print:border-0 print:rounded-none print:max-h-none print:backdrop-blur-none">
         {/* Modal Header (hidden during print) */}
         <div className="px-4 py-3.5 sm:px-5 bg-white/55 border-b border-dashed border-zinc-200 flex items-center justify-between gap-3 print:hidden">
           <div className="min-w-0">
@@ -474,6 +513,15 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
             <p className="text-xs text-[#B45309] mt-0.5 font-num tabular-nums font-semibold">{loan.id}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="btn-tactile min-h-[44px] px-3.5 py-2 bg-emerald-50/90 hover:bg-emerald-100/90 text-[#047857] border border-emerald-200/80 text-xs font-medium rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#047857] shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">ສົ່ງອອກ Excel</span>
+              <span className="sm:hidden">Excel</span>
+            </button>
             <button
               type="button"
               onClick={handleSaveContractPng}
@@ -575,7 +623,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
               <div>
                 ອັດຕາດອກເບ້ຍ:{' '}
                 <span className="font-num tabular-nums font-semibold">
-                  {loan.monthlyInterestRate}%/ເດືອນ ({loan.interestMethod === 'flat' ? 'ຄົງທີ່ Flat Rate' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})
+                  {rateDisplayText} ({loan.interestMethod === 'flat' ? 'ຄົງທີ່ Flat Rate' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})
                 </span>
               </div>
               <div>
@@ -663,11 +711,16 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
             {/* Mobile Cards (hidden on md+ and print) */}
             <div className="md:hidden print:hidden space-y-2">
-              {loan.schedule.map((r) => {
+              {loan.schedule.map((r, idx) => {
                 const paidBase = getRowPaidBaseTotal(r);
                 const remDue = getRowRemainingDue(r);
                 const rowOrigInt = r.originalInterestDue ?? r.interestDue;
                 const rowDiscount = r.interestDiscountAmount ?? Math.max(0, rowOrigInt - r.interestDue);
+                const bal = scheduleBalances[idx] ?? {
+                  remainingPrincipalAfter: r.endingBalance,
+                  remainingInterestAfter: 0,
+                  remainingTotalAfter: r.endingBalance,
+                };
                 return (
                   <div
                     key={r.installmentNo}
@@ -700,8 +753,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                             ດອກ{' '}
                             <span className="text-[#047857]">{formatCurrency(r.interestDue, cur)}</span>
                           </>
-                        )}{' '}
-                        · ເຫຼືອ {formatCurrency(r.endingBalance, cur)}
+                        )}
                       </span>
                       {r.status === 'paid' ? (
                         <span className="text-[#047857] font-semibold">ຈ່າຍແລ້ວ</span>
@@ -710,6 +762,20 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                       ) : (
                         <span className="text-[#6B7280]">ລໍຖ້າ</span>
                       )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/70 border border-white/85 px-2.5 py-1.5 text-[10px] font-num tabular-nums">
+                      <div>
+                        <div className="text-[#6B7280]">ຄ້າງຕົ້ນທຶນ</div>
+                        <div className="font-semibold text-[#18181B]">{formatCurrency(bal.remainingPrincipalAfter, cur)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[#6B7280]">ຄ້າງດອກເບ້ຍ</div>
+                        <div className="font-semibold text-[#047857]">{formatCurrency(bal.remainingInterestAfter, cur)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[#6B7280]">ລວມຄ້າງ</div>
+                        <div className="font-bold text-[#18181B]">{formatCurrency(bal.remainingTotalAfter, cur)}</div>
+                      </div>
                     </div>
                     {rowDiscount > 0 && (
                       <div className="text-[10px] font-num tabular-nums text-[#4B5563]">
@@ -736,37 +802,44 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
             </div>
 
             {/* Desktop Screen & Print Table */}
-            <div className="hidden md:block print:block bg-white/75 border border-white/90 rounded-2xl overflow-hidden print:bg-white print:border-zinc-300 print:rounded-lg">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="hidden md:block print:block bg-white/75 border border-white/90 rounded-2xl overflow-x-auto print:overflow-visible print:bg-white print:border-zinc-300 print:rounded-lg">
+              <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="bg-white/60 print:bg-white text-[#4B5563]">
                   <tr>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300">ງວດ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300">ວັນກຳນົດ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300 text-right">ຕົ້ນທຶນ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300 text-right">ດອກເບ້ຍ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300 text-right">ລວມຕ້ອງຊຳລະ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300 text-right">ຍອດຄົງເຫຼືອ</th>
-                    <th className="py-2.5 px-3 border-b border-zinc-200/70 print:border-zinc-300">ສະຖານະ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ງວດ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ວັນທີຈ່າຍ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຕົ້ນທຶນ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ດອກເບ້ຍ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ລວມຕ້ອງຊຳລະ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຄ້າງຕົ້ນທຶນ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຄ້າງດອກເບ້ຍ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ລວມຄ້າງ</th>
+                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ສະຖານະ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200/70">
-                  {loan.schedule.map((r) => {
+                  {loan.schedule.map((r, idx) => {
                     const paidBase = getRowPaidBaseTotal(r);
                     const remDue = getRowRemainingDue(r);
                     const rowOrigInt = r.originalInterestDue ?? r.interestDue;
                     const rowDiscount = r.interestDiscountAmount ?? Math.max(0, rowOrigInt - r.interestDue);
+                    const bal = scheduleBalances[idx] ?? {
+                      remainingPrincipalAfter: r.endingBalance,
+                      remainingInterestAfter: 0,
+                      remainingTotalAfter: r.endingBalance,
+                    };
                     return (
                       <tr key={r.installmentNo} className="hover:bg-white/70 print:hover:bg-transparent">
-                        <td className="py-2 px-3 font-num tabular-nums align-top font-semibold text-[#18181B]">
+                        <td className="py-2 px-2 font-num tabular-nums align-top font-semibold text-[#18181B]">
                           #{r.installmentNo}
                         </td>
-                        <td className="py-2 px-3 font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-2 px-2 font-num tabular-nums whitespace-nowrap align-top">
                           {formatDateLao(r.dueDate)}
                         </td>
-                        <td className="py-2 px-3 text-right font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-2 px-2 text-right font-num tabular-nums whitespace-nowrap align-top">
                           {formatCurrency(r.principalDue, cur)}
                         </td>
-                        <td className="py-2 px-3 text-right font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-2 px-2 text-right font-num tabular-nums whitespace-nowrap align-top">
                           <div>{formatCurrency(r.interestDue, cur)}</div>
                           {rowDiscount > 0 && (
                             <div className="text-[10px] text-[#4B5563]">
@@ -775,7 +848,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                             </div>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-num tabular-nums font-semibold whitespace-nowrap align-top">
+                        <td className="py-2 px-2 text-right font-num tabular-nums font-semibold whitespace-nowrap align-top">
                           <div>{formatCurrency(r.totalDue, cur)}</div>
                           {r.status === 'partial' && (
                             <div className="text-[10px] font-normal text-[#B45309]">
@@ -783,10 +856,16 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                             </div>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-num tabular-nums text-[#4B5563] whitespace-nowrap align-top">
-                          {formatCurrency(r.endingBalance, cur)}
+                        <td className="py-2 px-2 text-right font-num tabular-nums text-[#4B5563] whitespace-nowrap align-top">
+                          {formatCurrency(bal.remainingPrincipalAfter, cur)}
                         </td>
-                        <td className="py-2 px-3 whitespace-nowrap align-top">
+                        <td className="py-2 px-2 text-right font-num tabular-nums text-[#047857] whitespace-nowrap align-top">
+                          {formatCurrency(bal.remainingInterestAfter, cur)}
+                        </td>
+                        <td className="py-2 px-2 text-right font-num tabular-nums font-bold text-[#18181B] whitespace-nowrap align-top">
+                          {formatCurrency(bal.remainingTotalAfter, cur)}
+                        </td>
+                        <td className="py-2 px-2 whitespace-nowrap align-top">
                           {r.status === 'paid' ? (
                             <span className="text-[#047857] font-semibold">ຈ່າຍແລ້ວ</span>
                           ) : r.status === 'partial' ? (

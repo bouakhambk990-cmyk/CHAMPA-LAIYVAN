@@ -71,7 +71,13 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     receipt.isPartialPayment && typeof receipt.remainingInstallmentBalanceAfter === 'number'
       ? `ຍອດຄ້າງງວດນີ້: ${formatCurrency(receipt.remainingInstallmentBalanceAfter, cur)}`
       : null,
-    `ຍອດຄົງເຫຼືອ: ${formatCurrency(receipt.remainingPrincipalAfter, cur)}`,
+    `ຕົ້ນທຶນຄົງຄ້າງ: ${formatCurrency(receipt.remainingPrincipalAfter, cur)}`,
+    typeof receipt.remainingInterestAfter === 'number'
+      ? `ດອກເບ້ຍຄົງຄ້າງ: ${formatCurrency(receipt.remainingInterestAfter, cur)}`
+      : null,
+    typeof receipt.remainingTotalAfter === 'number'
+      ? `ຍອດລວມຄ້າງທັງໝົດ: ${formatCurrency(receipt.remainingTotalAfter, cur)}`
+      : null,
   ]
     .filter(Boolean)
     .join('\n');
@@ -162,8 +168,12 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
       });
     }
 
+    const hasRemInterest = typeof receipt.remainingInterestAfter === 'number';
+    const hasRemTotal = typeof receipt.remainingTotalAfter === 'number';
+    const extraRemainingRows = (hasRemInterest ? 1 : 0) + (hasRemTotal ? 1 : 0);
+
     const rowHeight = 46;
-    const height = 400 + rows.length * rowHeight + 170;
+    const height = 400 + rows.length * rowHeight + 170 + extraRemainingRows * 36;
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
@@ -259,17 +269,43 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
     ctx.font = 'bold 30px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText(formatCurrency(receipt.totalPaid, cur), width - 62, y);
 
-    // Remaining Balance
+    // Remaining Balances
     y += 50;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#4B5563';
     ctx.font = '19px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
-    ctx.fillText('ຍອດຄົງເຫຼືອ', 62, y);
+    ctx.fillText('ຕົ້ນທຶນຄົງຄ້າງ', 62, y);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#18181B';
     ctx.font = 'bold 20px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
     ctx.fillText(formatCurrency(receipt.remainingPrincipalAfter, cur), width - 62, y);
+
+    if (hasRemInterest && typeof receipt.remainingInterestAfter === 'number') {
+      y += 36;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#4B5563';
+      ctx.font = '19px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText('ດອກເບ້ຍຄົງຄ້າງ', 62, y);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#047857';
+      ctx.font = 'bold 20px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText(formatCurrency(receipt.remainingInterestAfter, cur), width - 62, y);
+    }
+
+    if (hasRemTotal && typeof receipt.remainingTotalAfter === 'number') {
+      y += 36;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#18181B';
+      ctx.font = 'bold 19px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText('ຍອດລວມຄ້າງທັງໝົດ', 62, y);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#18181B';
+      ctx.font = 'bold 21px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillText(formatCurrency(receipt.remainingTotalAfter, cur), width - 62, y);
+    }
 
     y += 38;
     ctx.textAlign = 'left';
@@ -454,11 +490,29 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
               )}
 
             <div className="flex justify-between gap-3 text-xs sm:text-[13px] text-[#4B5563] pt-1">
-              <span>ຍອດຄົງເຫຼືອ</span>
+              <span>ຕົ້ນທຶນຄົງຄ້າງ</span>
               <span className="font-num tabular-nums font-bold text-[#18181B]">
                 {formatCurrency(receipt.remainingPrincipalAfter, cur)}
               </span>
             </div>
+
+            {typeof receipt.remainingInterestAfter === 'number' && (
+              <div className="flex justify-between gap-3 text-xs sm:text-[13px] text-[#4B5563]">
+                <span>ດອກເບ້ຍຄົງຄ້າງ</span>
+                <span className="font-num tabular-nums font-semibold text-[#047857]">
+                  {formatCurrency(receipt.remainingInterestAfter, cur)}
+                </span>
+              </div>
+            )}
+
+            {typeof receipt.remainingTotalAfter === 'number' && (
+              <div className="flex justify-between gap-3 text-xs sm:text-[13px] text-[#18181B]">
+                <span className="font-semibold">ຍອດລວມຄ້າງທັງໝົດ</span>
+                <span className="font-num tabular-nums font-bold text-[#18181B]">
+                  {formatCurrency(receipt.remainingTotalAfter, cur)}
+                </span>
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-3 text-xs text-[#4B5563]">
               <span>ຊ່ອງທາງ</span>

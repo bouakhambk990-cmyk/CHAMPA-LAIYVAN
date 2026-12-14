@@ -246,37 +246,98 @@ export function formatDateTimeLao(isoDateTime: string): string {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
+export function getFrequencyIntervalDays(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): number {
+  if (frequency === 'daily') return 1;
+  if (frequency === 'every_3_days') return 3;
+  if (frequency === 'every_5_days') return 5;
+  if (frequency === 'weekly') return 7;
+  if (frequency === 'every_10_days') return 10;
+  if (frequency === 'every_14_days') return 14;
+  if (frequency === 'every_15_days') return 15;
+  if (frequency === 'custom') return normalizeCustomIntervalDays(customIntervalDays);
+  return 30;
+}
+
+export function getFirstInstallmentGapDays(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): number {
+  const interval = getFrequencyIntervalDays(frequency, customIntervalDays);
+  return interval <= 1 ? 1 : interval - 1;
+}
+
+export function getScheduleDateRuleSummary(
+  frequency: PaymentFrequency,
+  customIntervalDays?: number
+): string {
+  const interval = getFrequencyIntervalDays(frequency, customIntervalDays);
+  const firstGap = getFirstInstallmentGapDays(frequency, customIntervalDays);
+  if (interval <= 1) {
+    return 'ງວດທີ 1 ຫ່າງ 1 ວັນ, ງວດຕໍ່ໄປທຸກໆ 1 ວັນ';
+  }
+  return `ງວດທີ 1 ຫ່າງ ${firstGap} ວັນ · ງວດຕໍ່ໄປທຸກໆ ${interval} ວັນ (1 ເດືອນ = 30 ວັນ, ກຸມພາ 28–29 ວັນ)`;
+}
+
+export function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function getFebLastDay(year: number): number {
+  return isLeapYear(year) ? 29 : 28;
+}
+
+function formatIsoYmd(year: number, month: number, day: number): string {
+  const yyyy = String(year).padStart(4, '0');
+  const mm = String(month).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function addDaysStandard30Month(startIso: string, offsetDays: number): string {
+  const parts = (startIso || '').split('T')[0].split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return getTodayIso();
+  }
+  const [y, m, d] = parts;
+  if (offsetDays <= 0) return formatIsoYmd(y, m, d);
+
+  const isStartMonthEnd = d >= 30 || (m === 2 && d === getFebLastDay(y));
+  const baseDay = isStartMonthEnd ? 30 : d;
+
+  const totalMonthsFromEpoch = y * 12 + (m - 1);
+  const totalDaysInVirtualCalendar = baseDay - 1 + offsetDays;
+  const monthDelta = Math.floor(totalDaysInVirtualCalendar / 30);
+  const dayIn30Month = (totalDaysInVirtualCalendar % 30) + 1;
+
+  const targetTotalMonth = totalMonthsFromEpoch + monthDelta;
+  const targetYear = Math.floor(targetTotalMonth / 12);
+  const targetMonth = (targetTotalMonth % 12) + 1;
+
+  const targetDay =
+    targetMonth === 2
+      ? Math.min(dayIn30Month, getFebLastDay(targetYear))
+      : dayIn30Month;
+
+  return formatIsoYmd(targetYear, targetMonth, targetDay);
+}
+
 export function addPeriodDate(
   startIso: string,
   periodIndex: number,
   frequency: PaymentFrequency,
   customIntervalDays?: number
 ): string {
-  const [y, m, d] = startIso.split('-').map(Number);
-  const base = new Date(y, m - 1, d);
-  if (frequency === 'daily') {
-    base.setDate(base.getDate() + periodIndex);
-  } else if (frequency === 'every_3_days') {
-    base.setDate(base.getDate() + periodIndex * 3);
-  } else if (frequency === 'every_5_days') {
-    base.setDate(base.getDate() + periodIndex * 5);
-  } else if (frequency === 'weekly') {
-    base.setDate(base.getDate() + periodIndex * 7);
-  } else if (frequency === 'every_10_days') {
-    base.setDate(base.getDate() + periodIndex * 10);
-  } else if (frequency === 'every_14_days') {
-    base.setDate(base.getDate() + periodIndex * 14);
-  } else if (frequency === 'every_15_days') {
-    base.setDate(base.getDate() + periodIndex * 15);
-  } else if (frequency === 'custom') {
-    base.setDate(base.getDate() + periodIndex * normalizeCustomIntervalDays(customIntervalDays));
-  } else {
-    base.setMonth(base.getMonth() + periodIndex);
+  if (periodIndex <= 0) return startIso;
+  const interval = getFrequencyIntervalDays(frequency, customIntervalDays);
+  if (interval <= 1) {
+    return shiftDaysIso(startIso, periodIndex);
   }
-  const yyyy = base.getFullYear();
-  const mm = String(base.getMonth() + 1).padStart(2, '0');
-  const dd = String(base.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  const firstGap = getFirstInstallmentGapDays(frequency, customIntervalDays);
+  const totalOffsetDays = firstGap + (periodIndex - 1) * interval;
+  return addDaysStandard30Month(startIso, totalOffsetDays);
 }
 
 export function getTodayIso(): string {
@@ -314,6 +375,7 @@ export interface SimulationParams {
   customIntervalDays?: number;
   startDate: string;
   currency?: CurrencyCode;
+  customDueDates?: Record<number, string>;
 }
 
 function computeFlatInstallmentBase(
@@ -351,6 +413,7 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
     frequency,
     customIntervalDays,
     startDate,
+    customDueDates,
   } = params;
   const currency = resolveCurrency(params.currency);
   const cleanPrincipal = Math.max(0, Math.round(principalAmount));
@@ -358,6 +421,14 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
   const periodsPerMonth = getPeriodsPerMonth(frequency, customIntervalDays);
   const periodRate = monthlyInterestRate / 100 / periodsPerMonth;
+
+  const resolveDueDate = (installmentNo: number): string => {
+    const override = customDueDates?.[installmentNo];
+    if (override && /^\d{4}-\d{2}-\d{2}$/.test(override)) {
+      return override;
+    }
+    return addPeriodDate(startDate, installmentNo, frequency, customIntervalDays);
+  };
 
   const rows: InstallmentRow[] = [];
   let balance = cleanPrincipal;
@@ -383,7 +454,7 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
       rows.push({
         installmentNo: k,
-        dueDate: addPeriodDate(startDate, k, frequency, customIntervalDays),
+        dueDate: resolveDueDate(k),
         beginningBalance: balance,
         principalDue,
         interestDue,
@@ -423,7 +494,7 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
 
       rows.push({
         installmentNo: k,
-        dueDate: addPeriodDate(startDate, k, frequency, customIntervalDays),
+        dueDate: resolveDueDate(k),
         beginningBalance: balance,
         principalDue,
         interestDue,

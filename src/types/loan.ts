@@ -1,4 +1,5 @@
 export type InterestMethod = 'flat' | 'reducing';
+export type InterestRateBasis = 'monthly' | 'total_contract';
 export type CurrencyCode = 'LAK' | 'THB' | 'USD';
 export type PaymentFrequency =
   | 'daily'
@@ -9,6 +10,7 @@ export type PaymentFrequency =
   | 'every_14_days'
   | 'every_15_days'
   | 'monthly'
+  | 'every_n_days'
   | 'custom';
 export type LoanStatus = 'active' | 'due_soon' | 'overdue' | 'npl' | 'closed';
 export type PaymentChannel = 'cash' | 'transfer';
@@ -32,6 +34,15 @@ export interface WorkspaceMeta {
   id: string;
   name: string;
   ownerId: string;
+}
+
+export interface AssignedWorkspaceSummary {
+  workspaceId: string;
+  workspaceName: string;
+  memberId: string;
+  role: WorkspaceMemberRole;
+  displayName: string;
+  updatedAt?: string;
 }
 
 export interface StaffOfficer {
@@ -113,11 +124,13 @@ export interface LoanContract {
   purpose: string;
   currency?: CurrencyCode;
   principalAmount: number;
-  monthlyInterestRate: number; // % per month
+  monthlyInterestRate: number; // % per month (or total contract % when interestRateBasis === 'total_contract')
+  interestRateBasis?: InterestRateBasis;
   termCount: number; // number of installments
   interestMethod: InterestMethod;
   frequency: PaymentFrequency;
   customIntervalDays?: number;
+  firstInstallmentDays?: number;
   startDate: string; // YYYY-MM-DD
   createdAt: string;
   createdBy: string;
@@ -238,6 +251,8 @@ export interface PaymentReceipt {
   rebateGiven?: number;
   totalPaid: number;
   remainingPrincipalAfter: number;
+  remainingInterestAfter?: number;
+  remainingTotalAfter?: number;
   remainingInstallmentBalanceAfter?: number;
   isPartialPayment?: boolean;
   excessAppliedNote?: string;
