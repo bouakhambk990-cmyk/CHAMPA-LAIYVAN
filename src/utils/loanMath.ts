@@ -9,6 +9,7 @@ import {
   InstallmentRow,
   InterestDiscountMode,
   InterestMethod,
+  InterestRateBasis,
   LoanContract,
   LoanStatus,
   OfflineQueueItem,
@@ -153,6 +154,7 @@ export const FREQUENCY_LABELS: Record<PaymentFrequency, string> = {
   every_14_days: 'ທຸກໆ 2 ອາທິດ / 2 ງວດຕໍ່ເດືອນ (14 ມື້)',
   every_15_days: 'ທຸກໆ 15 ມື້ / 2 ງວດຕໍ່ເດືອນ',
   monthly: 'ລາຍເດືອນ (1 ງວດຕໍ່ເດືອນ)',
+  every_n_days: 'ກຳນົດເອງ (ທຸກໆ N ມື້)',
   custom: 'ກຳນົດເອງ (Custom ຈຳນວນມື້)',
 };
 
@@ -165,6 +167,7 @@ export const FREQUENCY_SHORT_LABELS: Record<PaymentFrequency, string> = {
   every_14_days: 'ທຸກ 2 ອາທິດ (14 ມື້)',
   every_15_days: 'ທຸກ 15 ມື້',
   monthly: 'ລາຍເດືອນ',
+  every_n_days: 'ທຸກ N ມື້',
   custom: 'ກຳນົດເອງ',
 };
 
@@ -177,6 +180,7 @@ export const PERIODS_PER_MONTH: Record<PaymentFrequency, number> = {
   every_14_days: 2,
   every_15_days: 2,
   monthly: 1,
+  every_n_days: 1,
   custom: 1,
 };
 
@@ -189,7 +193,7 @@ export function getPeriodsPerMonth(
   frequency: PaymentFrequency,
   customIntervalDays?: number
 ): number {
-  if (frequency === 'custom') {
+  if (frequency === 'custom' || frequency === 'every_n_days') {
     return 30 / normalizeCustomIntervalDays(customIntervalDays);
   }
   return PERIODS_PER_MONTH[frequency] ?? 1;
@@ -199,7 +203,7 @@ export function getAutoTermCount(
   frequency: PaymentFrequency,
   customIntervalDays?: number
 ): number {
-  if (frequency === 'custom') {
+  if (frequency === 'custom' || frequency === 'every_n_days') {
     const days = normalizeCustomIntervalDays(customIntervalDays);
     return Math.max(1, Math.min(365, Math.round(30 / days)));
   }
@@ -208,12 +212,32 @@ export function getAutoTermCount(
 
 export function getFrequencyShortLabel(
   frequency: PaymentFrequency,
-  customIntervalDays?: number
+  customIntervalDays?: number,
+  firstInstallmentDays?: number
 ): string {
-  if (frequency === 'custom') {
-    return `ທຸກ ${normalizeCustomIntervalDays(customIntervalDays)} ມື້`;
+  if (frequency === 'custom' || frequency === 'every_n_days') {
+    const days = normalizeCustomIntervalDays(customIntervalDays);
+    if (
+      typeof firstInstallmentDays === 'number' &&
+      Number.isFinite(firstInstallmentDays) &&
+      firstInstallmentDays >= 1 &&
+      firstInstallmentDays !== days
+    ) {
+      return `ທຸກ ${days} ມື້ (ງວດ 1: ${normalizeCustomIntervalDays(firstInstallmentDays)} ມື້)`;
+    }
+    return `ທຸກ ${days} ມື້`;
   }
   return FREQUENCY_SHORT_LABELS[frequency] ?? 'ລາຍເດືອນ';
+}
+
+export function getRateBasisDisplayText(
+  rate: number,
+  basis: InterestRateBasis = 'monthly'
+): string {
+  const safeRate = Number.isFinite(rate) ? rate : 0;
+  return basis === 'total_contract'
+    ? `${safeRate}% ຕໍ່ສັນຍາ`
+    : `${safeRate}% ຕໍ່ເດືອນ`;
 }
 
 export function getMonthlyInstallmentEquivalent(
@@ -257,7 +281,9 @@ export function getFrequencyIntervalDays(
   if (frequency === 'every_10_days') return 10;
   if (frequency === 'every_14_days') return 14;
   if (frequency === 'every_15_days') return 15;
-  if (frequency === 'custom') return normalizeCustomIntervalDays(customIntervalDays);
+  if (frequency === 'custom' || frequency === 'every_n_days') {
+    return normalizeCustomIntervalDays(customIntervalDays);
+  }
   return 30;
 }
 
@@ -880,6 +906,60 @@ export function getRemainingPrincipal(loan: LoanContract): number {
       .reduce((sum, r) => sum + getRowRemainingPrincipal(r), 0),
     currency
   );
+}
+
+export interface LoanRemainingTotals {
+  remainingPrincipal: number;
+  remainingInterest: number;
+  remainingTotal: number;
+}
+
+export function getLoanRemainingTotals(loan: LoanContract): LoanRemainingTotals {
+  const currency = resolveCurrency(loan.currency);
+  const unpaid = loan.schedule.filter((r) => r.status !== 'paid');
+  const remainingPrincipal = roundForCurrency(
+    unpaid.reduce((sum, r) => sum + getRowRemainingPrincipal(r), 0),
+    currency
+  );
+  const remainingInterest = roundForCurrency(
+    unpaid.reduce((sum, r) => sum + getRowRemainingInterest(r), 0),
+    currency
+  );
+  const remainingTotal = roundForCurrency(remainingPrincipal + remainingInterest, currency);
+  return {
+    remainingPrincipal,
+    remainingInterest,
+    remainingTotal,
+  };
+}
+
+export interface ScheduleRunningBalance {
+  remainingPrincipalAfter: number;
+  remainingInterestAfter: number;
+  remainingTotalAfter: number;
+}
+
+export function computeScheduleRunningBalances(
+  schedule: InstallmentRow[]
+): ScheduleRunningBalance[] {
+  let remPrincipal = schedule.reduce(
+    (sum, r) => sum + Math.max(0, Math.round(r.principalDue)),
+    0
+  );
+  let remInterest = schedule.reduce(
+    (sum, r) => sum + Math.max(0, Math.round(r.interestDue)),
+    0
+  );
+
+  return schedule.map((r) => {
+    remPrincipal = Math.max(0, remPrincipal - Math.max(0, Math.round(r.principalDue)));
+    remInterest = Math.max(0, remInterest - Math.max(0, Math.round(r.interestDue)));
+    return {
+      remainingPrincipalAfter: remPrincipal,
+      remainingInterestAfter: remInterest,
+      remainingTotalAfter: remPrincipal + remInterest,
+    };
+  });
 }
 
 export function getTotalRemainingContractPayable(loan: LoanContract, todayIso: string): number {

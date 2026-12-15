@@ -264,6 +264,7 @@ export interface PaymentReceipt {
 
 export interface OfflineQueueItem {
   id: string;
+  workspaceId?: string;
   queuedAt: string;
   type:
     | 'PAYMENT'

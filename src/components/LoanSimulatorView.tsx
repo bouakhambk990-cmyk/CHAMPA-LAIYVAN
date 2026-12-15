@@ -59,6 +59,7 @@ import { TactileIconBadge } from './TactileIconBadge';
 interface LoanSimulatorViewProps {
   currentOfficer: StaffOfficer;
   isOfflineMode: boolean;
+  canCreateLoans?: boolean;
   existingLoans?: LoanContract[];
   onCreateLoan: (loan: LoanContract, recycledFromLoan?: LoanContract) => Promise<void> | void;
 }
@@ -95,6 +96,7 @@ function sanitizeIntText(raw: string): string {
 export function LoanSimulatorView({
   currentOfficer,
   isOfflineMode,
+  canCreateLoans = true,
   existingLoans = [],
   onCreateLoan,
 }: LoanSimulatorViewProps) {
@@ -409,6 +411,13 @@ export function LoanSimulatorView({
 
     setSaveMessage(null);
     setFormError(null);
+
+    if (!canCreateLoans) {
+      setFormError(
+        `ບັນຊີ "${currentOfficer.role}" ສາມາດຈຳລອງຕາຕະລາງ ແລະ ກວດສອບເທົ່ານັ້ນ — ບໍ່ມີສິດສ້າງສັນຍາໃໝ່`
+      );
+      return;
+    }
 
     if (!customerName.trim()) {
       setFormError('ກະລຸນາປ້ອນຊື່ ແລະ ນາມສະກຸນລູກຄ້າ');
@@ -782,6 +791,15 @@ export function LoanSimulatorView({
             <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>ສ້າງສັນຍາໃໝ່</span>
           </button>
+        </div>
+      )}
+
+      {!canCreateLoans && (
+        <div className="flex items-start gap-2.5 p-4 bg-amber-50/90 border border-amber-200/80 rounded-2xl text-xs sm:text-sm text-[#B45309] shadow-sm backdrop-blur-md">
+          <AlertTriangle className="w-4.5 h-4.5 text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            ບັນຊີຂອງທ່ານມີສິດ <strong>{currentOfficer.role}</strong> (ກວດກາ ແລະ ອ່ານຂໍ້ມູນຢ່າງດຽວ) — ທ່ານສາມາດຈຳລອງຕາຕະລາງຜ່ອນຊຳລະໄດ້ ແຕ່ບໍ່ສາມາດບັນທຶກສັນຍາໃໝ່ລົງຖານຂໍ້ມູນໄດ້.
+          </span>
         </div>
       )}
 
@@ -1231,7 +1249,7 @@ export function LoanSimulatorView({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || !canCreateLoans}
               aria-busy={isSaving}
               className={`btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm ${
                 isDuplicateConfirmed && !isSaving
@@ -1243,6 +1261,11 @@ export function LoanSimulatorView({
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   <span>ກຳລັງບັນທຶກ...</span>
+                </>
+              ) : !canCreateLoans ? (
+                <>
+                  <ShieldAlert className="w-4 h-4" aria-hidden="true" />
+                  <span>ກວດກາຢ່າງດຽວ (ບໍ່ມີສິດສ້າງ)</span>
                 </>
               ) : isDuplicateConfirmed ? (
                 <>

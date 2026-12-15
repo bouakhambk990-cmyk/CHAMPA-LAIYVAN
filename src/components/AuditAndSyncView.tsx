@@ -23,6 +23,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
+import { extractWorkspaceIdFromInput } from '../services/firestoreSync';
 import {
   AssignedWorkspaceSummary,
   AuditActionType,
@@ -47,15 +48,18 @@ interface AuditAndSyncViewProps {
     displayName: string | null;
   } | null;
   workspaceId: string;
+  sharedTeamWorkspaceId?: string;
+  isSharedTeamWorkspace?: boolean;
   workspaceOwnerId: string;
   assignedWorkspaces?: AssignedWorkspaceSummary[];
   hasWorkspaceAccess?: boolean;
+  isCheckingWorkspaceAccess?: boolean;
   members: WorkspaceMember[];
   updatingMemberId?: string | null;
   onSignInGoogle: () => void;
   onSignOutGoogle: () => void;
   onUploadLocalToCloud: () => Promise<void>;
-  onJoinWorkspace: (targetWorkspaceId: string) => void;
+  onJoinWorkspace: (targetWorkspaceId: string) => Promise<void> | void;
   onAddMember: (params: {
     displayName: string;
     identifier: string;
@@ -67,9 +71,11 @@ interface AuditAndSyncViewProps {
   ) => Promise<void>;
   onDeleteMember: (member: WorkspaceMember) => void;
   cloudLoansCount: number;
+  localLoansCount?: number;
   isCloudBusy: boolean;
   currentOfficer: StaffOfficer;
   canManage?: boolean;
+  canUploadBackup?: boolean;
   onOpenResetModal: () => void;
   onEditAuditEntry?: (entry: AuditEntry) => void;
   onDeleteAuditEntry?: (entry: AuditEntry) => void;
@@ -113,9 +119,12 @@ export function AuditAndSyncView({
   onSyncNow,
   cloudUser,
   workspaceId,
+  sharedTeamWorkspaceId = 'ws_NaRNQeURmCd7eR1nFw2In0UCRZB2',
+  isSharedTeamWorkspace = true,
   workspaceOwnerId,
   assignedWorkspaces = [],
   hasWorkspaceAccess = true,
+  isCheckingWorkspaceAccess = false,
   members,
   updatingMemberId = null,
   onSignInGoogle,
@@ -126,9 +135,11 @@ export function AuditAndSyncView({
   onUpdateMemberRole,
   onDeleteMember,
   cloudLoansCount,
+  localLoansCount = 0,
   isCloudBusy,
   currentOfficer,
   canManage,
+  canUploadBackup,
   onOpenResetModal,
   onEditAuditEntry,
   onDeleteAuditEntry,
@@ -140,6 +151,8 @@ export function AuditAndSyncView({
   const [copiedId, setCopiedId] = useState<'ws' | 'uid' | 'link' | null>(null);
 
   const [joinWorkspaceInput, setJoinWorkspaceInput] = useState('');
+  const [joinBusy, setJoinBusy] = useState(false);
+  const [joinErrorMsg, setJoinErrorMsg] = useState<string | null>(null);
   const [memberIdentifierInput, setMemberIdentifierInput] = useState('');
   const [memberNameInput, setMemberNameInput] = useState('');
   const [memberRoleInput, setMemberRoleInput] = useState<'manager' | 'reviewer' | 'officer'>('officer');
@@ -170,12 +183,23 @@ export function AuditAndSyncView({
     }
   };
 
-  const handleJoinSubmit = (e: FormEvent) => {
+  const handleJoinSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = joinWorkspaceInput.trim();
-    if (!trimmed) return;
-    onJoinWorkspace(trimmed);
-    setJoinWorkspaceInput('');
+    setJoinErrorMsg(null);
+    const extracted = extractWorkspaceIdFromInput(joinWorkspaceInput);
+    if (!extracted) {
+      setJoinErrorMsg('Workspace ID ຫຼື ລິ້ງເຊີນບໍ່ຖືກຕ້ອງ — ກະລຸນາວາງ Workspace ID (ເຊັ່ນ ws_...) ຫຼື ລິ້ງ ?ws=... ທີ່ໄດ້ຮັບຈາກ Admin');
+      return;
+    }
+    setJoinBusy(true);
+    try {
+      await onJoinWorkspace(extracted);
+      setJoinWorkspaceInput('');
+    } catch (err) {
+      setJoinErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setJoinBusy(false);
+    }
   };
 
   const handleAddMemberSubmit = async (e: FormEvent) => {
@@ -205,6 +229,7 @@ export function AuditAndSyncView({
   };
 
   const isAdminManager = canManage ?? currentOfficer.roleCode === 'manager';
+  const allowBackupUpload = canUploadBackup ?? isAdminManager;
   const inviteLink =
     typeof window !== 'undefined' && workspaceId
       ? `${window.location.origin}${window.location.pathname}?ws=${encodeURIComponent(workspaceId)}`
@@ -216,7 +241,7 @@ export function AuditAndSyncView({
         <div>
           <p className="editorial-kicker text-[#B45309]">ລະບົບ ແລະ ຄວາມປອດໄພ</p>
           <h1 className="text-xl sm:text-2xl font-bold text-[#18181B] tracking-tight mt-0.5">
-            Cloud, ຜູ້ໃຊ້ & ປະຫວັດ
+            Cloud Sync, ທີມງານ & ປະຫວັດ
           </h1>
         </div>
 
@@ -246,7 +271,7 @@ export function AuditAndSyncView({
         )}
       </div>
 
-      {/* Cloud Multi-Device Database Panel */}
+      {/* Cloud Multi-Device Shared Team Pool Panel */}
       <ScrollReveal as="section" className="glass-surface rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -258,12 +283,12 @@ export function AuditAndSyncView({
             />
             <div>
               <h2 className="text-base font-semibold text-[#18181B]">
-                ບັນຊີ Google & ຖານຂໍ້ມູນ Cloud
+                ບັນຊີ Google & ຖານຂໍ້ມູນ Cloud (Shared Team Pool)
               </h2>
               <p className="text-xs text-[#4B5563] mt-0.5">
                 {cloudUser
                   ? `${cloudUser.displayName || cloudUser.email} (${cloudUser.email || cloudUser.uid}) · ${currentOfficer.role}`
-                  : 'ບັນຊີ Google ທຳອິດທີ່ສ້າງ Workspace ຈະເປັນ Admin ສູງສຸດ'}
+                  : 'ເຂົ້າສູ່ລະບົບດ້ວຍ Google ເພື່ອເຊື່ອມຕໍ່ Shared Team Pool ກາງຂອງທີມງານອັດຕະໂນມັດ'}
               </p>
             </div>
           </div>
@@ -271,15 +296,18 @@ export function AuditAndSyncView({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {cloudUser ? (
               <>
-                <button
-                  type="button"
-                  onClick={onUploadLocalToCloud}
-                  disabled={isCloudBusy}
-                  className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm"
-                >
-                  <UploadCloud className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
-                  <span>ສຳຮອງຂໍ້ມູນຂຶ້ນ Cloud</span>
-                </button>
+                {allowBackupUpload && localLoansCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onUploadLocalToCloud}
+                    disabled={isCloudBusy}
+                    title="ເພີ່ມສັນຍາໃນເຄື່ອງທີ່ຍັງບໍ່ມີຂຶ້ນ Cloud (ບໍ່ທັບຂໍ້ມູນທີ່ມີໃນ Cloud)"
+                    className="btn-tactile min-h-[44px] px-4 py-2 text-xs font-semibold rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shadow-sm"
+                  >
+                    <UploadCloud className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
+                    <span>ສຳຮອງສັນຍາໃໝ່ ({localLoansCount}) ຂຶ້ນ Cloud</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onSignOutGoogle}
@@ -303,20 +331,34 @@ export function AuditAndSyncView({
         </div>
 
         {cloudUser && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-zinc-200/70">
-            {/* Workspace & Device Info */}
-            <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#18181B]">
-                  Workspace ID
-                </span>
+          <div className="space-y-3 pt-3 border-t border-zinc-200/70">
+            {/* Shared Pool Status Card */}
+            <div className="bg-white/60 border border-white/90 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${
+                      isSharedTeamWorkspace ? 'text-[#059669]' : 'text-[#D97706]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-semibold text-[#18181B]">
+                    {isSharedTeamWorkspace
+                      ? 'ເຊື່ອມຕໍ່ Shared Team Pool ກາງອັດຕະໂນມັດແລ້ວ'
+                      : 'ກຳລັງເຊື່ອມຕໍ່ Workspace ສະເພາະ'}
+                  </span>
+                </div>
                 <span className="text-xs font-num text-[#B45309] font-semibold tabular-nums">
                   {cloudLoansCount} ສັນຍາໃນ Cloud
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <code className="flex-1 px-3 py-2 bg-white/85 border border-white/90 rounded-xl text-xs font-num text-[#18181B] truncate">
+              <p className="text-xs text-[#4B5563] leading-relaxed">
+                ທຸກອຸປະກອນທີ່ເຂົ້າສູ່ລະບົບດ້ວຍ Google ສາມາດເຂົ້າເບິ່ງສັນຍາ, ສ້າງສັນຍາ, ກົດຮັບເງິນ ແລະ ປິດບັນຊີໃນກອງຂໍ້ມູນທີມໄດ້ທັນທີ ໂດຍລະບົບຈະບັນທຶກຊື່ ແລະ ອີເມວຂອງຜູ້ດຳເນີນການໄວ້ໃນປະຫວັດທຸກລາຍການ.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="flex-1 min-w-[200px] px-3 py-2 bg-white/85 border border-white/90 rounded-xl text-xs font-num text-[#18181B] truncate">
                   {workspaceId}
                 </code>
                 <button
@@ -332,7 +374,7 @@ export function AuditAndSyncView({
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5 text-[#4B5563]" aria-hidden="true" />
-                      <span>ສຳເນົາ</span>
+                      <span>ສຳເນົາ Pool ID</span>
                     </>
                   )}
                 </button>
@@ -340,7 +382,7 @@ export function AuditAndSyncView({
                   <button
                     type="button"
                     onClick={() => handleCopy(inviteLink, 'link')}
-                    title="ສຳເນົາລິ້ງເຊີນເຂົ້າ Workspace"
+                    title="ສຳເນົາລິ້ງແຊໃຫ້ທີມງານ"
                     className="btn-tactile min-h-[44px] px-3.5 py-1.5 bg-amber-50/90 border border-amber-200/80 hover:bg-amber-100/90 rounded-full text-xs font-medium text-[#B45309] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     {copiedId === 'link' ? (
@@ -351,16 +393,25 @@ export function AuditAndSyncView({
                     ) : (
                       <>
                         <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>ລິ້ງເຊີນ</span>
+                        <span>ສຳເນົາລິ້ງທີມ</span>
                       </>
                     )}
+                  </button>
+                )}
+                {!isSharedTeamWorkspace && (
+                  <button
+                    type="button"
+                    onClick={() => onJoinWorkspace(sharedTeamWorkspaceId)}
+                    className="btn-tactile min-h-[44px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white rounded-full text-xs font-semibold shrink-0 cursor-pointer shadow-sm"
+                  >
+                    ກັບຄືນ Shared Team Pool ກາງ
                   </button>
                 )}
               </div>
 
               <div className="flex items-center justify-between gap-2 text-[11px] text-[#4B5563]">
                 <span className="truncate">
-                  Google UID: <span className="font-num text-[#18181B]">{cloudUser.uid}</span>
+                  Google UID ຂອງທ່ານ: <span className="font-num text-[#18181B]">{cloudUser.uid}</span>
                 </span>
                 <button
                   type="button"
@@ -372,127 +423,112 @@ export function AuditAndSyncView({
               </div>
             </div>
 
-            {/* Join Another Workspace */}
-            <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-2.5 flex flex-col justify-between">
-              <div>
-                <div className="text-xs font-semibold text-[#18181B]">
-                  ເຂົ້າຮ່ວມ Workspace ອື່ນ
-                </div>
-                <p className="text-[11px] text-[#4B5563] mt-0.5">
-                  ວາງ Workspace ID ຈາກ Admin ເພື່ອຊິ້ງຂໍ້ມູນຮ່ວມກັນ
-                </p>
-              </div>
+            {/* Collapsible Advanced Switcher */}
+            <details className="bg-white/45 border border-white/80 rounded-2xl p-3.5 group">
+              <summary className="text-xs font-semibold text-[#4B5563] hover:text-[#18181B] cursor-pointer select-none list-none flex items-center justify-between gap-2">
+                <span>ຕັ້ງຄ່າຂັ້ນສູງ: ເຊື່ອມຕໍ່ Workspace ອື່ນ (ຖ້າມີ)</span>
+                <span className="text-[11px] font-normal text-[#6B7280] group-open:hidden">
+                  ກົດເພື່ອຂະຫຍາຍ
+                </span>
+              </summary>
+              <div className="mt-3 pt-3 border-t border-zinc-200/60 space-y-3">
+                <form onSubmit={handleJoinSubmit} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={joinWorkspaceInput}
+                    onChange={(e) => {
+                      setJoinWorkspaceInput(e.target.value);
+                      if (joinErrorMsg) setJoinErrorMsg(null);
+                    }}
+                    placeholder="ວາງ Workspace ID (ເຊັ່ນ ws_...) ຫຼື ລິ້ງ ?ws=..."
+                    className="flex-1 min-w-0 px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/85 border border-white/90 text-[#18181B] rounded-full placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={joinBusy}
+                    className="btn-tactile min-h-[44px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white text-xs font-medium rounded-full inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer shadow-sm"
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
+                    <span>{joinBusy ? 'ກຳລັງກວດສອບ...' : 'ເຊື່ອມຕໍ່'}</span>
+                  </button>
+                </form>
+                {joinErrorMsg && (
+                  <p className="text-[11px] text-[#DC2626] font-medium">{joinErrorMsg}</p>
+                )}
 
-              <form onSubmit={handleJoinSubmit} className="flex gap-2">
-                <input
-                  type="text"
-                  value={joinWorkspaceInput}
-                  onChange={(e) => setJoinWorkspaceInput(e.target.value)}
-                  placeholder="Workspace ID..."
-                  className="flex-1 min-w-0 px-3.5 py-2 min-h-[44px] text-xs font-num bg-white/85 border border-white/90 text-[#18181B] rounded-full placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
-                />
-                <button
-                  type="submit"
-                  className="btn-tactile min-h-[44px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-sm"
-                >
-                  <Link2 className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
-                  <span>ເຊື່ອມຕໍ່</span>
-                </button>
-              </form>
-            </div>
+                {assignedWorkspaces.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {assignedWorkspaces.map((ws) => {
+                      const isCurrent = ws.workspaceId === workspaceId;
+                      return (
+                        <div
+                          key={ws.workspaceId}
+                          className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+                            isCurrent
+                              ? 'bg-emerald-50/85 border-emerald-200/80'
+                              : 'bg-white/80 border-white/90'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-xs font-bold text-[#18181B] truncate">
+                              {ws.workspaceName}
+                            </div>
+                            <div className="text-[11px] font-medium text-[#B45309] truncate">
+                              ສິດ: {ROLE_LABELS[ws.role]}
+                            </div>
+                            <div className="text-[10px] font-num text-[#6B7280] truncate">
+                              {ws.workspaceId}
+                            </div>
+                          </div>
+                          {isCurrent ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] shrink-0">
+                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>ກຳລັງໃຊ້</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onJoinWorkspace(ws.workspaceId)}
+                              className="btn-tactile min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium shrink-0 cursor-pointer"
+                            >
+                              ເຂົ້າໃຊ້ງານ
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
         )}
 
-        {cloudUser && !hasWorkspaceAccess && (
+        {cloudUser && !isSharedTeamWorkspace && !isCheckingWorkspaceAccess && !hasWorkspaceAccess && (
           <div className="rounded-2xl bg-red-50/90 border border-red-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#B91C1C]">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-0.5">
                 <div className="font-semibold">
-                  ບັນຊີຂອງທ່ານຍັງບໍ່ມີສິດເຂົ້າເຖິງ Workspace ({workspaceId})
+                  Workspace ({workspaceId}) ຍັງບໍ່ໄດ້ເປີດສິດໃຫ້ບັນຊີນີ້
                 </div>
                 <p>
-                  ກະລຸນາແຈ້ງ Admin ສູງສຸດເພີ່ມອີເມວ {cloudUser.email || cloudUser.uid} ຫຼື ເລືອກ Workspace ທີ່ໄດ້ຮັບສິດດ້ານລຸ່ມ.
+                  ກົດປຸ່ມດ້ານຂວາເພື່ອກັບຄືນ Shared Team Pool ກາງ ({sharedTeamWorkspaceId}) ທີ່ໃຊ້ງານໄດ້ທັນທີ.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => onJoinWorkspace(`ws_${cloudUser.uid}`)}
+              onClick={() => onJoinWorkspace(sharedTeamWorkspaceId)}
               className="btn-tactile min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#18181B] text-white text-xs font-medium shrink-0 cursor-pointer"
             >
-              ກັບຄືນ Workspace ສ່ວນຕົວ
+              ກັບຄືນ Shared Team Pool ກາງ
             </button>
-          </div>
-        )}
-
-        {cloudUser && assignedWorkspaces.length > 0 && (
-          <div className="bg-white/55 border border-white/85 rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-semibold text-[#18181B]">
-                  Workspace ທີ່ໄດ້ຮັບສິດອັດຕະໂນມັດ
-                </div>
-                <p className="text-[11px] text-[#4B5563]">
-                  ສິດທີ່ Admin ສູງສຸດກຳນົດໃຫ້ບັນຊີນີ້ຈະຊິ້ງທັນທີໂດຍບໍ່ຕ້ອງໃສ່ລະຫັດຊ້ຳ
-                </p>
-              </div>
-              {workspaceId !== `ws_${cloudUser.uid}` && (
-                <button
-                  type="button"
-                  onClick={() => onJoinWorkspace(`ws_${cloudUser.uid}`)}
-                  className="text-xs font-medium text-[#4B5563] hover:text-[#18181B] hover:underline cursor-pointer"
-                >
-                  ສະຫຼັບໄປ Workspace ສ່ວນຕົວ
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {assignedWorkspaces.map((ws) => {
-                const isCurrent = ws.workspaceId === workspaceId;
-                return (
-                  <div
-                    key={ws.workspaceId}
-                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
-                      isCurrent
-                        ? 'bg-emerald-50/85 border-emerald-200/80'
-                        : 'bg-white/80 border-white/90'
-                    }`}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-[#18181B] truncate">
-                        {ws.workspaceName}
-                      </div>
-                      <div className="text-[11px] font-medium text-[#B45309] truncate">
-                        ສິດ: {ROLE_LABELS[ws.role]}
-                      </div>
-                      <div className="text-[10px] font-num text-[#6B7280] truncate">
-                        {ws.workspaceId}
-                      </div>
-                    </div>
-                    {isCurrent ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>ກຳລັງໃຊ້</span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onJoinWorkspace(ws.workspaceId)}
-                        className="btn-tactile min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium shrink-0 cursor-pointer"
-                      >
-                        ເຂົ້າໃຊ້ງານ
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
       </ScrollReveal>
 
-      {/* User & Role Management Panel (Admin / Manager Only) */}
+      {/* Optional Manager Role Assignment Panel (Admin / Manager Only) */}
       {cloudUser && isAdminManager && (
         <ScrollReveal as="section" delayMs={60} className="glass-surface rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -500,16 +536,16 @@ export function AuditAndSyncView({
               <TactileIconBadge icon={Users} tone="amber" size="md" rounded="2xl" />
               <div>
                 <h2 className="text-base font-semibold text-[#18181B]">
-                  ຈັດການຜູ້ໃຊ້ & ສິດການເຂົ້າເຖິງ
+                  ທີມງານ & ການມອບໝາຍສິດຈັດການ (ເສີມ)
                 </h2>
                 <p className="text-xs text-[#4B5563] mt-0.5">
-                  ເພີ່ມຜູ້ໃຊ້ໃໝ່ດ້ວຍອີເມວ Google ຫຼື Google UID
+                  ໃນ Shared Team Pool ທຸກຄົນທີ່ລັອກອິນ Google ສາມາດສ້າງສັນຍາ ແລະ ຮັບຊຳລະໄດ້ທັນທີ; Admin ສາມາດຕັ້ງຜູ້ຈັດການເພີ່ມເຕີມໄດ້ທີ່ນີ້
                 </p>
               </div>
             </div>
 
             <div className="text-xs font-semibold text-[#B45309] whitespace-nowrap self-start sm:self-center">
-              ທັງໝົດ <span className="font-num tabular-nums">{members.length}</span> ບັນຊີ
+              ລາຍຊື່ບົດບາດ <span className="font-num tabular-nums">{members.length}</span> ບັນຊີ
             </div>
           </div>
 

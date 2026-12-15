@@ -195,12 +195,136 @@ function cleanWorkspaceLabel(name?: string): string {
   return clampString(name || 'ຈຳປາ ລາຍວັນ', 100) || 'ຈຳປາ ລາຍວັນ';
 }
 
+export function normalizeEmailInput(raw: string): string {
+  return raw.trim().replace(/\s+/g, '').toLowerCase();
+}
+
+export function extractWorkspaceIdFromInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const wsMatch = trimmed.match(/[?&]ws=([a-zA-Z0-9_-]{1,128})/i);
+  if (wsMatch?.[1]) {
+    return wsMatch[1];
+  }
+
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      const parsed = new URL(trimmed);
+      const fromQuery = parsed.searchParams.get('ws')?.trim();
+      if (fromQuery && /^[a-zA-Z0-9_-]{1,128}$/.test(fromQuery)) {
+        return fromQuery;
+      }
+      return null;
+    }
+  } catch {
+    // ignore URL parse error
+  }
+
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(trimmed) ? trimmed : null;
+}
+
 function isValidEmailAddress(email: string): boolean {
   return (
     email.length >= 3 &&
     email.length <= 128 &&
     /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email) &&
     !email.includes('..')
+  );
+}
+
+const SUPER_ADMIN_EMAIL = 'bouakham.bk990@gmail.com';
+export const SHARED_TEAM_WORKSPACE_ID = 'ws_NaRNQeURmCd7eR1nFw2In0UCRZB2';
+
+export async function checkUserHasWorkspaceAccess(
+  workspaceId: string,
+  user: { uid: string; email: string | null }
+): Promise<boolean> {
+  if (!workspaceId || !/^[a-zA-Z0-9_-]{1,128}$/.test(workspaceId)) return false;
+  if (!user.uid) return false;
+  if (workspaceId === SHARED_TEAM_WORKSPACE_ID) return true;
+  if (workspaceId === `ws_${user.uid}`) return true;
+
+  const cleanEmail = user.email ? normalizeEmailInput(user.email) : '';
+  if (cleanEmail === SUPER_ADMIN_EMAIL) return true;
+
+  const checks: Array<Promise<boolean>> = [
+    getDoc(doc(db, 'workspaces', workspaceId, 'members', user.uid))
+      .then((s) => s.exists())
+      .catch(() => false),
+    getDoc(doc(db, 'userMemberships', user.uid, 'workspaces', workspaceId))
+      .then((s) => s.exists())
+      .catch(() => false),
+    getDoc(doc(db, 'workspaces', workspaceId))
+      .then((s) => s.exists() && s.data()?.ownerId === user.uid)
+      .catch(() => false),
+  ];
+
+  if (cleanEmail && isValidEmailAddress(cleanEmail)) {
+    checks.push(
+      getDoc(doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail))
+        .then((s) => s.exists())
+        .catch(() => false),
+      getDoc(doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId))
+        .then((s) => s.exists())
+        .catch(() => false)
+    );
+  }
+
+  const results = await Promise.all(checks);
+  return results.some(Boolean);
+}
+
+export async function resolveWorkspaceJoinTarget(
+  rawInput: string,
+  user?: { uid: string; email: string | null } | null
+): Promise<{ workspaceId: string; normalizedFromRawUid: boolean }> {
+  const extracted = extractWorkspaceIdFromInput(rawInput);
+  if (!extracted) {
+    throw new Error(
+      'Workspace ID ຫຼື ລິ້ງເຊີນບໍ່ຖືກຕ້ອງ — ກະລຸນາວາງ Workspace ID (ເຊັ່ນ ws_...) ຫຼື ລິ້ງ ?ws=... ຈາກ Admin'
+    );
+  }
+
+  if (!user) {
+    return { workspaceId: extracted, normalizedFromRawUid: false };
+  }
+
+  if (
+    extracted === SHARED_TEAM_WORKSPACE_ID ||
+    `ws_${extracted}` === SHARED_TEAM_WORKSPACE_ID
+  ) {
+    return {
+      workspaceId: SHARED_TEAM_WORKSPACE_ID,
+      normalizedFromRawUid: extracted !== SHARED_TEAM_WORKSPACE_ID,
+    };
+  }
+
+  if (extracted === user.uid || extracted === `ws_${user.uid}`) {
+    return {
+      workspaceId: `ws_${user.uid}`,
+      normalizedFromRawUid: extracted === user.uid,
+    };
+  }
+
+  const candidates = extracted.startsWith('ws_')
+    ? [extracted]
+    : [`ws_${extracted}`, extracted];
+
+  for (const candidate of candidates) {
+    const hasAccess = await checkUserHasWorkspaceAccess(candidate, user);
+    if (hasAccess) {
+      return {
+        workspaceId: candidate,
+        normalizedFromRawUid: !extracted.startsWith('ws_') && candidate === `ws_${extracted}`,
+      };
+    }
+  }
+
+  throw new Error(
+    extracted.startsWith('ws_')
+      ? `ບັນຊີ ${user.email || user.uid} ຍັງບໍ່ມີສິດເຂົ້າເຖິງ Workspace (${extracted}) — ກະລຸນາແຈ້ງ Admin ເພີ່ມອີເມວຂອງທ່ານກ່ອນ`
+      : `ບໍ່ພົບສິດເຂົ້າເຖິງສຳລັບ "${extracted}" (ຫຼື "ws_${extracted}") — ກະລຸນາໃຊ້ Workspace ID ທີ່ຂຶ້ນຕົ້ນດ້ວຍ ws_ ຫຼື ແຈ້ງ Admin ເພີ່ມສິດໃຫ້ກ່ອນ`
   );
 }
 
@@ -213,8 +337,9 @@ export function subscribeMyMembershipRole(
   let uidRole: WorkspaceMemberRole | null = null;
   let emailRole: WorkspaceMemberRole | null = null;
   let uidDone = false;
-  const cleanEmail = email?.trim().toLowerCase() ?? '';
-  let emailDone = !cleanEmail;
+  const cleanEmail = email ? normalizeEmailInput(email) : '';
+  const hasValidEmail = Boolean(cleanEmail && isValidEmailAddress(cleanEmail));
+  let emailDone = !hasValidEmail;
 
   const emit = () => {
     onRole(uidRole ?? emailRole ?? null, uidDone && emailDone);
@@ -235,7 +360,7 @@ export function subscribeMyMembershipRole(
   );
 
   let unsubEmail: (() => void) | undefined;
-  if (cleanEmail) {
+  if (hasValidEmail) {
     unsubEmail = onSnapshot(
       doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail),
       (snap) => {
@@ -255,6 +380,112 @@ export function subscribeMyMembershipRole(
     unsubUid();
     if (unsubEmail) unsubEmail();
   };
+}
+
+export async function claimWorkspaceMembershipOnSignIn(
+  workspaceId: string,
+  user: { uid: string; email: string | null; displayName: string | null },
+  workspaceName?: string
+): Promise<void> {
+  if (!workspaceId || !user.uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(user.uid)) return;
+  const wsName = cleanWorkspaceLabel(workspaceName);
+  const cleanEmail = user.email ? normalizeEmailInput(user.email) : '';
+  const hasValidEmail = Boolean(cleanEmail && isValidEmailAddress(cleanEmail));
+
+  try {
+    if (hasValidEmail) {
+      const inviteSnap = await getDoc(
+        doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail)
+      );
+      if (inviteSnap.exists()) {
+        const inviteData = inviteSnap.data();
+        const memberId = typeof inviteData.memberId === 'string' ? inviteData.memberId : '';
+        const role = (inviteData.role as WorkspaceMemberRole) ?? 'officer';
+        const displayName =
+          clampString(
+            String(inviteData.displayName || user.displayName || cleanEmail || 'ຜູ້ໃຊ້ງານ'),
+            120
+          ) || 'ຜູ້ໃຊ້ງານ';
+
+        if (memberId && /^[a-zA-Z0-9_-]+$/.test(memberId)) {
+          const memberRef = doc(db, 'workspaces', workspaceId, 'members', memberId);
+          try {
+            const memberSnap = await getDoc(memberRef);
+            if (memberSnap.exists() && memberSnap.data()?.uid !== user.uid) {
+              await updateDoc(memberRef, {
+                uid: user.uid,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // ignore non-critical self-link error
+          }
+
+          const userMembershipRef = doc(
+            db,
+            'userMemberships',
+            user.uid,
+            'workspaces',
+            workspaceId
+          );
+          try {
+            const umSnap = await getDoc(userMembershipRef);
+            if (!umSnap.exists()) {
+              await setDoc(userMembershipRef, {
+                workspaceId,
+                workspaceName: wsName,
+                memberId,
+                role,
+                displayName,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // ignore non-critical membership index backfill error
+          }
+        }
+      }
+    }
+
+    const uidMemberRef = doc(db, 'workspaces', workspaceId, 'members', user.uid);
+    const uidMemberSnap = await getDoc(uidMemberRef);
+    if (uidMemberSnap.exists()) {
+      const data = uidMemberSnap.data();
+      if (hasValidEmail && !data.email) {
+        try {
+          await updateDoc(uidMemberRef, {
+            email: cleanEmail,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // ignore if email already present
+        }
+      }
+
+      const userMembershipRef = doc(db, 'userMemberships', user.uid, 'workspaces', workspaceId);
+      try {
+        const umSnap = await getDoc(userMembershipRef);
+        if (!umSnap.exists()) {
+          await setDoc(userMembershipRef, {
+            workspaceId,
+            workspaceName: wsName,
+            memberId: user.uid,
+            role: (data.role as WorkspaceMemberRole) ?? 'officer',
+            displayName:
+              clampString(String(data.displayName || user.displayName || cleanEmail || 'ຜູ້ໃຊ້ງານ'), 120) ||
+              'ຜູ້ໃຊ້ງານ',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // non-fatal best-effort membership claim
+  }
 }
 
 export function subscribeMyAssignedWorkspaces(
@@ -314,7 +545,7 @@ export function subscribeMyAssignedWorkspaces(
   );
 
   let unsubEmail: (() => void) | undefined;
-  const cleanEmail = email?.trim().toLowerCase() ?? '';
+  const cleanEmail = email ? normalizeEmailInput(email) : '';
   if (cleanEmail && isValidEmailAddress(cleanEmail)) {
     unsubEmail = onSnapshot(
       query(collection(db, 'userInvites', cleanEmail, 'workspaces'), limit(20)),
@@ -353,22 +584,32 @@ export async function addWorkspaceMember(
   if (!cleanName) {
     throw new Error('ກະລຸນາປ້ອນຊື່ຜູ້ໃຊ້ງານ');
   }
+  if (!rawIdentifier) {
+    throw new Error('ກະລຸນາປ້ອນອີເມວ Google ຫຼື Google UID');
+  }
 
   const isEmail = rawIdentifier.includes('@');
   const batch = writeBatch(db);
 
   if (isEmail) {
-    const cleanEmail = rawIdentifier.toLowerCase();
+    const cleanEmail = normalizeEmailInput(rawIdentifier);
     if (!isValidEmailAddress(cleanEmail)) {
-      throw new Error('ຮູບແບບອີເມວບໍ່ຖືກຕ້ອງ');
+      throw new Error('ຮູບແບບອີເມວ Google ບໍ່ຖືກຕ້ອງ (ຕົວຢ່າງ: staff@gmail.com)');
     }
 
     const path = `workspaces/${workspaceId}/emailInvites/${cleanEmail}`;
     try {
-      const existingSnap = await getDocs(
-        query(collection(db, 'workspaces', workspaceId, 'members'), where('email', '==', cleanEmail))
+      const membersSnap = await getDocs(
+        query(collection(db, 'workspaces', workspaceId, 'members'), limit(100))
       );
-      const existingDoc = existingSnap.docs[0];
+      const existingDoc = membersSnap.docs.find((d) => {
+        const rawEmail = d.data()?.email;
+        return typeof rawEmail === 'string' && normalizeEmailInput(rawEmail) === cleanEmail;
+      });
+      if (existingDoc?.data()?.role === 'owner') {
+        throw new Error('ບັນຊີນີ້ເປັນ Admin ສູງສຸດ (Owner) ຂອງ Workspace ນີ້ຢູ່ແລ້ວ');
+      }
+
       const memberId = existingDoc ? existingDoc.id : `MBR-${Date.now()}`;
       const memberRef = doc(db, 'workspaces', workspaceId, 'members', memberId);
 
@@ -456,19 +697,35 @@ export async function addWorkspaceMember(
 
       await batch.commit();
     } catch (error) {
+      if (error instanceof Error && error.message.includes('Owner')) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.WRITE, path);
     }
   } else {
+    if (/\s/.test(rawIdentifier)) {
+      throw new Error('Google UID ບໍ່ສາມາດມີຊ່ອງວ່າງໄດ້ — ກະລຸນາກວດສອບໃຫ້ຖືກຕ້ອງ');
+    }
     const cleanUid = clampString(rawIdentifier, 128);
-    if (!cleanUid || !/^[a-zA-Z0-9_-]+$/.test(cleanUid)) {
+    if (!cleanUid || !/^[a-zA-Z0-9_-]{4,128}$/.test(cleanUid)) {
       throw new Error('ກະລຸນາປ້ອນອີເມວ Google ຫຼື Google UID ທີ່ຖືກຕ້ອງ');
     }
 
     const path = `workspaces/${workspaceId}/members/${cleanUid}`;
     try {
-      const memberRef = doc(db, 'workspaces', workspaceId, 'members', cleanUid);
-      const memberSnap = await getDoc(memberRef);
-      if (memberSnap.exists()) {
+      const membersSnap = await getDocs(
+        query(collection(db, 'workspaces', workspaceId, 'members'), limit(100))
+      );
+      const existingDoc = membersSnap.docs.find(
+        (d) => d.id === cleanUid || d.data()?.uid === cleanUid
+      );
+      if (existingDoc?.data()?.role === 'owner') {
+        throw new Error('ບັນຊີນີ້ເປັນ Admin ສູງສຸດ (Owner) ຂອງ Workspace ນີ້ຢູ່ແລ້ວ');
+      }
+
+      const targetMemberId = existingDoc ? existingDoc.id : cleanUid;
+      const memberRef = doc(db, 'workspaces', workspaceId, 'members', targetMemberId);
+      if (existingDoc) {
         batch.update(memberRef, {
           uid: cleanUid,
           role: params.role,
@@ -486,6 +743,32 @@ export async function addWorkspaceMember(
         });
       }
 
+      const existingEmailRaw = existingDoc?.data()?.email;
+      if (typeof existingEmailRaw === 'string') {
+        const cleanExistingEmail = normalizeEmailInput(existingEmailRaw);
+        if (isValidEmailAddress(cleanExistingEmail)) {
+          const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanExistingEmail);
+          const inviteSnap = await getDoc(inviteRef);
+          if (inviteSnap.exists()) {
+            batch.update(inviteRef, {
+              role: params.role,
+              displayName: cleanName,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const userInviteRef = doc(db, 'userInvites', cleanExistingEmail, 'workspaces', workspaceId);
+          const userInviteSnap = await getDoc(userInviteRef);
+          if (userInviteSnap.exists()) {
+            batch.update(userInviteRef, {
+              role: params.role,
+              displayName: cleanName,
+              workspaceName: wsName,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+
       const userMemberRef = doc(db, 'userMemberships', cleanUid, 'workspaces', workspaceId);
       const userMemberSnap = await getDoc(userMemberRef);
       if (userMemberSnap.exists()) {
@@ -499,7 +782,7 @@ export async function addWorkspaceMember(
         batch.set(userMemberRef, {
           workspaceId,
           workspaceName: wsName,
-          memberId: cleanUid,
+          memberId: targetMemberId,
           role: params.role,
           displayName: cleanName,
           createdAt: serverTimestamp(),
@@ -509,6 +792,9 @@ export async function addWorkspaceMember(
 
       await batch.commit();
     } catch (error) {
+      if (error instanceof Error && error.message.includes('Owner')) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.WRITE, path);
     }
   }
@@ -532,7 +818,7 @@ export async function updateWorkspaceMemberRole(
     });
 
     if (member.email) {
-      const cleanEmail = member.email.trim().toLowerCase();
+      const cleanEmail = normalizeEmailInput(member.email);
       if (isValidEmailAddress(cleanEmail)) {
         const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail);
         const inviteSnap = await getDoc(inviteRef);
@@ -615,7 +901,7 @@ export async function removeWorkspaceMember(
     const batch = writeBatch(db);
     batch.delete(doc(db, 'workspaces', workspaceId, 'members', member.id));
     if (member.email) {
-      const cleanEmail = member.email.trim().toLowerCase();
+      const cleanEmail = normalizeEmailInput(member.email);
       if (isValidEmailAddress(cleanEmail)) {
         batch.delete(doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail));
         batch.delete(doc(db, 'userInvites', cleanEmail, 'workspaces', workspaceId));
@@ -643,7 +929,7 @@ export async function syncExistingWorkspaceMembersAccess(
     const cleanName = clampString(member.displayName, 120) || 'ຜູ້ໃຊ້ງານ';
 
     if (member.email) {
-      const cleanEmail = member.email.trim().toLowerCase();
+      const cleanEmail = normalizeEmailInput(member.email);
       if (isValidEmailAddress(cleanEmail)) {
         const inviteRef = doc(db, 'workspaces', workspaceId, 'emailInvites', cleanEmail);
         const inviteSnap = await getDoc(inviteRef);
@@ -1103,6 +1389,9 @@ export async function updateCloudLoan(
   loan: LoanContract,
   fullEdit = false
 ): Promise<void> {
+  if (!workspaceId || !/^[a-zA-Z0-9_-]{1,128}$/.test(workspaceId)) {
+    throw new Error('Workspace ID ບໍ່ຖືກຕ້ອງ — ກະລຸນາເຊື່ອມຕໍ່ Workspace ໃໝ່ອີກຄັ້ງ');
+  }
   const docKey = getLoanDocKey(loan);
   const path = `workspaces/${workspaceId}/loans/${docKey}`;
   const ref = doc(db, 'workspaces', workspaceId, 'loans', docKey);
@@ -1322,6 +1611,8 @@ export async function restoreCloudLoan(
 export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEntry): Promise<void> {
   const auditDocId = entry.firestoreDocId?.trim() || entry.id;
   const path = `workspaces/${workspaceId}/auditLogs/${auditDocId}`;
+  const hasValidAmount =
+    typeof entry.amount === 'number' && Number.isFinite(entry.amount) && entry.amount >= 0;
   try {
     await updateDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditDocId), {
       customerName: clampString(entry.customerName, 150),
@@ -1329,7 +1620,7 @@ export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEnt
       officerName: clampString(entry.officerName, 120),
       officerRole: clampString(entry.officerRole, 120),
       currency: resolveCurrency(entry.currency),
-      amount: typeof entry.amount === 'number' ? entry.amount : deleteField(),
+      amount: hasValidAmount ? entry.amount : deleteField(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1359,7 +1650,7 @@ function serializeAuditForCreate(entry: AuditEntry, ownerId: string) {
     currency: resolveCurrency(entry.currency),
     createdAt: serverTimestamp(),
   };
-  if (typeof entry.amount === 'number') {
+  if (typeof entry.amount === 'number' && Number.isFinite(entry.amount) && entry.amount >= 0) {
     payload.amount = entry.amount;
   }
   if (entry.verifiedMethod) {
@@ -1387,12 +1678,34 @@ export async function createCloudAuditEntry(
   }
 }
 
+export type CloudUploadMode = 'merge_missing' | 'overwrite_all';
+
+export interface CloudUploadResult {
+  uploadedLoans: number;
+  updatedLoans: number;
+  skippedExistingLoans: number;
+  uploadedAudits: number;
+}
+
 export async function uploadLocalPortfolioToCloud(
   workspaceId: string,
   ownerId: string,
   loans: LoanContract[],
-  auditLogs: AuditEntry[]
-): Promise<void> {
+  auditLogs: AuditEntry[],
+  mode: CloudUploadMode = 'merge_missing'
+): Promise<CloudUploadResult> {
+  const cleanLoans = loans.filter((l) => Boolean(l && l.id && Array.isArray(l.schedule) && l.schedule.length > 0));
+  const cleanAudits = cleanLoans.length > 0 ? auditLogs : [];
+
+  if (cleanLoans.length === 0 && cleanAudits.length === 0) {
+    return {
+      uploadedLoans: 0,
+      updatedLoans: 0,
+      skippedExistingLoans: 0,
+      uploadedAudits: 0,
+    };
+  }
+
   const path = `workspaces/${workspaceId}`;
   try {
     const [existingLoansSnap, existingAuditsSnap] = await Promise.all([
@@ -1402,20 +1715,32 @@ export async function uploadLocalPortfolioToCloud(
     const existingLoanIds = new Set(existingLoansSnap.docs.map((d) => d.id));
     const existingAuditIds = new Set(existingAuditsSnap.docs.map((d) => d.id));
 
+    let uploadedLoans = 0;
+    let updatedLoans = 0;
+    let skippedExistingLoans = 0;
+    let uploadedAudits = 0;
+
     const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
-    for (const loan of loans) {
+    for (const loan of cleanLoans) {
       const docKey = getLoanDocKey(loan);
       const ref = doc(db, 'workspaces', workspaceId, 'loans', docKey);
       if (existingLoanIds.has(docKey)) {
-        ops.push((b) => b.update(ref, buildLoanUpdatePayload(loan, true)));
+        if (mode === 'overwrite_all') {
+          ops.push((b) => b.update(ref, buildLoanUpdatePayload(loan, true)));
+          updatedLoans += 1;
+        } else {
+          skippedExistingLoans += 1;
+        }
       } else {
         ops.push((b) => b.set(ref, serializeLoanForCreate(loan, ownerId, docKey)));
+        uploadedLoans += 1;
       }
     }
-    for (const entry of auditLogs) {
+    for (const entry of cleanAudits) {
       const ref = doc(db, 'workspaces', workspaceId, 'auditLogs', entry.id);
       if (!existingAuditIds.has(entry.id)) {
         ops.push((b) => b.set(ref, serializeAuditForCreate(entry, ownerId)));
+        uploadedAudits += 1;
       }
     }
 
@@ -1427,6 +1752,13 @@ export async function uploadLocalPortfolioToCloud(
       }
       await batch.commit();
     }
+
+    return {
+      uploadedLoans,
+      updatedLoans,
+      skippedExistingLoans,
+      uploadedAudits,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

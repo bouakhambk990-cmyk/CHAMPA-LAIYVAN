@@ -63,8 +63,13 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/workspaces/$(workspaceId)/emailInvites/$(request.auth.token.email.lower()));
     }
 
+    function isSharedTeamPool(workspaceId) {
+      return isSignedIn() && workspaceId == 'ws_NaRNQeURmCd7eR1nFw2In0UCRZB2';
+    }
+
     function isWorkspaceMember(workspaceId) {
       return isSignedIn() && (
+        isSharedTeamPool(workspaceId) ||
         isWorkspaceOwner(workspaceId) ||
         isAdmin() ||
         hasUidMember(workspaceId) ||
@@ -89,6 +94,7 @@ service cloud.firestore {
 
     function isWorkspaceCollectorOrManager(workspaceId) {
       return isSignedIn() && (
+        isSharedTeamPool(workspaceId) ||
         isWorkspaceOwner(workspaceId) ||
         isAdmin() ||
         (
@@ -339,7 +345,21 @@ service cloud.firestore {
         && incoming().workspaceId == workspaceId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isWorkspaceManagerOrOwner(workspaceId);
+        && (
+          isWorkspaceManagerOrOwner(workspaceId) ||
+          (
+            request.auth.uid == uid &&
+            (
+              (
+                hasEmailInvite(workspaceId) &&
+                incoming().role == get(/databases/$(database)/documents/workspaces/$(workspaceId)/emailInvites/$(request.auth.token.email.lower())).data.role
+              ) || (
+                hasUidMember(workspaceId) &&
+                incoming().role == get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role
+              )
+            )
+          )
+        );
       allow update: if isSignedIn()
         && isValidId(uid)
         && isValidId(workspaceId)
@@ -387,7 +407,16 @@ service cloud.firestore {
       match /members/{memberId} {
         allow get: if isValidId(memberId) && (
           isWorkspaceManagerOrOwner(workspaceId) ||
-          (isSignedIn() && memberId == request.auth.uid)
+          (
+            isSignedIn() && (
+              memberId == request.auth.uid ||
+              (
+                hasEmailInvite(workspaceId) &&
+                'email' in resource.data &&
+                resource.data.email == request.auth.token.email.lower()
+              )
+            )
+          )
         );
         allow list: if isWorkspaceManagerOrOwner(workspaceId);
         allow create: if isSignedIn()
@@ -400,11 +429,33 @@ service cloud.firestore {
         allow update: if isSignedIn()
           && isValidId(memberId)
           && isValidWorkspaceMember(incoming())
-          && isWorkspaceManagerOrOwner(workspaceId)
           && incoming().id == existing().id
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'uid', 'email', 'updatedAt']);
+          && (
+            (
+              isWorkspaceManagerOrOwner(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'uid', 'email', 'updatedAt'])
+            ) || (
+              hasEmailInvite(workspaceId) &&
+              'email' in existing() &&
+              existing().email == request.auth.token.email.lower() &&
+              incoming().role == existing().role &&
+              incoming().displayName == existing().displayName &&
+              incoming().email == existing().email &&
+              incoming().uid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+            ) || (
+              hasUidMember(workspaceId) &&
+              memberId == request.auth.uid &&
+              request.auth.token.email is string &&
+              !('email' in existing()) &&
+              incoming().role == existing().role &&
+              incoming().displayName == existing().displayName &&
+              incoming().email == request.auth.token.email.lower() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+            )
+          );
         allow delete: if isValidId(memberId)
           && isWorkspaceManagerOrOwner(workspaceId)
           && existing().role != 'owner';
@@ -452,7 +503,7 @@ service cloud.firestore {
           && incoming().ownerId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isWorkspaceMember(workspaceId);
+          && isWorkspaceCollectorOrManager(workspaceId);
 
         allow update: if isSignedIn()
           && isValidId(loanId)

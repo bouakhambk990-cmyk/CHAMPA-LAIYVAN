@@ -48,17 +48,22 @@ import { auth, googleProvider } from './firebase';
 import {
   addWorkspaceMember,
   archiveCloudLoan,
+  checkUserHasWorkspaceAccess,
+  claimWorkspaceMembershipOnSignIn,
   createCloudAuditEntry,
   createCloudLoan,
   deleteCloudAuditEntry,
   deleteCloudLoanWithRelatedData,
   ensureWorkspace,
+  extractWorkspaceIdFromInput,
   migrateCloudLegacyLoanIds,
   removeWorkspaceMember,
   resetCloudWorkspaceData,
+  resolveWorkspaceJoinTarget,
   restoreCloudLoan,
   saveWorkspaceCapitalSettings,
   saveWorkspaceOperatingExpense,
+  SHARED_TEAM_WORKSPACE_ID,
   softDeleteCloudLoan,
   subscribeMyAssignedWorkspaces,
   subscribeMyMembershipRole,
@@ -151,6 +156,9 @@ const STORAGE_KEYS = {
   audit: 'champa_laiyvan_audit_v1',
   queue: 'champa_laiyvan_offline_queue_v1',
   workspaceId: 'champa_laiyvan_workspace_v1',
+  localWorkspaceId: 'champa_laiyvan_local_ws_v1',
+  manualWorkspacePrefix: 'champa_laiyvan_manual_ws_v1_',
+  poolOverridePrefix: 'champa_laiyvan_pool_override_v2_',
   capital: 'champa_laiyvan_capital_v1',
   operatingExpenses: 'champa_laiyvan_operating_expenses_v1',
   devicePinPrefix: 'champa_laiyvan_device_pin_v1_',
@@ -162,6 +170,11 @@ const DEFAULT_CAPITAL_SETTINGS: CapitalSettings = {
   actualBalanceByCurrency: {},
 };
 
+function makeUniqueAuditId(suffix?: string): string {
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `AUD-${Date.now()}-${rand}${suffix ? `-${suffix}` : ''}`;
+}
+
 function readStoredDevicePin(uid?: string | null): string | null {
   try {
     const val = localStorage.getItem(`${STORAGE_KEYS.devicePinPrefix}${uid || 'local'}`);
@@ -171,36 +184,96 @@ function readStoredDevicePin(uid?: string | null): string | null {
   }
 }
 
+function readManualWorkspaceChoice(uid?: string | null): string | null {
+  if (!uid) return null;
+  try {
+    localStorage.removeItem(`${STORAGE_KEYS.manualWorkspacePrefix}${uid}`);
+    const val = localStorage.getItem(`${STORAGE_KEYS.poolOverridePrefix}${uid}`);
+    const extracted = val ? extractWorkspaceIdFromInput(val) : null;
+    return extracted && extracted !== SHARED_TEAM_WORKSPACE_ID ? extracted : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeManualWorkspaceChoice(uid: string | null | undefined, wsId: string | null): void {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(`${STORAGE_KEYS.manualWorkspacePrefix}${uid}`);
+    const key = `${STORAGE_KEYS.poolOverridePrefix}${uid}`;
+    if (wsId && wsId !== SHARED_TEAM_WORKSPACE_ID) {
+      localStorage.setItem(key, wsId);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function readStoredLocalWorkspaceId(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.localWorkspaceId) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredLocalWorkspaceId(wsId: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.localWorkspaceId, wsId);
+  } catch {
+    // ignore
+  }
+}
+
+const SEED_LOAN_ID_SET = new Set(SEED_LOAN_IDS);
+
+function isUnmodifiedSeedPortfolio(items: LoanContract[]): boolean {
+  if (items.length === 0) return false;
+  return items.every(
+    (loan) =>
+      SEED_LOAN_ID_SET.has(loan.id) &&
+      loan.totalPrincipalPaid === 0 &&
+      loan.totalInterestPaid === 0 &&
+      (loan.totalLateFeePaid ?? 0) === 0 &&
+      !loan.isDeleted &&
+      !loan.isArchived
+  );
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
 
   // Firebase Auth & Cloud Workspace state
   const [authReady, setAuthReady] = useState(false);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [isOfflineMode, setIsOfflineMode] = useState<boolean>(() => !navigator.onLine);
   const [hasUrlWorkspaceParam] = useState<boolean>(() => {
     try {
-      const wsParam = new URLSearchParams(window.location.search).get('ws')?.trim();
-      return Boolean(wsParam && /^[a-zA-Z0-9_-]{1,128}$/.test(wsParam));
+      const wsParam = new URLSearchParams(window.location.search).get('ws');
+      return Boolean(wsParam && extractWorkspaceIdFromInput(wsParam));
     } catch {
       return false;
     }
   });
   const [customWorkspaceId, setCustomWorkspaceId] = useState<string | null>(() => {
     try {
+      localStorage.removeItem(STORAGE_KEYS.workspaceId);
       const params = new URLSearchParams(window.location.search);
-      const wsParam = params.get('ws')?.trim();
-      if (wsParam && /^[a-zA-Z0-9_-]{1,128}$/.test(wsParam)) {
-        localStorage.setItem(STORAGE_KEYS.workspaceId, wsParam);
-        return wsParam;
+      const wsParam = params.get('ws');
+      const extractedParam = wsParam ? extractWorkspaceIdFromInput(wsParam) : null;
+      if (extractedParam && extractedParam !== SHARED_TEAM_WORKSPACE_ID) {
+        return extractedParam;
       }
-      return localStorage.getItem(STORAGE_KEYS.workspaceId);
     } catch {
-      return null;
+      // ignore
     }
+    return null;
   });
   const activeWorkspaceId = useMemo(() => {
     if (!cloudUser) return '';
-    return customWorkspaceId || `ws_${cloudUser.uid}`;
+    return customWorkspaceId || SHARED_TEAM_WORKSPACE_ID;
   }, [cloudUser, customWorkspaceId]);
 
   const [workspaceMeta, setWorkspaceMeta] = useState<WorkspaceMeta | null>(null);
@@ -220,17 +293,33 @@ export default function App() {
   const [isPinSubmitting, setIsPinSubmitting] = useState(false);
 
   const emailLower = cloudUser?.email?.trim().toLowerCase() ?? '';
+  const isSharedTeamWorkspace = Boolean(
+    cloudUser && activeWorkspaceId === SHARED_TEAM_WORKSPACE_ID
+  );
   const isPersonalWorkspace = Boolean(cloudUser && activeWorkspaceId === `ws_${cloudUser.uid}`);
   const isWorkspaceOwner = Boolean(
     cloudUser && (workspaceMeta?.ownerId === cloudUser.uid || isPersonalWorkspace)
   );
   const isSuperAdmin = emailLower === 'bouakham.bk990@gmail.com';
+  const isMembershipPending = Boolean(
+    cloudUser &&
+      !isOfflineMode &&
+      !isSharedTeamWorkspace &&
+      !isPersonalWorkspace &&
+      !isSuperAdmin &&
+      !myMembershipRoleResolved
+  );
   const hasWorkspaceAccess = useMemo(() => {
     if (!cloudUser) return true;
-    if (isWorkspaceOwner || isSuperAdmin || myMembershipRole !== null) return true;
-    if (!myMembershipRoleResolved) return true;
-    return false;
-  }, [cloudUser, isWorkspaceOwner, isSuperAdmin, myMembershipRole, myMembershipRoleResolved]);
+    return isSharedTeamWorkspace || isWorkspaceOwner || isSuperAdmin || myMembershipRole !== null;
+  }, [cloudUser, isSharedTeamWorkspace, isWorkspaceOwner, isSuperAdmin, myMembershipRole]);
+  const isWorkspaceAccessConfirmed =
+    !cloudUser ||
+    isOfflineMode ||
+    isSharedTeamWorkspace ||
+    isPersonalWorkspace ||
+    isSuperAdmin ||
+    hasWorkspaceAccess;
 
   const currentOfficer: StaffOfficer = useMemo(() => {
     const effectivePin = devicePin ?? '1234';
@@ -247,7 +336,15 @@ export default function App() {
     }
 
     const effectiveRole: WorkspaceMemberRole =
-      isWorkspaceOwner || isSuperAdmin ? 'owner' : (myMembershipRole ?? 'officer');
+      isWorkspaceOwner || isSuperAdmin
+        ? 'owner'
+        : isSharedTeamWorkspace
+          ? myMembershipRole === 'owner' || myMembershipRole === 'manager'
+            ? myMembershipRole
+            : 'officer'
+          : myMembershipRoleResolved
+            ? (myMembershipRole ?? 'officer')
+            : 'officer';
 
     const roleCode: StaffOfficer['roleCode'] =
       effectiveRole === 'owner' || effectiveRole === 'manager'
@@ -265,15 +362,34 @@ export default function App() {
 
     return {
       id: cloudUser.uid,
-      name: cloudUser.displayName || cloudUser.email || 'ເຈົ້າຂອງລະບົບ',
+      name: cloudUser.displayName || cloudUser.email || 'ຜູ້ໃຊ້ງານ Google',
       email: cloudUser.email || undefined,
       roleCode,
       role: roleLabel,
-      branch: workspaceMeta?.name || 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
+      branch: workspaceMeta?.name || 'Shared Team Pool · ຈຳປາ ລາຍວັນ',
       pin: effectivePin,
       isAuthenticated: true,
     };
-  }, [cloudUser, isWorkspaceOwner, isSuperAdmin, myMembershipRole, workspaceMeta, devicePin]);
+  }, [
+    cloudUser,
+    isWorkspaceOwner,
+    isSuperAdmin,
+    isSharedTeamWorkspace,
+    myMembershipRole,
+    myMembershipRoleResolved,
+    workspaceMeta,
+    devicePin,
+  ]);
+
+  const auditOfficerName = useMemo(() => {
+    if (!cloudUser) return currentOfficer.name;
+    const namePart = cloudUser.displayName?.trim() || '';
+    const emailPart = cloudUser.email?.trim() || '';
+    if (namePart && emailPart && namePart.toLowerCase() !== emailPart.toLowerCase()) {
+      return `${namePart} (${emailPart})`.slice(0, 120);
+    }
+    return (namePart || emailPart || currentOfficer.name).slice(0, 120);
+  }, [cloudUser, currentOfficer.name]);
 
   // Local state (acts as immediate fallback & offline-first cache)
   const [localLoans, setLocalLoans] = useState<LoanContract[]>(() => {
@@ -342,7 +458,6 @@ export default function App() {
     return {};
   });
 
-  const [isOfflineMode, setIsOfflineMode] = useState<boolean>(() => !navigator.onLine);
   const [isScreenLocked, setIsScreenLocked] = useState<boolean>(false);
   const [unlockPin, setUnlockPin] = useState<string>('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -366,6 +481,8 @@ export default function App() {
     tone: 'success' | 'error';
   } | null>(null);
 
+  const [pendingLocalMergeLoans, setPendingLocalMergeLoans] = useState<LoanContract[]>([]);
+
   const migratedCloudWorkspacesRef = useRef<Set<string>>(new Set());
   const purgedTrashIdsRef = useRef<Set<string>>(new Set());
   const syncedMembersKeyRef = useRef<Set<string>>(new Set());
@@ -373,51 +490,89 @@ export default function App() {
   const pinSubmitLockRef = useRef<boolean>(false);
   const hasSeenCloudLoansRef = useRef<boolean>(false);
   const hasSeenCloudAuditsRef = useRef<boolean>(false);
+  const localLoansRef = useRef<LoanContract[]>(localLoans);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isAdminManager = currentOfficer.roleCode === 'manager';
-  const canManagePortfolio = !cloudUser || isAdminManager;
+  const canManagePortfolio = !cloudUser || (isWorkspaceAccessConfirmed && isAdminManager);
   const canCollectPayments =
     !cloudUser ||
-    (hasWorkspaceAccess &&
+    (isWorkspaceAccessConfirmed &&
       (currentOfficer.roleCode === 'manager' || currentOfficer.roleCode === 'officer'));
+
+  const isWaitingExternalCloudSync = Boolean(
+    cloudUser &&
+      !isOfflineMode &&
+      !isSharedTeamWorkspace &&
+      !isPersonalWorkspace &&
+      !isSuperAdmin &&
+      (!myMembershipRoleResolved || !hasWorkspaceAccess)
+  );
 
   // Effective displayed data: use live Cloud snapshot when authenticated & synced
   const allLoans = useMemo(() => {
+    if (isWaitingExternalCloudSync) {
+      return [];
+    }
     if (cloudUser && cloudLoans !== null && !isOfflineMode) {
       return cloudLoans;
     }
     return localLoans;
-  }, [cloudUser, cloudLoans, isOfflineMode, localLoans]);
+  }, [isWaitingExternalCloudSync, cloudUser, cloudLoans, isOfflineMode, localLoans]);
 
   const loans = useMemo(() => allLoans.filter((l) => !l.isDeleted), [allLoans]);
   const trashedLoans = useMemo(() => allLoans.filter((l) => l.isDeleted === true), [allLoans]);
 
   const auditLogs = useMemo(() => {
+    if (isWaitingExternalCloudSync) {
+      return [];
+    }
     if (cloudUser && cloudAuditLogs !== null && !isOfflineMode) {
       return cloudAuditLogs;
     }
     return localAuditLogs;
-  }, [cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
+  }, [isWaitingExternalCloudSync, cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
 
   const capitalSettings = useMemo(() => {
+    if (isWaitingExternalCloudSync) {
+      return DEFAULT_CAPITAL_SETTINGS;
+    }
     if (cloudUser && cloudCapitalSettings !== null && !isOfflineMode) {
       return cloudCapitalSettings;
     }
     return localCapitalSettings;
-  }, [cloudUser, cloudCapitalSettings, isOfflineMode, localCapitalSettings]);
+  }, [
+    isWaitingExternalCloudSync,
+    cloudUser,
+    cloudCapitalSettings,
+    isOfflineMode,
+    localCapitalSettings,
+  ]);
 
   const operatingExpenses = useMemo(() => {
+    if (isWaitingExternalCloudSync) {
+      return {};
+    }
     if (cloudUser && cloudOperatingExpenses !== null && !isOfflineMode) {
       return cloudOperatingExpenses;
     }
     return localOperatingExpenses;
-  }, [cloudUser, cloudOperatingExpenses, isOfflineMode, localOperatingExpenses]);
+  }, [
+    isWaitingExternalCloudSync,
+    cloudUser,
+    cloudOperatingExpenses,
+    isOfflineMode,
+    localOperatingExpenses,
+  ]);
 
   const hasLegacyIds = useMemo(
     () => hasLegacyLoanPrefix(allLoans, auditLogs, offlineQueue),
     [allLoans, auditLogs, offlineQueue]
   );
+
+  useEffect(() => {
+    localLoansRef.current = localLoans;
+  }, [localLoans]);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -436,20 +591,90 @@ export default function App() {
         setCloudAuditLogs(null);
         setCloudCapitalSettings(null);
         setCloudOperatingExpenses(null);
+        setPendingLocalMergeLoans([]);
+      } else if (!hasUrlWorkspaceParam) {
+        const manualChoice = readManualWorkspaceChoice(user.uid);
+        setCustomWorkspaceId(
+          manualChoice && manualChoice !== SHARED_TEAM_WORKSPACE_ID ? manualChoice : null
+        );
       }
     });
     return unsub;
-  }, []);
+  }, [hasUrlWorkspaceParam]);
 
-  // Reset per-workspace snapshot tracking when user or workspace changes
+  // Clear stale workspace caches immediately when active user or workspace changes
   useEffect(() => {
     hasSeenCloudLoansRef.current = false;
     hasSeenCloudAuditsRef.current = false;
+    setWorkspaceMeta(null);
+    setWorkspaceMembers([]);
     setMyMembershipRole(null);
     setMyMembershipRoleResolved(false);
+    setCloudLoans(null);
+    setCloudAuditLogs(null);
+    setCloudCapitalSettings(null);
+    setCloudOperatingExpenses(null);
+    setCloudError(null);
+    setPendingLocalMergeLoans([]);
+
+    if (!cloudUser || !activeWorkspaceId) return;
+
+    const prevLocalWs = readStoredLocalWorkspaceId();
+    if (prevLocalWs && prevLocalWs !== 'guest' && prevLocalWs !== activeWorkspaceId) {
+      setLocalLoans([]);
+      setLocalAuditLogs([]);
+      setLocalCapitalSettings(DEFAULT_CAPITAL_SETTINGS);
+      setLocalOperatingExpenses({});
+      writeStoredLocalWorkspaceId(activeWorkspaceId);
+    } else if (
+      (!prevLocalWs || prevLocalWs === 'guest') &&
+      activeWorkspaceId !== `ws_${cloudUser.uid}`
+    ) {
+      if (isUnmodifiedSeedPortfolio(localLoansRef.current)) {
+        setLocalLoans([]);
+        setLocalAuditLogs([]);
+      }
+      writeStoredLocalWorkspaceId(activeWorkspaceId);
+    }
   }, [cloudUser, activeWorkspaceId]);
 
-  // Subscribe to workspaces assigned to the signed-in user for instant role sync without manual setup
+  // Auto-heal raw UID workspace overrides and ensure Shared Team Pool default stays clean
+  useEffect(() => {
+    if (!authReady || !cloudUser || !customWorkspaceId || isOfflineMode) return;
+    if (customWorkspaceId === SHARED_TEAM_WORKSPACE_ID) {
+      writeManualWorkspaceChoice(cloudUser.uid, null);
+      setCustomWorkspaceId(null);
+      return;
+    }
+    if (customWorkspaceId.startsWith('ws_')) return;
+
+    if (`ws_${customWorkspaceId}` === SHARED_TEAM_WORKSPACE_ID || customWorkspaceId === cloudUser.uid) {
+      writeManualWorkspaceChoice(cloudUser.uid, null);
+      setCustomWorkspaceId(null);
+      return;
+    }
+
+    let cancelled = false;
+    const candidateWsId = `ws_${customWorkspaceId}`;
+    checkUserHasWorkspaceAccess(candidateWsId, {
+      uid: cloudUser.uid,
+      email: cloudUser.email,
+    })
+      .then((hasPrefixedAccess) => {
+        if (cancelled || !hasPrefixedAccess) return;
+        writeManualWorkspaceChoice(cloudUser.uid, candidateWsId);
+        setCustomWorkspaceId(candidateWsId);
+      })
+      .catch(() => {
+        // ignore transient errors; fallback effect below will handle unauthorized IDs
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, cloudUser, customWorkspaceId, isOfflineMode]);
+
+  // Subscribe to workspaces assigned to the signed-in user (optional advanced view)
   useEffect(() => {
     if (!authReady || !cloudUser || isOfflineMode) {
       setAssignedWorkspaces([]);
@@ -467,87 +692,42 @@ export default function App() {
     return unsub;
   }, [authReady, cloudUser, isOfflineMode, cloudRetryTick]);
 
-  // Auto-switch signed-in staff to their assigned shared workspace on default login or invalid stored workspace
+  // Recover gracefully back to Shared Team Pool if an explicit custom Workspace ID lacks access
   useEffect(() => {
     if (!authReady || !cloudUser || isOfflineMode) return;
-    const personalWsId = `ws_${cloudUser.uid}`;
-
-    const assignedExternal = assignedWorkspaces.filter(
-      (ws) => ws.workspaceId && ws.workspaceId !== personalWsId
-    );
-
-    if (
-      !hasUrlWorkspaceParam &&
-      customWorkspaceId === null &&
-      assignedExternal.length > 0 &&
-      autoSwitchedWorkspaceRef.current !== `${cloudUser.uid}:${assignedExternal[0].workspaceId}`
-    ) {
-      const target = assignedExternal[0];
-      autoSwitchedWorkspaceRef.current = `${cloudUser.uid}:${target.workspaceId}`;
-      setCustomWorkspaceId(target.workspaceId);
-      const roleLabel =
-        target.role === 'owner' || target.role === 'manager'
-          ? 'Admin ຜູ້ຈັດການ'
-          : target.role === 'reviewer'
-            ? 'ຜູ້ກວດກາ ແລະ ການເງິນ'
-            : 'ພະນັກງານພາກສະໜາມ';
-      showToast(`ເຊື່ອມຕໍ່ Workspace "${target.workspaceName}" ອັດຕະໂນມັດ (${roleLabel})`);
-      return;
-    }
+    if (isSharedTeamWorkspace) return;
 
     if (
       myMembershipRoleResolved &&
       !hasWorkspaceAccess &&
-      activeWorkspaceId !== personalWsId
+      activeWorkspaceId !== `ws_${cloudUser.uid}`
     ) {
-      if (assignedWorkspaces.length > 0) {
-        const fallback = assignedWorkspaces[0];
-        setCustomWorkspaceId(fallback.workspaceId);
-        try {
-          localStorage.setItem(STORAGE_KEYS.workspaceId, fallback.workspaceId);
-        } catch {
-          // ignore
-        }
-        showToast(`ປ່ຽນໄປ Workspace "${fallback.workspaceName}" ທີ່ບັນຊີນີ້ໄດ້ຮັບສິດແລ້ວ`);
-      } else {
-        setCustomWorkspaceId(null);
-        try {
-          localStorage.removeItem(STORAGE_KEYS.workspaceId);
-        } catch {
-          // ignore
-        }
-        showToast(
-          `ບັນຊີນີ້ຍັງບໍ່ມີສິດໃນ Workspace ${activeWorkspaceId} — ກັບຄືນສູ່ Workspace ສ່ວນຕົວແລ້ວ`,
-          'error'
-        );
-      }
+      writeManualWorkspaceChoice(cloudUser.uid, null);
+      setCustomWorkspaceId(null);
+      showToast(
+        `ບໍ່ມີສິດໃນ Workspace ${activeWorkspaceId} — ກັບຄືນສູ່ Shared Team Pool ກາງອັດຕະໂນມັດແລ້ວ`
+      );
     }
   }, [
     authReady,
     cloudUser,
     isOfflineMode,
-    hasUrlWorkspaceParam,
-    customWorkspaceId,
-    assignedWorkspaces,
+    isSharedTeamWorkspace,
     myMembershipRoleResolved,
     hasWorkspaceAccess,
     activeWorkspaceId,
   ]);
 
-  // Ensure workspace and attach real-time onSnapshot listeners when signed in and online
+  // Step 1 of Workspace connection: ensure personal workspace & listen to meta + membership role
   useEffect(() => {
     if (!authReady || !cloudUser || !activeWorkspaceId || isOfflineMode) return;
 
     let unsubMeta: (() => void) | undefined;
     let unsubMyRole: (() => void) | undefined;
-    let unsubLoans: (() => void) | undefined;
-    let unsubAudit: (() => void) | undefined;
-    let unsubCapital: (() => void) | undefined;
-    let unsubExpenses: (() => void) | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
-    const init = async () => {
+    const initMetaAndRole = async () => {
       try {
         setCloudError(null);
         if (activeWorkspaceId === `ws_${cloudUser.uid}`) {
@@ -586,7 +766,11 @@ export default function App() {
             setWorkspaceMeta(meta);
             setCloudError(null);
           },
-          (err) => setCloudError(err.message)
+          (err) => {
+            if (activeWorkspaceId === `ws_${cloudUser.uid}` || activeWorkspaceId === SHARED_TEAM_WORKSPACE_ID) {
+              setCloudError(formatCloudActionError(err, 'ເຊື່ອມຕໍ່ຖານຂໍ້ມູນ Cloud'));
+            }
+          }
         );
 
         unsubMyRole = subscribeMyMembershipRole(
@@ -598,81 +782,158 @@ export default function App() {
             setMyMembershipRoleResolved(resolved);
           }
         );
-
-        unsubLoans = subscribeWorkspaceLoans(
-          activeWorkspaceId,
-          (items) => {
-            setCloudLoans(items);
-            setCloudError(null);
-            if (items.length > 0) {
-              hasSeenCloudLoansRef.current = true;
-              setLocalLoans(items);
-            } else if (hasSeenCloudLoansRef.current) {
-              setLocalLoans([]);
-            }
-          },
-          (err) => setCloudError(err.message)
-        );
-
-        unsubAudit = subscribeWorkspaceAuditLogs(
-          activeWorkspaceId,
-          (entries) => {
-            setCloudAuditLogs(entries);
-            if (entries.length > 0) {
-              hasSeenCloudAuditsRef.current = true;
-              setLocalAuditLogs(entries);
-            } else if (hasSeenCloudAuditsRef.current) {
-              setLocalAuditLogs([]);
-            }
-          },
-          (err) => setCloudError(err.message)
-        );
-
-        unsubCapital = subscribeWorkspaceCapitalSettings(
-          activeWorkspaceId,
-          (settings) => {
-            setCloudCapitalSettings(settings);
-            if (settings) {
-              setLocalCapitalSettings(settings);
-            }
-          },
-          (err) => setCloudError(err.message)
-        );
-
-        unsubExpenses = subscribeWorkspaceOperatingExpenses(
-          activeWorkspaceId,
-          (map) => {
-            setCloudOperatingExpenses(map);
-            if (Object.keys(map).length > 0) {
-              setLocalOperatingExpenses(map);
-            }
-          },
-          (err) => setCloudError(err.message)
-        );
       } catch (err) {
         if (!cancelled) {
-          setCloudError(err instanceof Error ? err.message : String(err));
+          setCloudError(formatCloudActionError(err, 'ເຊື່ອມຕໍ່ຖານຂໍ້ມູນ Cloud'));
         }
       }
     };
 
-    init();
+    initMetaAndRole();
 
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
       if (unsubMeta) unsubMeta();
       if (unsubMyRole) unsubMyRole();
-      if (unsubLoans) unsubLoans();
-      if (unsubAudit) unsubAudit();
-      if (unsubCapital) unsubCapital();
-      if (unsubExpenses) unsubExpenses();
     };
   }, [authReady, cloudUser, activeWorkspaceId, isOfflineMode, cloudRetryTick]);
 
+  // Step 2: once authorized (immediate on Shared Team Pool), claim membership if invited and attach live data listeners
+  useEffect(() => {
+    if (!authReady || !cloudUser || !activeWorkspaceId || isOfflineMode) return;
+    const isImmediatelyAuthorized =
+      isSharedTeamWorkspace || isPersonalWorkspace || isSuperAdmin;
+    if (!isImmediatelyAuthorized && (!myMembershipRoleResolved || !hasWorkspaceAccess)) {
+      return;
+    }
+
+    if (!isPersonalWorkspace) {
+      void claimWorkspaceMembershipOnSignIn(
+        activeWorkspaceId,
+        {
+          uid: cloudUser.uid,
+          email: cloudUser.email,
+          displayName: cloudUser.displayName,
+        },
+        workspaceMeta?.name
+      );
+    }
+
+    const unsubLoans = subscribeWorkspaceLoans(
+      activeWorkspaceId,
+      (items) => {
+        setCloudLoans(items);
+        setCloudError(null);
+
+        const prevLocalWs = readStoredLocalWorkspaceId();
+        const queuedLoanIds = new Set(offlineQueue.map((q) => q.loanId));
+
+        if (items.length > 0) {
+          hasSeenCloudLoansRef.current = true;
+          const cloudKeySet = new Set(items.map((l) => getLoanDocKey(l)));
+          const guestOnlyLoans =
+            prevLocalWs === '' || prevLocalWs === 'guest'
+              ? localLoansRef.current.filter(
+                  (l) =>
+                    !SEED_LOAN_ID_SET.has(l.id) &&
+                    !cloudKeySet.has(getLoanDocKey(l)) &&
+                    !queuedLoanIds.has(getLoanDocKey(l)) &&
+                    !queuedLoanIds.has(l.id)
+                )
+              : [];
+
+          if (guestOnlyLoans.length > 0) {
+            setPendingLocalMergeLoans(guestOnlyLoans);
+          } else {
+            setPendingLocalMergeLoans([]);
+            setLocalLoans(items);
+            writeStoredLocalWorkspaceId(activeWorkspaceId);
+          }
+        } else if (hasSeenCloudLoansRef.current) {
+          setPendingLocalMergeLoans([]);
+          setLocalLoans([]);
+          writeStoredLocalWorkspaceId(activeWorkspaceId);
+        } else if (
+          (isSharedTeamWorkspace || !isPersonalWorkspace) &&
+          isUnmodifiedSeedPortfolio(localLoansRef.current)
+        ) {
+          setLocalLoans([]);
+          setLocalAuditLogs([]);
+          writeStoredLocalWorkspaceId(activeWorkspaceId);
+        }
+      },
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດຂໍ້ມູນສັນຍາຈາກ Cloud'))
+    );
+
+    const unsubAudit = subscribeWorkspaceAuditLogs(
+      activeWorkspaceId,
+      (entries) => {
+        setCloudAuditLogs(entries);
+        if (entries.length > 0) {
+          hasSeenCloudAuditsRef.current = true;
+          setLocalAuditLogs(entries);
+        } else if (hasSeenCloudAuditsRef.current) {
+          setLocalAuditLogs([]);
+        }
+      },
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດປະຫວັດຈາກ Cloud'))
+    );
+
+    const unsubCapital = subscribeWorkspaceCapitalSettings(
+      activeWorkspaceId,
+      (settings) => {
+        setCloudCapitalSettings(settings);
+        if (settings) {
+          setLocalCapitalSettings(settings);
+        }
+      },
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດຍອດເງິນທຶນຈາກ Cloud'))
+    );
+
+    const unsubExpenses = subscribeWorkspaceOperatingExpenses(
+      activeWorkspaceId,
+      (map) => {
+        setCloudOperatingExpenses(map);
+        if (Object.keys(map).length > 0) {
+          setLocalOperatingExpenses(map);
+        }
+      },
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດຄ່າໃຊ້ຈ່າຍຈາກ Cloud'))
+    );
+
+    return () => {
+      unsubLoans();
+      unsubAudit();
+      unsubCapital();
+      unsubExpenses();
+    };
+  }, [
+    authReady,
+    cloudUser,
+    activeWorkspaceId,
+    isOfflineMode,
+    cloudRetryTick,
+    isSharedTeamWorkspace,
+    isPersonalWorkspace,
+    isSuperAdmin,
+    myMembershipRoleResolved,
+    hasWorkspaceAccess,
+    workspaceMeta?.name,
+    offlineQueue,
+  ]);
+
   // Subscribe to full workspace members list only when current user is Admin / Manager and online
   useEffect(() => {
-    if (!authReady || !cloudUser || !activeWorkspaceId || !isAdminManager || isOfflineMode) {
+    if (
+      !authReady ||
+      !cloudUser ||
+      !activeWorkspaceId ||
+      !isAdminManager ||
+      !hasWorkspaceAccess ||
+      (!isSharedTeamWorkspace && !isPersonalWorkspace && !isSuperAdmin && !myMembershipRoleResolved) ||
+      isOfflineMode
+    ) {
       setWorkspaceMembers([]);
       return;
     }
@@ -680,10 +941,22 @@ export default function App() {
     const unsub = subscribeWorkspaceMembers(
       activeWorkspaceId,
       (list) => setWorkspaceMembers(list),
-      (err) => setCloudError(err.message)
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດລາຍຊື່ສະມາຊິກ'))
     );
     return unsub;
-  }, [authReady, cloudUser, activeWorkspaceId, isAdminManager, isOfflineMode, cloudRetryTick]);
+  }, [
+    authReady,
+    cloudUser,
+    activeWorkspaceId,
+    isAdminManager,
+    hasWorkspaceAccess,
+    isSharedTeamWorkspace,
+    isPersonalWorkspace,
+    isSuperAdmin,
+    myMembershipRoleResolved,
+    isOfflineMode,
+    cloudRetryTick,
+  ]);
 
   // Backfill userInvites/userMemberships access index for pre-existing workspace members
   useEffect(() => {
@@ -728,8 +1001,10 @@ export default function App() {
       cloudAuditLogs.length > 0
     ) {
       setLocalLoans([]);
+      setPendingLocalMergeLoans([]);
+      writeStoredLocalWorkspaceId(activeWorkspaceId);
     }
-  }, [cloudUser, isOfflineMode, cloudLoans, cloudAuditLogs]);
+  }, [cloudUser, activeWorkspaceId, isOfflineMode, cloudLoans, cloudAuditLogs]);
 
   useEffect(() => {
     try {
@@ -802,20 +1077,45 @@ export default function App() {
   const formatCloudActionError = (err: unknown, actionLabel = 'ດຳເນີນການ'): string => {
     const raw = err instanceof Error ? err.message : String(err);
     let detail = raw;
+    let operationType = '';
+    let path = '';
+    let email = cloudUser?.email || '';
     try {
-      const parsed = JSON.parse(raw) as { error?: string };
+      const parsed = JSON.parse(raw) as {
+        error?: string;
+        operationType?: string;
+        path?: string;
+        authInfo?: { email?: string; userId?: string };
+      };
       if (parsed && typeof parsed.error === 'string') {
         detail = parsed.error;
       }
+      if (parsed?.operationType) operationType = parsed.operationType;
+      if (parsed?.path) path = parsed.path;
+      if (parsed?.authInfo?.email) email = parsed.authInfo.email;
     } catch {
       // plain text error
     }
     const lower = detail.toLowerCase();
-    if (lower.includes('permission') || lower.includes('insufficient')) {
-      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ບໍ່ມີສິດເຂົ້າເຖິງ (Missing or insufficient permissions) — ກະລຸນາກວດສອບສິດບັນຊີ Google ຫຼື Firestore Rules`;
+    if (lower.includes('unauthenticated') || lower.includes('auth/')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ກະລຸນາອອກຈາກລະບົບແລ້ວເຂົ້າສູ່ລະບົບດ້ວຍ Google ໃໝ່ອີກຄັ້ງ`;
     }
-    if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
-      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ເຄືອຂ່າຍຂັດຂ້ອງ ຫຼື ບໍ່ສາມາດຕິດຕໍ່ Cloud Firestore ໄດ້`;
+    if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network') || lower.includes('failed to fetch')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ອິນເຕີເນັດຂັດຂ້ອງ ຫຼື ບໍ່ສາມາດເຊື່ອມຕໍ່ Cloud ໄດ້ໃນຂະນະນີ້ (ສາມາດສະຫຼັບເປັນໂໝດອອບລາຍກ່ອນໄດ້)`;
+    }
+    if (lower.includes('resource-exhausted') || lower.includes('quota')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: Cloud ມີການໃຊ້ງານເກີນຂີດຈຳກັດຊົ່ວຄາວ — ກະລຸນາລໍຖ້າສັກຄູ່ແລ້ວລອງໃໝ່`;
+    }
+    if (lower.includes('not-found') || lower.includes('no document')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ບໍ່ພົບເອກະສານໃນ Cloud (${path || 'ກະລຸນາໂຫຼດໜ້າໃໝ່'})`;
+    }
+    if (lower.includes('invalid-argument') || lower.includes('failed-precondition')) {
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ຮູບແບບຂໍ້ມູນບໍ່ຄົບຖ້ວນ (${detail})`;
+    }
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      const accountText = email ? `ບັນຊີ ${email}` : 'ບັນຊີນີ້';
+      const contextParts = [operationType, path].filter(Boolean).join(' @ ');
+      return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ${accountText} ຍັງບໍ່ຜ່ານເງື່ອນໄຂການບັນທຶກ Cloud${contextParts ? ` (${contextParts})` : ''} — ກະລຸນາກວດສອບວ່າເຊື່ອມຕໍ່ Shared Team Pool (${SHARED_TEAM_WORKSPACE_ID}) ແລະ ຢືນຢັນອີເມວ Google ແລ້ວ`;
     }
     return `ບໍ່ສາມາດ${actionLabel}ໄດ້: ${detail}`;
   };
@@ -899,7 +1199,7 @@ export default function App() {
             id: `AUD-${Date.now()}`,
             timestamp: nowIso,
             officerId: currentOfficer.id,
-            officerName: currentOfficer.name,
+            officerName: auditOfficerName,
             officerRole: currentOfficer.role,
             actionType: 'MIGRATE_CONTRACT_IDS',
             loanId: 'SYSTEM-MIGRATE-CP',
@@ -950,7 +1250,7 @@ export default function App() {
       id: `AUD-${Date.now()}-PURGE-${idx}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'AUTO_PURGE_LOAN',
       loanId: loan.id,
@@ -1015,7 +1315,9 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
       showToast('ເຊື່ອມຕໍ່ບັນຊີ Google Cloud ສຳເລັດ — ຂໍ້ມູນພ້ອມຊິ້ງຫຼາຍເຄື່ອງແລ້ວ');
     } catch (err) {
-      setCloudError(err instanceof Error ? err.message : String(err));
+      const msg = formatCloudActionError(err, 'ເຂົ້າສູ່ລະບົບ Google');
+      setCloudError(msg);
+      showToast(msg, 'error');
     }
   };
 
@@ -1024,33 +1326,111 @@ export default function App() {
     showToast('ອອກຈາກການເຊື່ອມຕໍ່ Cloud ແລ້ວ');
   };
 
+  const realLocalLoans = useMemo(() => {
+    if (isUnmodifiedSeedPortfolio(localLoans)) return [];
+    return localLoans.filter(
+      (l) =>
+        !SEED_LOAN_ID_SET.has(l.id) ||
+        l.totalPrincipalPaid > 0 ||
+        l.totalInterestPaid > 0 ||
+        (l.totalLateFeePaid ?? 0) > 0 ||
+        Boolean(l.isDeleted) ||
+        Boolean(l.isArchived)
+    );
+  }, [localLoans]);
+
   const handleUploadLocalToCloud = async () => {
     if (!cloudUser || !activeWorkspaceId) return;
+    if (!canCollectPayments) {
+      showToast('ກະລຸນາເຂົ້າສູ່ລະບົບດ້ວຍ Google ກ່ອນອັບໂຫຼດຂໍ້ມູນຂຶ້ນ Cloud', 'error');
+      return;
+    }
+    const sourceLoans = pendingLocalMergeLoans.length > 0 ? pendingLocalMergeLoans : realLocalLoans;
+    if (sourceLoans.length === 0) {
+      showToast(
+        'ບໍ່ພົບຂໍ້ມູນສັນຍາຈິງໃນເຄື່ອງທີ່ຕ້ອງອັບໂຫຼດ (ຂ້າມຂໍ້ມູນຕົວຢ່າງ ແລະ ຂໍ້ມູນວ່າງເພື່ອຄວາມປອດໄພ)',
+        'error'
+      );
+      return;
+    }
+    const seedAuditSet = new Set(SEED_AUDIT_IDS);
+    const realLocalAudits = localAuditLogs.filter((entry) => !seedAuditSet.has(entry.id));
+
     setIsCloudBusy(true);
     try {
       setCloudError(null);
-      await uploadLocalPortfolioToCloud(
+      const res = await uploadLocalPortfolioToCloud(
         activeWorkspaceId,
         cloudUser.uid,
-        localLoans,
-        localAuditLogs
+        sourceLoans,
+        realLocalAudits,
+        'merge_missing'
       );
-      showToast(`ອັບໂຫຼດ ${localLoans.length} ສັນຍາຂຶ້ນຖານຂໍ້ມູນ Cloud ສຳເລັດແລ້ວ`);
+      setPendingLocalMergeLoans([]);
+      writeStoredLocalWorkspaceId(activeWorkspaceId);
+      const summaryParts = [`ອັບໂຫຼດ ${res.uploadedLoans} ສັນຍາໃໝ່ຂຶ້ນ Cloud ສຳເລັດ`];
+      if (res.skippedExistingLoans > 0) {
+        summaryParts.push(`ຂ້າມ ${res.skippedExistingLoans} ສັນຍາທີ່ມີໃນ Cloud ແລ້ວ (ບໍ່ທັບຂໍ້ມູນເດີມ)`);
+      }
+      showToast(summaryParts.join(' · '));
     } catch (err) {
-      setCloudError(err instanceof Error ? err.message : String(err));
+      const msg = formatCloudActionError(err, 'ອັບໂຫຼດຂໍ້ມູນຂຶ້ນ Cloud');
+      setCloudError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsCloudBusy(false);
     }
   };
 
-  const handleJoinWorkspace = (targetWorkspaceId: string) => {
-    setCustomWorkspaceId(targetWorkspaceId);
+  const handleUseCloudDataOnly = () => {
+    if (!cloudUser || !activeWorkspaceId) return;
+    setPendingLocalMergeLoans([]);
+    setLocalLoans(cloudLoans ?? []);
+    if (cloudAuditLogs) {
+      setLocalAuditLogs(cloudAuditLogs);
+    }
+    writeStoredLocalWorkspaceId(activeWorkspaceId);
+    showToast('ໃຊ້ຂໍ້ມູນຫຼ້າສຸດຈາກ Cloud ຢ່າງດຽວແລ້ວ');
+  };
+
+  const handleJoinWorkspace = async (targetWorkspaceId: string) => {
+    let resolvedId: string;
+    let normalizedFromRawUid = false;
+
+    if (cloudUser && !isOfflineMode) {
+      const resolved = await resolveWorkspaceJoinTarget(targetWorkspaceId, {
+        uid: cloudUser.uid,
+        email: cloudUser.email,
+      });
+      resolvedId = resolved.workspaceId;
+      normalizedFromRawUid = resolved.normalizedFromRawUid;
+    } else {
+      const cleanId = extractWorkspaceIdFromInput(targetWorkspaceId);
+      if (!cleanId) {
+        const msg = 'Workspace ID ຫຼື ລິ້ງເຊີນບໍ່ຖືກຕ້ອງ';
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+      resolvedId = cleanId;
+    }
+
+    const nextOverride = resolvedId === SHARED_TEAM_WORKSPACE_ID ? null : resolvedId;
+    if (cloudUser) {
+      writeManualWorkspaceChoice(cloudUser.uid, nextOverride);
+    }
+    setCustomWorkspaceId(nextOverride);
     try {
-      localStorage.setItem(STORAGE_KEYS.workspaceId, targetWorkspaceId);
+      localStorage.removeItem(STORAGE_KEYS.workspaceId);
     } catch {
       // ignore
     }
-    showToast(`ປ່ຽນໄປໃຊ້ Workspace ${targetWorkspaceId} ແລ້ວ`);
+    showToast(
+      resolvedId === SHARED_TEAM_WORKSPACE_ID
+        ? 'ເຊື່ອມຕໍ່ Shared Team Pool ກາງສຳເລັດແລ້ວ'
+        : normalizedFromRawUid
+          ? `ເຊື່ອມຕໍ່ Workspace ${resolvedId} ສຳເລັດແລ້ວ`
+          : `ປ່ຽນໄປໃຊ້ Workspace ${resolvedId} ແລ້ວ`
+    );
   };
 
   const handleAddMember = async (params: {
@@ -1058,12 +1438,21 @@ export default function App() {
     identifier: string;
     role: 'manager' | 'reviewer' | 'officer';
   }) => {
-    if (!activeWorkspaceId || !isAdminManager) return;
-    await addWorkspaceMember(activeWorkspaceId, {
-      ...params,
-      workspaceName: workspaceMeta?.name,
-    });
-    showToast(`ເພີ່ມຜູ້ໃຊ້ "${params.displayName}" ແລະ ຊິ້ງສິດທັນທີແລ້ວ`);
+    if (!activeWorkspaceId || !isAdminManager) {
+      throw new Error('ສະເພາະ Admin ຜູ້ຈັດການເທົ່ານັ້ນທີ່ສາມາດເພີ່ມຜູ້ໃຊ້ງານໄດ້');
+    }
+    try {
+      await addWorkspaceMember(activeWorkspaceId, {
+        ...params,
+        workspaceName: workspaceMeta?.name,
+      });
+      showToast(`ເພີ່ມຜູ້ໃຊ້ "${params.displayName}" ແລະ ຊິ້ງສິດທັນທີແລ້ວ`);
+    } catch (err) {
+      const msg = formatCloudActionError(err, 'ເພີ່ມຜູ້ໃຊ້ງານ');
+      setCloudError(msg);
+      showToast(msg, 'error');
+      throw err instanceof Error ? err : new Error(msg);
+    }
   };
 
   const handleUpdateMemberRole = async (
@@ -1106,10 +1495,10 @@ export default function App() {
         try {
           await removeWorkspaceMember(activeWorkspaceId, member);
           const auditEntry: AuditEntry = {
-            id: `AUD-${Date.now()}`,
+            id: makeUniqueAuditId(),
             timestamp: nowIso,
             officerId: currentOfficer.id,
-            officerName: currentOfficer.name,
+            officerName: auditOfficerName,
             officerRole: currentOfficer.role,
             actionType: 'DELETE_MEMBER',
             loanId: member.id,
@@ -1123,7 +1512,9 @@ export default function App() {
           }
           showToast(`ລຶບຜູ້ໃຊ້ "${member.displayName}" ແລ້ວ`);
         } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
+          const msg = formatCloudActionError(err, 'ລຶບບັນຊີຜູ້ໃຊ້');
+          setCloudError(msg);
+          showToast(msg, 'error');
         }
       },
     });
@@ -1148,10 +1539,10 @@ export default function App() {
         const cloudRes = await migrateCloudLegacyLoanIds(activeWorkspaceId, cloudUser.uid);
         const nowIso = new Date().toISOString();
         const auditEntry: AuditEntry = {
-          id: `AUD-${Date.now()}`,
+          id: makeUniqueAuditId(),
           timestamp: nowIso,
           officerId: currentOfficer.id,
-          officerName: currentOfficer.name,
+          officerName: auditOfficerName,
           officerRole: currentOfficer.role,
           actionType: 'MIGRATE_CONTRACT_IDS',
           loanId: 'SYSTEM-MIGRATE-CP',
@@ -1163,7 +1554,9 @@ export default function App() {
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
         showToast(`ແປງລະຫັດ LN- ເປັນ CP- ສຳເລັດແລ້ວ (${cloudRes.migratedLoans} ສັນຍາ)`);
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : String(err));
+        const msg = formatCloudActionError(err, 'ແປງລະຫັດສັນຍາ');
+        setCloudError(msg);
+        showToast(msg, 'error');
       } finally {
         setIsCloudBusy(false);
       }
@@ -1213,7 +1606,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'UPDATE_CAPITAL',
       loanId: 'CAPITAL-BALANCE',
@@ -1227,9 +1620,11 @@ export default function App() {
     setLocalCapitalSettings(nextSettings);
 
     if (isOfflineMode) {
+      if (!cloudUser) writeStoredLocalWorkspaceId('guest');
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'UPDATE_CAPITAL',
           loanId: 'CAPITAL-BALANCE',
@@ -1294,6 +1689,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'UPDATE_CAPITAL',
           loanId: 'CAPITAL-CHECK',
@@ -1321,7 +1717,10 @@ export default function App() {
           currentOfficer.name
         );
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : String(err));
+        const msg = formatCloudActionError(err, 'ບັນທຶກຍອດກວດທຽບ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
       }
     }
 
@@ -1356,10 +1755,10 @@ export default function App() {
 
     const noteSuffix = note ? ` · ໝາຍເຫດ: ${note}` : '';
     const auditEntry: AuditEntry = {
-      id: `AUD-${Date.now()}`,
+      id: makeUniqueAuditId(),
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'UPDATE_OPERATING_EXPENSE',
       loanId: `OPEX-${periodKey}`,
@@ -1379,6 +1778,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'UPDATE_OPERATING_EXPENSE',
           loanId: periodKey,
@@ -1406,8 +1806,10 @@ export default function App() {
         );
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        setCloudError(message);
+        const msg = formatCloudActionError(err, 'ບັນທຶກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
       }
     }
 
@@ -1417,6 +1819,11 @@ export default function App() {
   };
 
   const handleCreateLoan = async (newLoan: LoanContract, recycledFromLoan?: LoanContract) => {
+    if (!canCollectPayments) {
+      const msg = `ບັນຊີ "${currentOfficer.role}" ບໍ່ມີສິດສ້າງສັນຍາໃໝ່ — ກະລຸນາສະຫຼັບເຂົ້າ Shared Team Pool ຫຼື ແຈ້ງ Admin ປັບສິດ`;
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
     const nowIso = new Date().toISOString();
     const loanCurrency = resolveCurrency(newLoan.currency);
     const archivedDocKey = recycledFromLoan ? getLoanDocKey(recycledFromLoan) : null;
@@ -1424,24 +1831,29 @@ export default function App() {
       ? ` · ນຳໃຊ້ລະຫັດປິດສັນຍາ ${recycledFromLoan.id} (${recycledFromLoan.customerName}) ຄືນ`
       : '';
 
+    const loanToSave: LoanContract = {
+      ...newLoan,
+      officerName: auditOfficerName,
+    };
+
     const auditEntry: AuditEntry = {
-      id: `AUD-${Date.now()}`,
+      id: makeUniqueAuditId(),
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'CREATE_LOAN',
-      loanId: newLoan.id,
-      customerName: newLoan.customerName,
-      summary: `ສ້າງສັນຍາໃໝ່ (${newLoan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'} ${newLoan.termCount} ງວດ, ${newLoan.monthlyInterestRate}%/ເດືອນ)${recycledNote}`,
-      amount: newLoan.principalAmount,
+      loanId: loanToSave.id,
+      customerName: loanToSave.customerName,
+      summary: `ສ້າງສັນຍາໃໝ່ (${loanToSave.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'} ${loanToSave.termCount} ງວດ, ${loanToSave.monthlyInterestRate}%/ເດືອນ)${recycledNote}`,
+      amount: loanToSave.principalAmount,
       currency: loanCurrency,
       verifiedMethod: 'SYSTEM',
     };
 
     const storedLoan: LoanContract = {
-      ...newLoan,
-      firestoreDocId: getLoanDocKey(newLoan),
+      ...loanToSave,
+      firestoreDocId: getLoanDocKey(loanToSave),
     };
 
     const applyNewAndArchive = (prev: LoanContract[]): LoanContract[] => {
@@ -1465,41 +1877,46 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'NEW_LOAN',
-          loanId: newLoan.id,
-          customerName: newLoan.customerName,
-          amount: newLoan.principalAmount,
+          loanId: loanToSave.id,
+          customerName: loanToSave.customerName,
+          amount: loanToSave.principalAmount,
           currency: loanCurrency,
-          description: `ສ້າງສັນຍາສິນເຊື່ອໃໝ່ ${newLoan.termCount} ງວດ${recycledNote}`,
-          payload: { newLoan, verifiedMethod: 'PIN' },
+          description: `ສ້າງສັນຍາສິນເຊື່ອໃໝ່ ${loanToSave.termCount} ງວດ${recycledNote}`,
+          payload: { newLoan: loanToSave, verifiedMethod: 'PIN' },
         },
         ...prev,
       ]);
-      showToast(`ບັນທຶກສັນຍາ ${newLoan.id} ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      showToast(`ບັນທຶກສັນຍາ ${loanToSave.id} ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
       return;
     }
 
     if (cloudUser && activeWorkspaceId) {
       try {
-        await createCloudLoan(activeWorkspaceId, cloudUser.uid, newLoan);
+        await createCloudLoan(activeWorkspaceId, cloudUser.uid, loanToSave);
         if (archivedDocKey) {
           await archiveCloudLoan(activeWorkspaceId, archivedDocKey, {
             archivedAt: nowIso,
-            recycledToInternalId: newLoan.internalId,
+            recycledToInternalId: loanToSave.internalId,
           });
         }
         await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = formatCloudActionError(err, 'ສ້າງສັນຍາສິນເຊື່ອ');
         setCloudError(message);
+        showToast(message, 'error');
         throw new Error(message);
       }
     }
 
+    if (!cloudUser) {
+      writeStoredLocalWorkspaceId('guest');
+    }
     setLocalLoans(applyNewAndArchive);
     setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-    showToast(`ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${newLoan.id} ສຳເລັດແລ້ວ`);
+    showToast(`ບັນທຶກ ແລະ ເປີດໃຊ້ງານສັນຍາ ${loanToSave.id} ສຳເລັດແລ້ວ`);
   };
 
   const handleConfigureDevicePin = (newPin: string) => {
@@ -1521,13 +1938,16 @@ export default function App() {
       return `ສັນຍາ ${loan.id} (${loan.customerName}) ປິດບັນຊີສຳເລັດແລ້ວ ບໍ່ມີງວດຄ້າງຊຳລະ`;
     }
     if (cloudUser && !activeWorkspaceId) {
-      return 'ບໍ່ສາມາດຮັບຊຳລະໄດ້: ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່ Workspace ID — ກະລຸນາໄປທີ່ແຖບ Cloud & ກວດທານ ເພື່ອເຊື່ອມຕໍ່ Workspace';
+      return 'ບໍ່ສາມາດຮັບຊຳລະໄດ້: ຍັງບໍ່ໄດ້ເຊື່ອມຕໍ່ Shared Team Pool — ກະລຸນາໄປທີ່ແຖບ Cloud & ກວດທານ';
     }
-    if (cloudUser && !isOfflineMode && myMembershipRoleResolved && !hasWorkspaceAccess) {
-      return `ບໍ່ສາມາດຮັບຊຳລະໄດ້: ບັນຊີ ${cloudUser.email || cloudUser.uid} ຍັງບໍ່ໄດ້ຮັບສິດໃນ Workspace (${activeWorkspaceId}) — ກະລຸນາແຈ້ງ Admin ສູງສຸດເພີ່ມສິດໃຫ້ກ່ອນ`;
+    if (isMembershipPending) {
+      return 'ກຳລັງກວດສອບການເຊື່ອມຕໍ່ Cloud — ກະລຸນາລໍຖ້າສັກຄູ່ແລ້ວລອງໃໝ່';
+    }
+    if (cloudUser && !isOfflineMode && !isSharedTeamWorkspace && myMembershipRoleResolved && !hasWorkspaceAccess) {
+      return `ບໍ່ສາມາດຮັບຊຳລະໄດ້: ບັນຊີ ${cloudUser.email || cloudUser.uid} ຍັງບໍ່ໄດ້ຮັບສິດໃນ Workspace (${activeWorkspaceId}) — ແນະນຳໃຫ້ສະຫຼັບກັບຄືນ Shared Team Pool ກາງ`;
     }
     if (!canCollectPayments) {
-      return `ບໍ່ສາມາດຮັບຊຳລະໄດ້: ບັນຊີມີສິດ "${currentOfficer.role}" (ກວດກາຢ່າງດຽວ) — ກະລຸນາແຈ້ງ Admin ສູງສຸດປ່ຽນສິດເປັນ Admin ຜູ້ຈັດການ ຫຼື ພະນັກງານພາກສະໜາມ`;
+      return `ບໍ່ສາມາດຮັບຊຳລະໄດ້: ບັນຊີມີສິດ "${currentOfficer.role}" — ກະລຸນາສະຫຼັບເຂົ້າ Shared Team Pool ຫຼື ແຈ້ງ Admin ປັບສິດ`;
     }
     return null;
   };
@@ -1631,7 +2051,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'RESET_DATA',
       loanId: scope === 'all' ? 'SYSTEM-RESET-ALL' : 'SYSTEM-RESET-SAMPLE',
@@ -1663,6 +2083,7 @@ export default function App() {
         setOfflineQueue([
           {
             id: `OFF-${Date.now()}`,
+            workspaceId: activeWorkspaceId,
             queuedAt: nowIso,
             type: 'RESET_DATA',
             loanId: auditEntry.loanId,
@@ -1692,7 +2113,10 @@ export default function App() {
           );
           await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
         } catch (err) {
-          setCloudError(err instanceof Error ? err.message : String(err));
+          const msg = formatCloudActionError(err, 'ລ້າງຂໍ້ມູນລະບົບ');
+          setCloudError(msg);
+          showToast(msg, 'error');
+          return;
         } finally {
           setIsCloudBusy(false);
         }
@@ -1713,7 +2137,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'EDIT_LOAN',
       loanId: updatedLoan.id,
@@ -1739,6 +2163,7 @@ export default function App() {
       }
     }
 
+    if (!cloudUser) writeStoredLocalWorkspaceId('guest');
     setLocalLoans((prev) =>
       prev.map((l) => (getLoanDocKey(l) === loanDocKey ? updatedLoan : l))
     );
@@ -1747,6 +2172,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'EDIT_LOAN',
           loanId: loanDocKey,
@@ -1872,7 +2298,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'SOFT_DELETE_LOAN',
       loanId: loan.id,
@@ -1919,6 +2345,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'SOFT_DELETE_LOAN',
           loanId: loanDocKey,
@@ -1982,7 +2409,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'RESTORE_LOAN',
       loanId: loan.id,
@@ -2019,6 +2446,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'RESTORE_LOAN',
           loanId: loanDocKey,
@@ -2109,7 +2537,7 @@ export default function App() {
       id: `AUD-${Date.now()}`,
       timestamp: nowIso,
       officerId: currentOfficer.id,
-      officerName: currentOfficer.name,
+      officerName: auditOfficerName,
       officerRole: currentOfficer.role,
       actionType: 'EDIT_LOAN',
       loanId: loan.id,
@@ -2146,6 +2574,7 @@ export default function App() {
       setOfflineQueue((prev) => [
         {
           id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
           queuedAt: nowIso,
           type: 'EDIT_LOAN',
           loanId: loanDocKey,
@@ -2286,6 +2715,7 @@ export default function App() {
           setOfflineQueue((prev) => [
             {
               id: `OFF-${Date.now()}`,
+              ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
               queuedAt: nowIso,
               type: 'DELETE_AUDIT',
               loanId: auditDocId,
@@ -2317,6 +2747,12 @@ export default function App() {
       const receiptNo = `RCP-${new Date().getFullYear()}-${String(Math.floor(10000 + Math.random() * 90000))}`;
 
       if (type === 'PAYMENT' && loan && typeof installmentNo === 'number' && channel) {
+        const blockedReason = getPaymentBlockedReason(loan);
+        if (blockedReason) {
+          setPendingPinAction(null);
+          showToast(blockedReason, 'error');
+          return;
+        }
         const targetRow = loan.schedule.find((r) => r.installmentNo === installmentNo);
         if (!targetRow) {
           setPendingPinAction(null);
@@ -2399,7 +2835,7 @@ export default function App() {
         ...(isPartialPayment ? { remainingInstallmentBalanceAfter, isPartialPayment: true } : {}),
         ...(excessAppliedNote ? { excessAppliedNote } : {}),
         channel,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         isEarlyPayoff: false,
         isOfflinePending: isOfflineMode,
       };
@@ -2421,10 +2857,10 @@ export default function App() {
           : '';
 
       const auditEntry: AuditEntry = {
-        id: `AUD-${Date.now()}`,
+        id: makeUniqueAuditId(),
         timestamp: nowIso,
         officerId: currentOfficer.id,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         officerRole: currentOfficer.role,
         actionType: 'COLLECT_PAYMENT',
         loanId: loan.id,
@@ -2442,6 +2878,7 @@ export default function App() {
         setOfflineQueue((prev) => [
           {
             id: `OFF-${Date.now()}`,
+            ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
             queuedAt: nowIso,
             type: 'PAYMENT',
             loanId: loanDocKey,
@@ -2478,6 +2915,7 @@ export default function App() {
             setIsCloudBusy(false);
           }
         }
+        if (!cloudUser) writeStoredLocalWorkspaceId('guest');
         setLocalLoans((prev) =>
           prev.map((item) => (getLoanDocKey(item) === loanDocKey ? updatedLoan : item))
         );
@@ -2487,6 +2925,12 @@ export default function App() {
       setPendingPinAction(null);
       setActiveReceipt(receipt);
     } else if (type === 'EARLY_PAYOFF' && loan && channel) {
+      const blockedReason = getPaymentBlockedReason(loan);
+      if (blockedReason) {
+        setPendingPinAction(null);
+        showToast(blockedReason, 'error');
+        return;
+      }
       const discountCfg = pendingPinAction.earlyPayoffDiscount;
       const calc = calculateEarlyPayoff(loan, todayIso, discountCfg);
       const loanCurrency = resolveCurrency(loan.currency);
@@ -2590,16 +3034,16 @@ export default function App() {
         remainingInterestAfter: 0,
         remainingTotalAfter: 0,
         channel,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         isEarlyPayoff: true,
         isOfflinePending: isOfflineMode,
       };
 
       const auditEntry: AuditEntry = {
-        id: `AUD-${Date.now()}`,
+        id: makeUniqueAuditId(),
         timestamp: nowIso,
         officerId: currentOfficer.id,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         officerRole: currentOfficer.role,
         actionType: 'EARLY_PAYOFF',
         loanId: loan.id,
@@ -2620,6 +3064,7 @@ export default function App() {
         setOfflineQueue((prev) => [
           {
             id: `OFF-${Date.now()}`,
+            ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
             queuedAt: nowIso,
             type: 'EARLY_PAYOFF',
             loanId: loanDocKey,
@@ -2690,7 +3135,7 @@ export default function App() {
         id: `AUD-${Date.now()}`,
         timestamp: nowIso,
         officerId: currentOfficer.id,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         officerRole: currentOfficer.role,
         actionType: 'RESET_DATA',
         loanId: scope === 'all' ? 'SYSTEM-RESET-ALL' : 'SYSTEM-RESET-SAMPLE',
@@ -2723,6 +3168,7 @@ export default function App() {
           setOfflineQueue([
             {
               id: `OFF-${Date.now()}`,
+              workspaceId: activeWorkspaceId,
               queuedAt: nowIso,
               type: 'RESET_DATA',
               loanId: auditEntry.loanId,
@@ -2752,7 +3198,11 @@ export default function App() {
             );
             await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
           } catch (err) {
-            setCloudError(err instanceof Error ? err.message : String(err));
+            const msg = formatCloudActionError(err, 'ລ້າງຂໍ້ມູນລະບົບ');
+            setCloudError(msg);
+            showToast(msg, 'error');
+            setPendingPinAction(null);
+            return;
           } finally {
             setIsCloudBusy(false);
           }
@@ -2774,19 +3224,47 @@ export default function App() {
 
   const handleSyncOfflineQueue = async () => {
     if (offlineQueue.length === 0 || isOfflineMode) return;
+    if (cloudUser && !isWorkspaceAccessConfirmed) {
+      showToast(
+        isMembershipPending
+          ? 'ກຳລັງກວດສອບສິດ Workspace ຈາກ Cloud — ກະລຸນາລໍຖ້າສັກຄູ່ແລ້ວລອງຊິ້ງໃໝ່'
+          : `ບັນຊີນີ້ຍັງບໍ່ມີສິດຊິ້ງຂໍ້ມູນເຂົ້າ Workspace (${activeWorkspaceId})`,
+        'error'
+      );
+      return;
+    }
     const nowIso = new Date().toISOString();
 
-    const syncedLogs: AuditEntry[] = offlineQueue.map((item, idx) => {
+    const matchesCurrentWorkspace = (ws?: string) => {
+      if (!ws || !activeWorkspaceId) return true;
+      if (ws === activeWorkspaceId) return true;
+      return !ws.startsWith('ws_') && `ws_${ws}` === activeWorkspaceId;
+    };
+
+    const eligibleItems = offlineQueue.filter((item) => matchesCurrentWorkspace(item.workspaceId));
+    const skippedOtherItems = offlineQueue.filter(
+      (item) => !matchesCurrentWorkspace(item.workspaceId)
+    );
+
+    if (eligibleItems.length === 0 && skippedOtherItems.length > 0) {
+      showToast(
+        `ຄິວອອບລາຍ ${skippedOtherItems.length} ລາຍການເປັນຂອງ Workspace ອື່ນ (${skippedOtherItems[0].workspaceId}) — ກະລຸນາສະຫຼັບໄປ Workspace ນັ້ນກ່ອນຊິ້ງ`,
+        'error'
+      );
+      return;
+    }
+
+    const syncedLogs: AuditEntry[] = eligibleItems.map((item, idx) => {
       const matched = localLoans.find(
         (l) => getLoanDocKey(l) === item.loanId || l.id === item.loanId
       );
       const displayLoanId =
         item.payload.newLoan?.id ?? matched?.id ?? item.loanId;
       return {
-        id: `AUD-${Date.now()}-${idx}`,
+        id: makeUniqueAuditId(String(idx)),
         timestamp: nowIso,
         officerId: currentOfficer.id,
-        officerName: currentOfficer.name,
+        officerName: auditOfficerName,
         officerRole: currentOfficer.role,
         actionType: item.type === 'RESET_DATA' ? 'RESET_DATA' : 'OFFLINE_SYNC',
         loanId: displayLoanId,
@@ -2806,12 +3284,10 @@ export default function App() {
       };
     });
 
-    setLocalAuditLogs((prev) => [...syncedLogs, ...prev]);
-
     if (cloudUser && activeWorkspaceId) {
       setIsCloudBusy(true);
       try {
-        const chronologicalQueue = [...offlineQueue].reverse();
+        const chronologicalQueue = [...eligibleItems].reverse();
         for (const item of chronologicalQueue) {
           const matchingLoan = localLoans.find(
             (l) => getLoanDocKey(l) === item.loanId || l.id === item.loanId
@@ -2888,9 +3364,14 @@ export default function App() {
       }
     }
 
-    const count = offlineQueue.length;
-    setOfflineQueue([]);
-    showToast(`ຊິ້ງຂໍ້ມູນອອບລາຍ ${count} ລາຍການເຂົ້າລະບົບຫຼັກສຳເລັດແລ້ວ`);
+    setLocalAuditLogs((prev) => [...syncedLogs, ...prev]);
+    const count = eligibleItems.length;
+    setOfflineQueue(skippedOtherItems);
+    if (skippedOtherItems.length > 0) {
+      showToast(`ຊິ້ງ ${count} ລາຍການສຳເລັດ (ຍັງເຫຼືອ ${skippedOtherItems.length} ລາຍການຂອງ Workspace ອື່ນ)`);
+    } else {
+      showToast(`ຊິ້ງຂໍ້ມູນອອບລາຍ ${count} ລາຍການເຂົ້າລະບົບຫຼັກສຳເລັດແລ້ວ`);
+    }
   };
 
   const handleUnlockDigit = (d: string) => {
@@ -3314,27 +3795,76 @@ export default function App() {
           </div>
         )}
 
-        {/* Prompt to upload local data if Cloud workspace is signed in & empty (Admin / Manager only) */}
+        {/* Safe Local vs Cloud Conflict / Merge Prompt */}
         {cloudUser &&
-          canManagePortfolio &&
+          hasWorkspaceAccess &&
+          cloudLoans !== null &&
+          pendingLocalMergeLoans.length > 0 &&
+          !isOfflineMode && (
+          <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50/90 backdrop-blur-xl border border-amber-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-[#92400E]">
+              <span className="font-semibold text-[#18181B]">
+                ພົບສັນຍາໃນເຄື່ອງ ({pendingLocalMergeLoans.length} ສັນຍາ) ທີ່ຍັງບໍ່ມີໃນ Cloud:
+              </span>{' '}
+              ເລືອກວິທີຈັດການເພື່ອບໍ່ໃຫ້ທັບຂໍ້ມູນເດີມໃນ Cloud
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {canCollectPayments && (
+                <button
+                  type="button"
+                  onClick={handleUploadLocalToCloud}
+                  disabled={isCloudBusy}
+                  className="btn-tactile min-h-[40px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap cursor-pointer shadow-xs disabled:opacity-50"
+                >
+                  {isCloudBusy
+                    ? 'ກຳລັງອັບໂຫຼດ...'
+                    : `ເພີ່ມສະເພາະສັນຍາໃໝ່ (${pendingLocalMergeLoans.length}) ຂຶ້ນ Cloud`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleUseCloudDataOnly}
+                disabled={isCloudBusy}
+                className="btn-tactile min-h-[40px] px-4 py-1.5 bg-white/90 hover:bg-white border border-amber-300/80 text-[#18181B] text-xs font-medium rounded-full whitespace-nowrap cursor-pointer"
+              >
+                ໃຊ້ຂໍ້ມູນຈາກ Cloud ຢ່າງດຽວ
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Prompt to upload real local data only if Cloud workspace is empty and local has real non-seed contracts */}
+        {cloudUser &&
+          canCollectPayments &&
           hasWorkspaceAccess &&
           cloudLoans !== null &&
           cloudLoans.length === 0 &&
-          localLoans.length > 0 &&
+          realLocalLoans.length > 0 &&
+          pendingLocalMergeLoans.length === 0 &&
           !isOfflineMode && (
           <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/78 backdrop-blur-xl border border-white/85 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-[#4B5563]">
               <span className="font-semibold text-[#18181B]">ຖານຂໍ້ມູນ Cloud ຍັງວ່າງ:</span>{' '}
-              ອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({localLoans.length} ສັນຍາ) ຂຶ້ນ Cloud
+              ອັບໂຫຼດຂໍ້ມູນໃນເຄື່ອງ ({realLocalLoans.length} ສັນຍາ) ຂຶ້ນ Cloud ຫຼື ເລີ່ມໃຊ້ຂໍ້ມູນ Cloud
             </div>
-            <button
-              type="button"
-              onClick={handleUploadLocalToCloud}
-              disabled={isCloudBusy}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
-            >
-              {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂຶ້ນ Cloud'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleUploadLocalToCloud}
+                disabled={isCloudBusy}
+                className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap cursor-pointer shadow-xs"
+              >
+                {isCloudBusy ? 'ກຳລັງອັບໂຫຼດ...' : 'ອັບໂຫຼດຂຶ້ນ Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={handleUseCloudDataOnly}
+                disabled={isCloudBusy}
+                className="btn-tactile min-h-[44px] px-4 py-2 bg-white/85 hover:bg-white border border-zinc-200 text-[#18181B] text-xs font-medium rounded-full whitespace-nowrap cursor-pointer"
+              >
+                ໃຊ້ຂໍ້ມູນ Cloud (ວ່າງ)
+              </button>
+            </div>
           </div>
         )}
 
@@ -3383,6 +3913,7 @@ export default function App() {
             <LoanSimulatorView
               currentOfficer={currentOfficer}
               isOfflineMode={isOfflineMode}
+              canCreateLoans={canCollectPayments}
               existingLoans={allLoans}
               onCreateLoan={handleCreateLoan}
             />
@@ -3434,9 +3965,12 @@ export default function App() {
                   : null
               }
               workspaceId={activeWorkspaceId}
+              sharedTeamWorkspaceId={SHARED_TEAM_WORKSPACE_ID}
+              isSharedTeamWorkspace={isSharedTeamWorkspace}
               workspaceOwnerId={workspaceMeta?.ownerId || ''}
               assignedWorkspaces={assignedWorkspaces}
               hasWorkspaceAccess={hasWorkspaceAccess}
+              isCheckingWorkspaceAccess={isMembershipPending}
               members={workspaceMembers}
               updatingMemberId={updatingMemberId}
               onSignInGoogle={handleSignInGoogle}
@@ -3447,9 +3981,11 @@ export default function App() {
               onUpdateMemberRole={handleUpdateMemberRole}
               onDeleteMember={handleDeleteMember}
               cloudLoansCount={cloudLoans?.length ?? 0}
+              localLoansCount={realLocalLoans.length}
               isCloudBusy={isCloudBusy}
               currentOfficer={currentOfficer}
               canManage={canManagePortfolio}
+              canUploadBackup={canCollectPayments}
               onOpenResetModal={() => {
                 if (canManagePortfolio) {
                   setIsResetModalOpen(true);
