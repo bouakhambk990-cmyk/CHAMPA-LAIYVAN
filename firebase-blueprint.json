@@ -145,6 +145,12 @@
           "type": "string",
           "maxLength": 40
         },
+        "customerPhoto": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 250000,
+          "description": "Client-compressed customer photo data URL (JPEG/PNG/WEBP, max ~180KB to stay safely within Firestore document limits)"
+        },
         "villageDistrict": {
           "type": "string",
           "maxLength": 200

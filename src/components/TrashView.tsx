@@ -11,6 +11,8 @@ import {
   resolveCurrency,
   TRASH_RETENTION_DAYS,
 } from '../utils/loanMath';
+import { CustomerAvatar } from './CustomerAvatar';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { ScrollReveal } from './ScrollReveal';
 import { TactileIconBadge } from './TactileIconBadge';
 
@@ -28,6 +30,7 @@ export function TrashView({
   onPermanentDeleteLoan,
 }: TrashViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [lightboxLoan, setLightboxLoan] = useState<LoanContract | null>(null);
 
   const filteredTrash = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -115,7 +118,14 @@ export function TrashView({
                     key={getLoanDocKey(loan)}
                     className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/60 transition-colors"
                   >
-                    <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <CustomerAvatar
+                        src={loan.customerPhoto}
+                        name={loan.customerName}
+                        size="md"
+                        onClick={loan.customerPhoto ? () => setLightboxLoan(loan) : undefined}
+                      />
+                      <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm sm:text-base font-bold text-[#18181B]">
                           {loan.customerName}
@@ -164,6 +174,7 @@ export function TrashView({
                             : 'ຄົບກຳນົດ 30 ມື້ແລ້ວ'}
                         </span>
                       </div>
+                      </div>
                     </div>
 
                     {isAdminManager && (
@@ -193,6 +204,13 @@ export function TrashView({
           )}
         </section>
       </ScrollReveal>
+
+      <PhotoLightboxModal
+        src={lightboxLoan?.customerPhoto ?? null}
+        customerName={lightboxLoan?.customerName}
+        subtitle={lightboxLoan ? `ສັນຍາ ${lightboxLoan.id} (ໃນຖັງຂີ້ເຫຍື້ອ)` : undefined}
+        onClose={() => setLightboxLoan(null)}
+      />
     </div>
   );
 }

@@ -41,6 +41,8 @@ import {
   roundForCurrency,
 } from '../utils/loanMath';
 import { CapitalReconciliationModal } from './CapitalReconciliationPanel';
+import { CustomerAvatar } from './CustomerAvatar';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { ScrollReveal } from './ScrollReveal';
 import { StatusText } from './StatusText';
 import { TactileIconBadge } from './TactileIconBadge';
@@ -157,6 +159,7 @@ export function DashboardView({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [showClosedLoans, setShowClosedLoans] = useState(false);
+  const [lightboxLoan, setLightboxLoan] = useState<LoanContract | null>(null);
 
   const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
   const [capitalCurrency, setCapitalCurrency] = useState<CurrencyCode>(
@@ -584,18 +587,26 @@ export function DashboardView({
                     key={getLoanDocKey(loan)}
                     className="glass-card-hover flex items-center justify-between gap-3 py-3.5 px-4 rounded-2xl bg-white/65 border border-white/85"
                   >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-bold text-[#18181B]">
-                        <span className="break-words">{loan.customerName}</span>
-                        <span className="font-num tabular-nums text-xs font-medium text-[#6B7280] shrink-0">{loan.id}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusText status={loan.status} daysDelta={daysDelta} compact />
-                        {next && (
-                          <span className="text-xs font-bold text-[#1F2937] font-num tabular-nums">
-                            {formatCurrency(getRowRemainingDue(next), resolveCurrency(loan.currency))}
-                          </span>
-                        )}
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <CustomerAvatar
+                        src={loan.customerPhoto}
+                        name={loan.customerName}
+                        size="sm"
+                        onClick={loan.customerPhoto ? () => setLightboxLoan(loan) : undefined}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-bold text-[#18181B]">
+                          <span className="break-words">{loan.customerName}</span>
+                          <span className="font-num tabular-nums text-xs font-medium text-[#6B7280] shrink-0">{loan.id}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusText status={loan.status} daysDelta={daysDelta} compact />
+                          {next && (
+                            <span className="text-xs font-bold text-[#1F2937] font-num tabular-nums">
+                              {formatCurrency(getRowRemainingDue(next), resolveCurrency(loan.currency))}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <button
@@ -746,37 +757,46 @@ export function DashboardView({
                   delayMs={Math.min(idx, 5) * 45}
                   className="glass-surface glass-card-hover rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4"
                 >
-                  {/* Top: Customer Name + Clean Metadata + Status */}
+                  {/* Top: Customer Avatar + Name + Clean Metadata + Status */}
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="text-lg font-bold text-[#18181B] leading-snug break-words">
-                        {loan.customerName}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#4B5563]">
-                        <span className="font-num tabular-nums font-semibold text-[#18181B] whitespace-nowrap">
-                          {loan.id}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-num tabular-nums whitespace-nowrap">
-                          {paidCount}/{loan.termCount} ງວດ
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="whitespace-nowrap">
-                          {getFrequencyShortLabel(
-                            loan.frequency,
-                            loan.customIntervalDays,
-                            loan.firstInstallmentDays
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <CustomerAvatar
+                        src={loan.customerPhoto}
+                        name={loan.customerName}
+                        size="md"
+                        onClick={loan.customerPhoto ? () => setLightboxLoan(loan) : undefined}
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="text-lg font-bold text-[#18181B] leading-snug break-words">
+                          {loan.customerName}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#4B5563]">
+                          <span className="font-num tabular-nums font-semibold text-[#18181B] whitespace-nowrap">
+                            {loan.id}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-num tabular-nums whitespace-nowrap">
+                            {paidCount}/{loan.termCount} ງວດ
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="whitespace-nowrap">
+                            {getFrequencyShortLabel(
+                              loan.frequency,
+                              loan.customIntervalDays,
+                              loan.firstInstallmentDays
+                            )}
+                          </span>
+                          {loan.isArchived && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 text-[#6B7280] font-medium">
+                                <Archive className="w-3 h-3" aria-hidden="true" />
+                                <span>ປະຫວັດເກົ່າ</span>
+                              </span>
+                            </>
                           )}
-                        </span>
-                        {loan.isArchived && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 text-[#6B7280] font-medium">
-                              <Archive className="w-3 h-3" aria-hidden="true" />
-                              <span>ປະຫວັດເກົ່າ</span>
-                            </span>
-                          </>
-                        )}
+                        </div>
                       </div>
                     </div>
                     <div className="shrink-0">
@@ -921,6 +941,13 @@ export function DashboardView({
         onUpdateCapitalSettings={onUpdateCapitalSettings}
         onUpdateActualBalance={onUpdateActualBalance}
         onClose={() => setIsReconciliationModalOpen(false)}
+      />
+
+      <PhotoLightboxModal
+        src={lightboxLoan?.customerPhoto ?? null}
+        customerName={lightboxLoan?.customerName}
+        subtitle={lightboxLoan ? `ສັນຍາ ${lightboxLoan.id}` : undefined}
+        onClose={() => setLightboxLoan(null)}
       />
     </div>
   );

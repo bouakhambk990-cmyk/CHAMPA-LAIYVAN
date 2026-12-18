@@ -6,6 +6,7 @@ import {
   InterestRateBasis,
 } from '../types/loan';
 import {
+  calculateEffectiveInterestRatePct,
   computeScheduleRunningBalances,
   CURRENCY_CONFIG,
   formatDateLao,
@@ -55,6 +56,7 @@ export function exportScheduleToExcel(params: ExportScheduleExcelParams): void {
   const totalPrincipal = schedule.reduce((s, r) => s + Math.round(r.principalDue), 0);
   const totalInterest = schedule.reduce((s, r) => s + Math.round(r.interestDue), 0);
   const totalPayable = schedule.reduce((s, r) => s + Math.round(r.totalDue), 0);
+  const effectivePct = calculateEffectiveInterestRatePct(totalPrincipal || principalAmount, totalInterest);
 
   const methodLabel =
     interestMethod === 'flat' ? 'ຄົງທີ່ (Flat Rate)' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ (Reducing)';
@@ -76,7 +78,7 @@ export function exportScheduleToExcel(params: ExportScheduleExcelParams): void {
       'ວົງເງິນຕົ້ນທຶນ:',
       Math.round(principalAmount),
       'ອັດຕາດອກເບ້ຍ:',
-      `${rateText} · ${methodLabel}`,
+      `${rateText} · ${methodLabel} (ທຽບເທົ່າ ${effectivePct}%)`,
     ],
     [
       'ຮອບການຈ່າຍ:',

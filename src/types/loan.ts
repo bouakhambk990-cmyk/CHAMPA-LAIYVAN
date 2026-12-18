@@ -120,6 +120,7 @@ export interface LoanContract {
   recycledToInternalId?: string;
   customerName: string;
   customerPhone: string;
+  customerPhoto?: string;
   villageDistrict: string;
   purpose: string;
   currency?: CurrencyCode;

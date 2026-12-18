@@ -11,6 +11,7 @@ import {
   addPeriodDate,
   applyScheduleInterestDiscount,
   calculateCreditAnalysis,
+  calculateEffectiveInterestRatePct,
   calculatePenaltyPercent,
   COLLATERAL_LABELS,
   CURRENCY_CODES,
@@ -25,6 +26,7 @@ import {
   getContractAddressDisplay,
   getContractPhoneDisplay,
   getContractPurposeDisplay,
+  getEffectivePeriodRatePct,
   getFrequencyIntervalDays,
   getLoanTotalPaidInterest,
   getLoanTotalPaidPrincipal,
@@ -37,6 +39,7 @@ import {
   roundForCurrency,
   validateCustomScheduleTerms,
 } from '../utils/loanMath';
+import { CustomerPhotoPicker } from './CustomerPhotoPicker';
 import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 
 interface EditLoanModalProps {
@@ -66,6 +69,7 @@ function sanitizeScheduleIntText(raw: string): string {
 export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerPhoto, setCustomerPhoto] = useState<string | undefined>(undefined);
   const [villageDistrict, setVillageDistrict] = useState('');
   const [purpose, setPurpose] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('LAK');
@@ -95,6 +99,7 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
     const cur = resolveCurrency(loan.currency);
     setCustomerName(loan.customerName);
     setCustomerPhone(getContractPhoneDisplay(loan.customerPhone));
+    setCustomerPhoto(loan.customerPhoto);
     setVillageDistrict(getContractAddressDisplay(loan.villageDistrict));
     setPurpose(getContractPurposeDisplay(loan.purpose));
     setCurrency(cur);
@@ -213,7 +218,14 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       activeTermCount < 1 ||
       activeDaysPerInstallment < 1
     ) {
-      return { firstInstallment: 0, originalTotalInterest: 0, schedule: [] };
+      return {
+        firstInstallment: 0,
+        originalTotalInterest: 0,
+        netTotalInterest: 0,
+        effectiveInterestPct: 0,
+        periodRatePct: 0,
+        schedule: [],
+      };
     }
     const rows = generateAmortizationSchedule({
       principalAmount: parsedPrincipal,
@@ -234,9 +246,13 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       value: parsedDiscountValue,
       currency,
     });
+    const netTotalInterest = discounted.schedule.reduce((s, r) => s + r.interestDue, 0);
     return {
       firstInstallment: discounted.schedule[0]?.totalDue ?? 0,
       originalTotalInterest: discounted.originalTotalInterest,
+      netTotalInterest,
+      effectiveInterestPct: calculateEffectiveInterestRatePct(parsedPrincipal, netTotalInterest),
+      periodRatePct: getEffectivePeriodRatePct(parsedRate, activeTermCount, interestMethod),
       schedule: discounted.schedule,
     };
   }, [
@@ -433,11 +449,13 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
       ...loan,
       customerName: customerName.trim() || loan.customerName,
       customerPhone: customerPhone.trim(),
+      customerPhoto: customerPhoto || undefined,
       villageDistrict: villageDistrict.trim(),
       purpose: purpose.trim(),
       currency,
       principalAmount: cleanPrincipal,
       monthlyInterestRate: cleanRate,
+      interestRateBasis: termsChanged ? 'total_contract' : (loan.interestRateBasis ?? 'total_contract'),
       termCount: cleanTerm,
       interestMethod,
       frequency: nextFrequency,
@@ -550,6 +568,12 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               />
             </div>
           </div>
+          <CustomerPhotoPicker
+            value={customerPhoto}
+            customerName={customerName}
+            onChange={setCustomerPhoto}
+            compact
+          />
         </div>
 
         {/* Loan Terms */}
@@ -595,14 +619,16 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#4B5563] mb-1">ດອກເບ້ຍ (%/ເດືອນ)</label>
+              <label className="block text-xs font-medium text-[#4B5563] mb-1">
+                ດອກເບ້ຍ (% ຕໍ່ສັນຍາ)
+              </label>
               <input
                 type="text"
                 inputMode="decimal"
                 required
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
-                placeholder="ເຊັ່ນ: 2.5"
+                placeholder="ເຊັ່ນ: 10 ຫຼື 20"
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num tabular-nums text-[#18181B] bg-white/85 border border-white/90 rounded-xl shadow-xs placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] transition-colors"
               />
             </div>
@@ -617,6 +643,20 @@ export function EditLoanModal({ loan, onClose, onSave }: EditLoanModalProps) {
                 <option value="flat">ຄົງທີ່ (Flat Rate)</option>
               </select>
             </div>
+            {previewScheduleResult.schedule.length > 0 && (
+              <div className="sm:col-span-2 px-3 py-2 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 text-xs text-[#047857] font-num tabular-nums flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  ດອກເບ້ຍລວມ:{' '}
+                  <strong>{formatCurrency(previewScheduleResult.netTotalInterest, currency)}</strong>{' '}
+                  (ທຽບເທົ່າ <strong>{previewScheduleResult.effectiveInterestPct}%</strong>)
+                </span>
+                <span className="text-[11px] text-[#065F46]">
+                  {interestMethod === 'flat'
+                    ? `ສະເລ່ຍ ≈ ${previewScheduleResult.periodRatePct.toFixed(2)}%/ງວດ`
+                    : `ຕົວຄູນຫຼຸດຕົ້ນ ≈ ${previewScheduleResult.periodRatePct.toFixed(3)}%/ງວດ`}
+                </span>
+              </div>
+            )}
             <div className="sm:col-span-2 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="block text-xs font-medium text-[#4B5563]">

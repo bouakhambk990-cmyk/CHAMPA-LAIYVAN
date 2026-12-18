@@ -19,6 +19,7 @@ import {
 import { useState } from 'react';
 import { InstallmentRow, LoanContract, StaffOfficer } from '../types/loan';
 import {
+  calculateEffectiveInterestRatePct,
   calculateInstallmentLateFee,
   COLLATERAL_LABELS,
   computeScheduleRunningBalances,
@@ -43,8 +44,11 @@ import {
   hasContractCreditAnalysis,
   resolveCurrency,
 } from '../utils/loanMath';
+import { drawCustomerPhotoOnCanvas, loadImageFromSrc } from '../utils/imageCompression';
 import { exportScheduleToExcel } from '../utils/scheduleExport';
 import { ChampaLogo, drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
+import { CustomerAvatar } from './CustomerAvatar';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { StatusText } from './StatusText';
 import { TactileIconBadge } from './TactileIconBadge';
 
@@ -89,6 +93,8 @@ export function LoanDetailDrawer({
   onRevertPaymentBatch,
 }: LoanDetailDrawerProps) {
   const [savedPng, setSavedPng] = useState(false);
+  const [includePhotoInPng, setIncludePhotoInPng] = useState(true);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   if (!loan) return null;
 
@@ -114,6 +120,10 @@ export function LoanDetailDrawer({
   );
   const rateDisplayText = getRateBasisDisplayText(loan.monthlyInterestRate, loan.interestRateBasis);
   const interestSummary = getLoanInterestSummary(loan);
+  const effectiveInterestPct = calculateEffectiveInterestRatePct(
+    loan.principalAmount,
+    interestSummary.netTotalInterest
+  );
   const hasInterestDiscount = interestSummary.discountAmount > 0;
   const phoneDisplay = getContractPhoneDisplay(loan.customerPhone);
   const addressDisplay = getContractAddressDisplay(loan.villageDistrict);
@@ -125,7 +135,12 @@ export function LoanDetailDrawer({
       : `${loan.dailyPenaltyRate ?? 0.15}%/ມື້`;
 
   const handleExportSchedulePng = async () => {
-    const logoImg = await loadChampaLogoImage();
+    const [logoImg, customerPhotoImg] = await Promise.all([
+      loadChampaLogoImage(),
+      includePhotoInPng && loan.customerPhoto
+        ? loadImageFromSrc(loan.customerPhoto)
+        : Promise.resolve(null),
+    ]);
 
     const canvas = document.createElement('canvas');
     const width = 1280;
@@ -246,6 +261,10 @@ export function LoanDetailDrawer({
     // Real App Logo on Top-Left (no staff/user names)
     drawChampaLogoOnCanvas(ctx, logoImg, pad + 26, pad + 24, 72);
 
+    if (customerPhotoImg) {
+      drawCustomerPhotoOnCanvas(ctx, customerPhotoImg, pad + cardW - 122, pad + 20, 96, 20);
+    }
+
     const textStartX = pad + 118;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#B45309';
@@ -278,7 +297,7 @@ export function LoanDetailDrawer({
     ctx.fillStyle = '#4B5563';
     ctx.font = '16px Phetsarath, sans-serif';
     ctx.fillText(
-      `ດອກເບ້ຍ: ${rateDisplayText} (${loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})   ·   ຄວາມຖີ່: ${frequencyShortLabel}   ·   ເລີ່ມ: ${formatDateLao(loan.startDate)}`,
+      `ດອກເບ້ຍ: ${rateDisplayText} (${loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'})   ·   ດອກເບ້ຍລວມ: ${formatCurrency(interestSummary.netTotalInterest, cur)} (ທຽບເທົ່າ ${effectiveInterestPct}%)   ·   ${frequencyShortLabel}   ·   ເລີ່ມ: ${formatDateLao(loan.startDate)}`,
       pad + 26,
       pad + 198
     );
@@ -517,6 +536,7 @@ export function LoanDetailDrawer({
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-40 flex items-center sm:items-stretch justify-center sm:justify-end bg-zinc-900/40 backdrop-blur-sm p-2 sm:p-0"
       role="dialog"
@@ -526,10 +546,20 @@ export function LoanDetailDrawer({
       <div className="w-[96vw] sm:w-full max-w-4xl bg-white/88 backdrop-blur-2xl max-h-[92vh] sm:max-h-none sm:h-full flex flex-col rounded-3xl sm:rounded-none border border-white/90 sm:border-0 sm:border-l sm:border-white/90 shadow-2xl overflow-hidden">
         {/* Clean Frosted Header */}
         <div className="p-4 sm:px-6 sm:py-5 bg-white/75 backdrop-blur-md border-b border-zinc-200/70 space-y-3 shrink-0">
-          {/* Top Row: App Logo + Customer Name + Close Button */}
+          {/* Top Row: Customer Photo or App Logo + Customer Name + Close Button */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
-              <ChampaLogo size={42} className="mt-0.5 shrink-0" />
+              {loan.customerPhoto ? (
+                <CustomerAvatar
+                  src={loan.customerPhoto}
+                  name={loan.customerName}
+                  size="lg"
+                  onClick={() => setLightboxOpen(true)}
+                  className="mt-0.5"
+                />
+              ) : (
+                <ChampaLogo size={42} className="mt-0.5 shrink-0" />
+              )}
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <h2
@@ -626,6 +656,17 @@ export function LoanDetailDrawer({
                 </>
               )}
             </button>
+            {loan.customerPhoto && (
+              <label className="min-h-[44px] px-3 py-2 bg-white/80 border border-white/90 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={includePhotoInPng}
+                  onChange={(e) => setIncludePhotoInPng(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#D97706] rounded cursor-pointer"
+                />
+                <span>ໃສ່ຮູບໃນ PNG</span>
+              </label>
+            )}
           </div>
         </div>
 
@@ -669,7 +710,10 @@ export function LoanDetailDrawer({
                 <div className="font-num font-bold text-xs sm:text-sm text-[#18181B] mt-0.5 tabular-nums leading-snug">
                   {rateDisplayText}{' '}
                   <span className="text-[11px] font-normal text-[#4B5563] block">
-                    ({loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນ'})
+                    ({loan.interestMethod === 'flat' ? 'ຄົງທີ່' : 'ຫຼຸດຕົ້ນ'}) · ທຽບເທົ່າ {effectiveInterestPct}%
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#047857] block">
+                    ລວມ {formatCurrency(interestSummary.netTotalInterest, cur)}
                   </span>
                 </div>
               </div>
@@ -1399,5 +1443,13 @@ export function LoanDetailDrawer({
         )}
       </div>
     </div>
+
+    <PhotoLightboxModal
+      src={lightboxOpen && loan.customerPhoto ? loan.customerPhoto : null}
+      customerName={loan.customerName}
+      subtitle={`ສັນຍາ ${loan.id}`}
+      onClose={() => setLightboxOpen(false)}
+    />
+    </>
   );
 }

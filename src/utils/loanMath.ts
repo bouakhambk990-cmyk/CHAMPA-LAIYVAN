@@ -509,12 +509,75 @@ function computeFlatInstallmentBase(
   return Math.floor(totalTarget / termCount);
 }
 
-function roundScheduleAmount(raw: number, currency: CurrencyCode): number {
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  if (currency === 'LAK' && raw >= 1000) {
-    return Math.round(raw / 1000) * 1000;
+export function solveReducingPeriodRate(
+  targetTotalRatePercent: number,
+  termCount: number
+): number {
+  const cleanRate = Number.isFinite(targetTotalRatePercent)
+    ? Math.max(0, targetTotalRatePercent)
+    : 0;
+  const n = Math.max(1, Math.round(termCount));
+  if (cleanRate <= 0) return 0;
+
+  const targetRatio = cleanRate / 100;
+  if (n === 1) return targetRatio;
+
+  const evalInterestRatio = (r: number): number => {
+    if (r <= 0) return 0;
+    const denom = 1 - Math.pow(1 + r, -n);
+    if (denom <= 0) return Number.POSITIVE_INFINITY;
+    return (n * r) / denom - 1;
+  };
+
+  let lo = 0;
+  let hi = Math.max(targetRatio, 0.01);
+  let guard = 0;
+  while (evalInterestRatio(hi) < targetRatio && guard < 60) {
+    hi *= 2;
+    guard += 1;
   }
-  return Math.round(raw);
+
+  for (let iter = 0; iter < 80; iter++) {
+    const mid = (lo + hi) / 2;
+    if (evalInterestRatio(mid) < targetRatio) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  return (lo + hi) / 2;
+}
+
+export function getEffectivePeriodRatePct(
+  targetTotalRatePercent: number,
+  termCount: number,
+  interestMethod: InterestMethod
+): number {
+  const cleanRate = Number.isFinite(targetTotalRatePercent)
+    ? Math.max(0, targetTotalRatePercent)
+    : 0;
+  const n = Math.max(1, Math.round(termCount));
+  if (cleanRate <= 0) return 0;
+  if (interestMethod === 'flat') {
+    return cleanRate / n;
+  }
+  return solveReducingPeriodRate(cleanRate, n) * 100;
+}
+
+export function calculateEffectiveInterestRatePct(
+  principalAmount: number,
+  totalInterest: number
+): number {
+  if (
+    !Number.isFinite(principalAmount) ||
+    !Number.isFinite(totalInterest) ||
+    principalAmount <= 0 ||
+    totalInterest <= 0
+  ) {
+    return 0;
+  }
+  return Math.round((totalInterest / principalAmount) * 10000) / 100;
 }
 
 export function generateAmortizationSchedule(params: SimulationParams): InstallmentRow[] {
@@ -530,10 +593,13 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
   } = params;
   const currency = resolveCurrency(params.currency);
   const cleanPrincipal = Math.max(0, Math.round(principalAmount));
-  if (cleanPrincipal <= 0 || termCount <= 0) return [];
+  const cleanTerm = Math.max(0, Math.round(termCount));
+  if (cleanPrincipal <= 0 || cleanTerm <= 0) return [];
 
-  const periodsPerMonth = getPeriodsPerMonth(frequency, customIntervalDays);
-  const periodRate = monthlyInterestRate / 100 / periodsPerMonth;
+  const cleanRatePercent = Number.isFinite(monthlyInterestRate)
+    ? Math.max(0, monthlyInterestRate)
+    : 0;
+  const totalTargetInterest = Math.round(cleanPrincipal * (cleanRatePercent / 100));
 
   const resolveDueDate = (installmentNo: number): string => {
     const override = customDueDates?.[installmentNo];
@@ -546,21 +612,20 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
   const rows: InstallmentRow[] = [];
   let balance = cleanPrincipal;
 
-  if (interestMethod === 'flat') {
-    const basePrincipal = computeFlatInstallmentBase(cleanPrincipal, termCount, currency);
-    const totalInterest = Math.round(cleanPrincipal * periodRate * termCount);
-    const baseInterest = computeFlatInstallmentBase(totalInterest, termCount, currency);
+  if (interestMethod === 'flat' || totalTargetInterest <= 0 || cleanTerm === 1) {
+    const basePrincipal = computeFlatInstallmentBase(cleanPrincipal, cleanTerm, currency);
+    const baseInterest = computeFlatInstallmentBase(totalTargetInterest, cleanTerm, currency);
 
     let accumulatedPrincipal = 0;
     let accumulatedInterest = 0;
 
-    for (let k = 1; k <= termCount; k++) {
-      const isLast = k === termCount;
+    for (let k = 1; k <= cleanTerm; k++) {
+      const isLast = k === cleanTerm;
       const principalDue = isLast
         ? Math.max(0, cleanPrincipal - accumulatedPrincipal)
         : basePrincipal;
       const interestDue = isLast
-        ? Math.max(0, totalInterest - accumulatedInterest)
+        ? Math.max(0, totalTargetInterest - accumulatedInterest)
         : baseInterest;
       const totalDue = principalDue + interestDue;
       const endingBalance = isLast ? 0 : Math.max(0, balance - principalDue);
@@ -581,27 +646,86 @@ export function generateAmortizationSchedule(params: SimulationParams): Installm
       balance = endingBalance;
     }
   } else {
-    let pmt = 0;
-    if (periodRate === 0) {
-      pmt = cleanPrincipal / termCount;
-    } else {
-      const factor = Math.pow(1 + periodRate, -termCount);
-      pmt = (cleanPrincipal * periodRate) / (1 - factor);
+    // Reducing Balance calibrated to deliver exact totalTargetInterest across N installments
+    const periodRate = solveReducingPeriodRate(cleanRatePercent, cleanTerm);
+    const factor = Math.pow(1 + periodRate, -cleanTerm);
+    const exactPmt = (cleanPrincipal * periodRate) / (1 - factor);
+
+    const exactPrincipals: number[] = [];
+    const exactInterests: number[] = [];
+    let exactBal = cleanPrincipal;
+
+    for (let k = 1; k <= cleanTerm; k++) {
+      const isLast = k === cleanTerm;
+      const exactInt = exactBal * periodRate;
+      const exactPrin = isLast ? exactBal : Math.max(0, Math.min(exactBal, exactPmt - exactInt));
+      exactInterests.push(exactInt);
+      exactPrincipals.push(exactPrin);
+      exactBal = isLast ? 0 : Math.max(0, exactBal - exactPrin);
     }
 
-    for (let k = 1; k <= termCount; k++) {
-      const isLast = k === termCount;
-      const rawInterest = balance * periodRate;
-      const interestDue = isLast
-        ? Math.round(rawInterest)
-        : roundScheduleAmount(rawInterest, currency);
+    const useThousandIntStep =
+      currency === 'LAK' &&
+      totalTargetInterest >= 10000 * cleanTerm &&
+      totalTargetInterest % 1000 === 0;
+    const useThousandPrinStep =
+      currency === 'LAK' &&
+      cleanPrincipal >= 10000 * cleanTerm &&
+      cleanPrincipal % 1000 === 0;
+    const intStep = useThousandIntStep ? 1000 : 1;
+    const prinStep = useThousandPrinStep ? 1000 : 1;
 
-      let principalDue = isLast
-        ? balance
-        : Math.max(0, roundScheduleAmount(pmt - interestDue, currency));
-      if (principalDue > balance) {
-        principalDue = balance;
+    const roundedInterests: number[] = [];
+    const roundedPrincipals: number[] = [];
+    let cumExactInt = 0;
+    let cumRoundedInt = 0;
+    let cumExactPrin = 0;
+    let cumRoundedPrin = 0;
+
+    for (let k = 1; k <= cleanTerm; k++) {
+      const isLast = k === cleanTerm;
+      const idx = k - 1;
+      cumExactInt += exactInterests[idx];
+      cumExactPrin += exactPrincipals[idx];
+
+      let interestDue: number;
+      if (isLast) {
+        interestDue = Math.max(0, totalTargetInterest - cumRoundedInt);
+      } else {
+        const targetCumInt =
+          intStep > 1 ? Math.round(cumExactInt / intStep) * intStep : Math.round(cumExactInt);
+        interestDue = Math.max(
+          0,
+          Math.min(totalTargetInterest - cumRoundedInt, targetCumInt - cumRoundedInt)
+        );
       }
+      cumRoundedInt += interestDue;
+      roundedInterests.push(interestDue);
+
+      let principalDue: number;
+      if (isLast) {
+        principalDue = Math.max(0, cleanPrincipal - cumRoundedPrin);
+      } else {
+        const targetCumPrin =
+          prinStep > 1 ? Math.round(cumExactPrin / prinStep) * prinStep : Math.round(cumExactPrin);
+        principalDue = Math.max(
+          0,
+          Math.min(cleanPrincipal - cumRoundedPrin, targetCumPrin - cumRoundedPrin)
+        );
+      }
+      cumRoundedPrin += principalDue;
+      roundedPrincipals.push(principalDue);
+    }
+
+    // Preserve exact sums while guaranteeing smooth reducing-balance monotonicity
+    roundedInterests.sort((a, b) => b - a);
+    roundedPrincipals.sort((a, b) => a - b);
+
+    for (let k = 1; k <= cleanTerm; k++) {
+      const isLast = k === cleanTerm;
+      const idx = k - 1;
+      const interestDue = roundedInterests[idx];
+      const principalDue = isLast ? balance : Math.min(balance, roundedPrincipals[idx]);
       const totalDue = principalDue + interestDue;
       const endingBalance = isLast ? 0 : Math.max(0, balance - principalDue);
 

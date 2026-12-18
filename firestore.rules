@@ -162,7 +162,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'internalId', 'isArchived', 'archivedAt', 'recycledToInternalId',
-          'ownerId', 'customerName', 'customerPhone', 'villageDistrict', 'purpose', 'currency',
+          'ownerId', 'customerName', 'customerPhone', 'customerPhoto', 'villageDistrict', 'purpose', 'currency',
           'principalAmount', 'monthlyInterestRate', 'interestRateBasis', 'termCount', 'interestMethod', 'frequency',
           'customIntervalDays', 'firstInstallmentDays', 'startDate', 'createdBy', 'officerName', 'status', 'totalInterestPaid',
           'totalPrincipalPaid', 'totalLateFeePaid', 'dailyPenaltyRate', 'dailyPenaltyAmount',
@@ -182,6 +182,18 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 150
         && data.customerPhone is string && data.customerPhone.size() <= 40
+        && (
+          !('customerPhoto' in data) || (
+            data.customerPhoto is string
+            && data.customerPhoto.size() >= 30
+            && data.customerPhoto.size() <= 250000
+            && (
+              data.customerPhoto[0:23] == 'data:image/jpeg;base64,' ||
+              data.customerPhoto[0:22] == 'data:image/png;base64,' ||
+              data.customerPhoto[0:23] == 'data:image/webp;base64,'
+            )
+          )
+        )
         && data.villageDistrict is string && data.villageDistrict.size() <= 200
         && data.purpose is string && data.purpose.size() <= 250
         && (!('currency' in data) || data.currency in ['LAK', 'THB', 'USD'])
@@ -530,6 +542,7 @@ service cloud.firestore {
                     'earlyPayoffClosed', 'earlyPayoffRebate',
                     'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
                     'originalTotalInterest', 'interestDiscountAmount',
+                    'customerPhoto',
                     'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
                   ])
                 )

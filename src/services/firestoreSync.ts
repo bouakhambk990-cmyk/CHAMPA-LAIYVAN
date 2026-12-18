@@ -31,6 +31,7 @@ import {
   WorkspaceMemberRole,
   WorkspaceMeta,
 } from '../types/loan';
+import { isValidCustomerPhotoDataUrl } from '../utils/imageCompression';
 import {
   buildLegacyLoanIdMap,
   convertLegacyLoanId,
@@ -1208,6 +1209,9 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
     const startDateClean = clampString(loan.startDate, 20);
     updatePayload.customerName = clampString(loan.customerName, 150) || 'ລູກຄ້າ';
     updatePayload.customerPhone = clampString(loan.customerPhone, 40);
+    updatePayload.customerPhoto = isValidCustomerPhotoDataUrl(loan.customerPhoto)
+      ? loan.customerPhoto.trim()
+      : deleteField();
     updatePayload.villageDistrict = clampString(loan.villageDistrict, 200);
     updatePayload.purpose = clampString(loan.purpose, 250);
     updatePayload.currency = resolveCurrency(loan.currency);
@@ -1290,6 +1294,9 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string, docKey?: st
     ownerId,
     customerName: clampString(loan.customerName, 150) || 'ລູກຄ້າ',
     customerPhone: clampString(loan.customerPhone, 40),
+    ...(isValidCustomerPhotoDataUrl(loan.customerPhoto)
+      ? { customerPhoto: loan.customerPhoto.trim() }
+      : {}),
     villageDistrict: clampString(loan.villageDistrict, 200),
     purpose: clampString(loan.purpose, 250),
     currency: resolveCurrency(loan.currency),
@@ -2093,6 +2100,9 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
       typeof raw.recycledToInternalId === 'string' ? raw.recycledToInternalId : undefined,
     customerName: raw.customerName as string,
     customerPhone: (raw.customerPhone as string) ?? '',
+    ...(isValidCustomerPhotoDataUrl(raw.customerPhoto)
+      ? { customerPhoto: raw.customerPhoto.trim() }
+      : {}),
     villageDistrict: (raw.villageDistrict as string) ?? '',
     purpose: (raw.purpose as string) ?? '',
     currency: resolveCurrency(raw.currency as CurrencyCode | undefined),

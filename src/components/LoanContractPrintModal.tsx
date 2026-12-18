@@ -2,6 +2,7 @@ import { Check, Download, FileSpreadsheet, FileText, Landmark, Printer, ShieldAl
 import { useState } from 'react';
 import { LoanContract } from '../types/loan';
 import {
+  calculateEffectiveInterestRatePct,
   COLLATERAL_LABELS,
   computeScheduleRunningBalances,
   CURRENCY_CONFIG,
@@ -18,8 +19,11 @@ import {
   hasContractCollateral,
   resolveCurrency,
 } from '../utils/loanMath';
+import { drawCustomerPhotoOnCanvas, loadImageFromSrc } from '../utils/imageCompression';
 import { exportScheduleToExcel } from '../utils/scheduleExport';
 import { ChampaLogo, drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
+import { CustomerAvatar } from './CustomerAvatar';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { TactileIconBadge } from './TactileIconBadge';
 
 interface LoanContractPrintModalProps {
@@ -75,6 +79,8 @@ function wrapCanvasLines(
 
 export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModalProps) {
   const [savedPng, setSavedPng] = useState(false);
+  const [includePhotoInPng, setIncludePhotoInPng] = useState(true);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   if (!loan) return null;
 
@@ -82,6 +88,10 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
   const interestSummary = getLoanInterestSummary(loan);
   const hasInterestDiscount = interestSummary.discountAmount > 0;
   const totalScheduledInterest = interestSummary.netTotalInterest;
+  const effectiveInterestPct = calculateEffectiveInterestRatePct(
+    loan.principalAmount,
+    totalScheduledInterest
+  );
   const totalScheduledPayable = loan.schedule.reduce((s, r) => s + r.totalDue, 0);
   const frequencyShortLabel = getFrequencyShortLabel(
     loan.frequency,
@@ -116,7 +126,12 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
   };
 
   const handleSaveContractPng = async () => {
-    const logoImg = await loadChampaLogoImage();
+    const [logoImg, customerPhotoImg] = await Promise.all([
+      loadChampaLogoImage(),
+      includePhotoInPng && loan.customerPhoto
+        ? loadImageFromSrc(loan.customerPhoto)
+        : Promise.resolve(null),
+    ]);
 
     const canvas = document.createElement('canvas');
     const width = 1280;
@@ -149,17 +164,23 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       ...(hasInterestDiscount
         ? [
             `ດອກເບ້ຍເດີມ: ${formatCurrency(interestSummary.originalTotalInterest, cur)} · ສ່ວນຫຼຸດ: -${formatCurrency(interestSummary.discountAmount, cur)}`,
-            `ດອກເບ້ຍສຸດທິ: ${formatCurrency(totalScheduledInterest, cur)} · ລວມຕ້ອງຊຳລະ: ${formatCurrency(totalScheduledPayable, cur)}`,
+            `ດອກເບ້ຍສຸດທິ: ${formatCurrency(totalScheduledInterest, cur)} (${effectiveInterestPct}%) · ລວມຕ້ອງຊຳລະ: ${formatCurrency(totalScheduledPayable, cur)}`,
           ]
         : [
-            `ດອກເບ້ຍທັງໝົດ: ${formatCurrency(totalScheduledInterest, cur)} · ລວມຕ້ອງຊຳລະ: ${formatCurrency(totalScheduledPayable, cur)}`,
+            `ດອກເບ້ຍທັງໝົດ: ${formatCurrency(totalScheduledInterest, cur)} (ທຽບເທົ່າ ${effectiveInterestPct}%) · ລວມຕ້ອງຊຳລະ: ${formatCurrency(totalScheduledPayable, cur)}`,
           ]),
     ];
 
     measureCtx.font = fontReg;
-    const borrowerWrapped = borrowerItems.flatMap((t) => wrapCanvasLines(measureCtx, t, halfW - 36));
+    const borrowerTextMaxW = customerPhotoImg ? halfW - 134 : halfW - 36;
+    const borrowerWrapped = borrowerItems.flatMap((t) =>
+      wrapCanvasLines(measureCtx, t, borrowerTextMaxW)
+    );
     const financeWrapped = financeItems.flatMap((t) => wrapCanvasLines(measureCtx, t, halfW - 36));
-    const infoBoxH = 62 + Math.max(borrowerWrapped.length, financeWrapped.length) * 26 + 16;
+    const infoBoxH = Math.max(
+      customerPhotoImg ? 136 : 0,
+      62 + Math.max(borrowerWrapped.length, financeWrapped.length) * 26 + 16
+    );
 
     const penaltyFullText = `ຫາກຜູ້ກູ້ຢືມຊຳລະຊ້າກວ່າວັນຄົບກຳນົດ ຈະຖືກຄິດໄລ່ຄ່າປັບໃໝຊັກຊ້າ ${penaltyClauseText} ສຳລັບງວດທີ່ຄ້າງຊຳລະ.`;
     const penaltyTextMaxW = showCollateral ? halfW - 36 : contentW - 36;
@@ -299,6 +320,9 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
     borrowerWrapped.forEach((line, idx) => {
       ctx.fillText(line, cx + 18, cy + 62 + idx * 26);
     });
+    if (customerPhotoImg) {
+      drawCustomerPhotoOnCanvas(ctx, customerPhotoImg, cx + halfW - 108, cy + 20, 92, 16);
+    }
     financeWrapped.forEach((line, idx) => {
       ctx.fillText(line, cx + halfW + halfGap + 18, cy + 62 + idx * 26);
     });
@@ -497,6 +521,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/40 backdrop-blur-sm p-2.5 sm:p-6 overflow-y-auto print:bg-white print:p-0 print:backdrop-blur-none"
       role="dialog"
@@ -505,14 +530,25 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
     >
       <div className="w-[95vw] sm:w-full max-w-4xl print:max-w-none print:w-full bg-white/88 backdrop-blur-2xl rounded-3xl border border-white/90 overflow-hidden shadow-2xl my-auto max-h-[88vh] sm:max-h-[92vh] flex flex-col print:bg-white print:shadow-none print:border-0 print:rounded-none print:max-h-none print:backdrop-blur-none">
         {/* Modal Header (hidden during print) */}
-        <div className="px-4 py-3.5 sm:px-5 bg-white/55 border-b border-dashed border-zinc-200 flex items-center justify-between gap-3 print:hidden">
+        <div className="px-4 py-3.5 sm:px-5 bg-white/55 border-b border-dashed border-zinc-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="min-w-0">
             <h2 id="contract-print-title" className="text-sm sm:text-base font-bold text-[#18181B]">
               ໃບສັນຍາເງິນກູ້ຢືມ
             </h2>
             <p className="text-xs text-[#B45309] mt-0.5 font-num tabular-nums font-semibold">{loan.id}</p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {loan.customerPhoto && (
+              <label className="min-h-[40px] px-3 py-1.5 bg-white/80 border border-white/90 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={includePhotoInPng}
+                  onChange={(e) => setIncludePhotoInPng(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#D97706] rounded cursor-pointer"
+                />
+                <span>ໃສ່ຮູບໃນ PNG</span>
+              </label>
+            )}
             <button
               type="button"
               onClick={handleExportExcel}
@@ -598,20 +634,31 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
           {/* Borrower & Loan Terms */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-white/60 border border-white/85 rounded-2xl p-4 text-xs print:bg-white print:border-zinc-300 print:shadow-none">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 font-bold text-[#18181B] mb-1.5">
-                <TactileIconBadge icon={UserCheck} tone="amber" size="xs" rounded="lg" />
-                <span>ຂໍ້ມູນຜູ້ກູ້ຢືມ</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 font-bold text-[#18181B] mb-1.5">
+                  <TactileIconBadge icon={UserCheck} tone="amber" size="xs" rounded="lg" />
+                  <span>ຂໍ້ມູນຜູ້ກູ້ຢືມ</span>
+                </div>
+                <div>ຊື່ ແລະ ນາມສະກຸນ: <span className="font-semibold break-words">{loan.customerName}</span></div>
+                {phoneDisplay && (
+                  <div>ເບີໂທຕິດຕໍ່: <span className="font-num tabular-nums whitespace-nowrap">{phoneDisplay}</span></div>
+                )}
+                {addressDisplay && (
+                  <div>ທີ່ຢູ່: <span className="break-words">{addressDisplay}</span></div>
+                )}
+                {purposeDisplay && (
+                  <div>ຈຸດປະສົງ: <span className="break-words">{purposeDisplay}</span></div>
+                )}
               </div>
-              <div>ຊື່ ແລະ ນາມສະກຸນ: <span className="font-semibold break-words">{loan.customerName}</span></div>
-              {phoneDisplay && (
-                <div>ເບີໂທຕິດຕໍ່: <span className="font-num tabular-nums whitespace-nowrap">{phoneDisplay}</span></div>
-              )}
-              {addressDisplay && (
-                <div>ທີ່ຢູ່: <span className="break-words">{addressDisplay}</span></div>
-              )}
-              {purposeDisplay && (
-                <div>ຈຸດປະສົງ: <span className="break-words">{purposeDisplay}</span></div>
+              {loan.customerPhoto && (
+                <CustomerAvatar
+                  src={loan.customerPhoto}
+                  name={loan.customerName}
+                  size="lg"
+                  onClick={() => setLightboxOpen(true)}
+                  className="shrink-0"
+                />
               )}
             </div>
             <div className="space-y-1.5">
@@ -645,7 +692,7 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                   <div>
                     ດອກເບ້ຍສຸດທິ:{' '}
                     <span className="font-num tabular-nums font-semibold text-[#047857]">
-                      {formatCurrency(totalScheduledInterest, cur)}
+                      {formatCurrency(totalScheduledInterest, cur)} ({effectiveInterestPct}%)
                     </span>{' '}
                     · ລວມຕ້ອງຊຳລະ:{' '}
                     <span className="font-num tabular-nums font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
@@ -653,7 +700,11 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                 </>
               ) : (
                 <div>
-                  ດອກເບ້ຍທັງໝົດ: <span className="font-num tabular-nums">{formatCurrency(totalScheduledInterest, cur)}</span> · ລວມຕ້ອງຊຳລະ:{' '}
+                  ດອກເບ້ຍທັງໝົດ:{' '}
+                  <span className="font-num tabular-nums font-semibold text-[#047857]">
+                    {formatCurrency(totalScheduledInterest, cur)} (ທຽບເທົ່າ {effectiveInterestPct}%)
+                  </span>{' '}
+                  · ລວມຕ້ອງຊຳລະ:{' '}
                   <span className="font-num tabular-nums font-bold">{formatCurrency(totalScheduledPayable, cur)}</span>
                 </div>
               )}
@@ -905,5 +956,13 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
         </div>
       </div>
     </div>
+
+    <PhotoLightboxModal
+      src={lightboxOpen && loan.customerPhoto ? loan.customerPhoto : null}
+      customerName={loan.customerName}
+      subtitle={`ສັນຍາ ${loan.id}`}
+      onClose={() => setLightboxOpen(false)}
+    />
+    </>
   );
 }

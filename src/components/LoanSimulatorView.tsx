@@ -26,6 +26,7 @@ import {
 import {
   applyScheduleInterestDiscount,
   calculateCreditAnalysis,
+  calculateEffectiveInterestRatePct,
   calculatePenaltyPercent,
   COLLATERAL_LABELS,
   createInternalLoanId,
@@ -38,9 +39,9 @@ import {
   formatPaymentScheduleSummary,
   generateAmortizationSchedule,
   generateRecycledContractId,
+  getEffectivePeriodRatePct,
   getLoanDocKey,
   getMonthlyInstallmentEquivalent,
-  getPeriodsPerMonth,
   getScheduleDateRuleSummary,
   getTodayIso,
   MAX_SCHEDULE_CYCLE_DAYS,
@@ -48,7 +49,9 @@ import {
   resolveCurrency,
   validateCustomScheduleTerms,
 } from '../utils/loanMath';
+import { drawCustomerPhotoOnCanvas, loadImageFromSrc } from '../utils/imageCompression';
 import { drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
+import { CustomerPhotoPicker } from './CustomerPhotoPicker';
 import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
 import { ScrollReveal } from './ScrollReveal';
 import { TactileIconBadge } from './TactileIconBadge';
@@ -104,6 +107,8 @@ export function LoanSimulatorView({
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerPhoto, setCustomerPhoto] = useState<string | undefined>(undefined);
+  const [includePhotoInPng, setIncludePhotoInPng] = useState(true);
   const [villageDistrict, setVillageDistrict] = useState('');
   const [purpose, setPurpose] = useState('');
 
@@ -232,6 +237,11 @@ export function LoanSimulatorView({
     const totalInterest = simulatedSchedule.reduce((s, r) => s + r.interestDue, 0);
     const totalPayable = simulatedSchedule.reduce((s, r) => s + r.totalDue, 0);
     const firstInstallment = simulatedSchedule[0]?.totalDue ?? 0;
+    const effectiveInterestPct = calculateEffectiveInterestRatePct(totalPrincipal, totalInterest);
+    const originalInterestPct = calculateEffectiveInterestRatePct(
+      totalPrincipal,
+      discountedScheduleResult.originalTotalInterest
+    );
     return {
       totalPrincipal,
       totalInterest,
@@ -239,6 +249,8 @@ export function LoanSimulatorView({
       discountAmount: discountedScheduleResult.discountAmount,
       totalPayable,
       firstInstallment,
+      effectiveInterestPct,
+      originalInterestPct,
     };
   }, [simulatedSchedule, discountedScheduleResult]);
 
@@ -281,13 +293,9 @@ export function LoanSimulatorView({
     return Math.round((principalAmount / collateralValue) * 1000) / 10;
   }, [principalAmount, collateralValue, collateralType]);
 
-  const periodsPerMonth =
-    isScheduleTermsValid && daysPerInstallment > 0
-      ? getPeriodsPerMonth('custom', daysPerInstallment)
-      : 0;
   const periodRatePct =
-    interestRateInput !== '' && isScheduleTermsValid && periodsPerMonth > 0
-      ? monthlyInterestRate / periodsPerMonth
+    interestRateInput !== '' && isScheduleTermsValid && termCount > 0
+      ? getEffectivePeriodRatePct(monthlyInterestRate, termCount, interestMethod)
       : null;
   const dateRuleSummary = isScheduleTermsValid
     ? getScheduleDateRuleSummary('custom', daysPerInstallment)
@@ -385,6 +393,7 @@ export function LoanSimulatorView({
   const resetFormFields = () => {
     setCustomerName('');
     setCustomerPhone('');
+    setCustomerPhoto(undefined);
     setVillageDistrict('');
     setPurpose('');
     setCurrency('LAK');
@@ -454,7 +463,7 @@ export function LoanSimulatorView({
       return;
     }
     if (interestRateInput.trim() === '') {
-      setFormError('ກະລຸນາປ້ອນອັດຕາດອກເບ້ຍຕໍ່ເດືອນ (%)');
+      setFormError('ກະລຸນາປ້ອນອັດຕາດອກເບ້ຍ (%)');
       return;
     }
 
@@ -510,11 +519,13 @@ export function LoanSimulatorView({
         internalId,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
+        ...(customerPhoto ? { customerPhoto } : {}),
         villageDistrict: villageDistrict.trim(),
         purpose: purpose.trim(),
         currency,
         principalAmount,
         monthlyInterestRate,
+        interestRateBasis: 'total_contract',
         termCount,
         interestMethod,
         frequency: 'custom',
@@ -601,7 +612,10 @@ export function LoanSimulatorView({
 
   const handleExportSimulatedPng = async () => {
     if (simulatedSchedule.length === 0) return;
-    const logoImg = await loadChampaLogoImage();
+    const [logoImg, customerPhotoImg] = await Promise.all([
+      loadChampaLogoImage(),
+      includePhotoInPng && customerPhoto ? loadImageFromSrc(customerPhoto) : Promise.resolve(null),
+    ]);
     const canvas = document.createElement('canvas');
     const width = 1080;
     const pad = 36;
@@ -639,6 +653,9 @@ export function LoanSimulatorView({
     ctx.restore();
 
     drawChampaLogoOnCanvas(ctx, logoImg, pad + 26, pad + 24, 68);
+    if (customerPhotoImg) {
+      drawCustomerPhotoOnCanvas(ctx, customerPhotoImg, pad + cardW - 118, pad + 22, 92, 18);
+    }
     const textX = pad + 112;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#B45309';
@@ -652,7 +669,7 @@ export function LoanSimulatorView({
     ctx.fillStyle = '#4B5563';
     ctx.font = '16px Phetsarath, sans-serif';
     ctx.fillText(
-      `ເລີ່ມສັນຍາ: ${formatDateLao(startDate || todayIso)}   ·   ${formatPaymentScheduleSummary(simulatedSchedule.length, daysPerInstallment)}   ·   ${currencyMeta.label}`,
+      `ເລີ່ມສັນຍາ: ${formatDateLao(startDate || todayIso)}   ·   ${formatPaymentScheduleSummary(simulatedSchedule.length, daysPerInstallment)}   ·   ${interestMethod === 'flat' ? 'ຄົງທີ່ (Flat)' : 'ຫຼຸດຕົ້ນຫຼຸດດອກ'}   ·   ${currencyMeta.label}`,
       pad + 26,
       pad + 124
     );
@@ -660,7 +677,7 @@ export function LoanSimulatorView({
     ctx.fillStyle = '#18181B';
     ctx.font = 'bold 18px Phetsarath, sans-serif';
     ctx.fillText(
-      `ວົງເງິນກູ້: ${formatCurrency(totals.totalPrincipal, currency)}   ·   ດອກເບ້ຍ: ${formatCurrency(totals.totalInterest, currency)}   ·   ລວມຊຳລະ: ${formatCurrency(totals.totalPayable, currency)}`,
+      `ວົງເງິນກູ້: ${formatCurrency(totals.totalPrincipal, currency)}   ·   ດອກເບ້ຍ: ${formatCurrency(totals.totalInterest, currency)} (${totals.effectiveInterestPct}%)   ·   ລວມຊຳລະ: ${formatCurrency(totals.totalPayable, currency)}`,
       pad + 26,
       pad + 158
     );
@@ -673,7 +690,7 @@ export function LoanSimulatorView({
       ctx.fillStyle = '#047857';
       ctx.font = 'bold 15px Phetsarath, sans-serif';
       ctx.fillText(
-        `ດອກເບ້ຍເດີມ: ${formatCurrency(totals.originalTotalInterest, currency)}   ·   ສ່ວນຫຼຸດ: -${formatCurrency(totals.discountAmount, currency)}`,
+        `ດອກເບ້ຍເດີມ: ${formatCurrency(totals.originalTotalInterest, currency)} (${totals.originalInterestPct}%)   ·   ສ່ວນຫຼຸດ: -${formatCurrency(totals.discountAmount, currency)}`,
         pad + 26,
         pad + 212
       );
@@ -917,6 +934,13 @@ export function LoanSimulatorView({
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
               />
             </div>
+
+            <CustomerPhotoPicker
+              value={customerPhoto}
+              customerName={customerName}
+              onChange={setCustomerPhoto}
+              disabled={isSaving}
+            />
           </div>
 
           <hr className="border-zinc-200/70" />
@@ -1095,19 +1119,21 @@ export function LoanSimulatorView({
 
             <div className="sm:col-span-3">
               <label className="block text-xs font-medium text-[#4B5563] mb-1">
-                ອັດຕາດອກເບ້ຍ (%/ເດືອນ)
+                ອັດຕາດອກເບ້ຍ (% ຕໍ່ສັນຍາ)
               </label>
               <input
                 type="text"
                 inputMode="decimal"
                 value={interestRateInput}
                 onChange={(e) => setInterestRateInput(sanitizeDecimalText(e.target.value))}
-                placeholder="ເຊັ່ນ: 2.5"
+                placeholder="ເຊັ່ນ: 10 ຫຼື 20"
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
               />
               {periodRatePct !== null && (
-                <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
-                  ອັດຕາດອກເບ້ຍຕໍ່ງວດ (ງວດລະ {daysPerInstallment} ວັນ) ≈ {periodRatePct.toFixed(3)}%/ງວດ
+                <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums leading-relaxed">
+                  {interestMethod === 'flat'
+                    ? `ຄົງທີ່ຄົບ ${monthlyInterestRate}% ຕໍ່ສັນຍາ · ສະເລ່ຍ ≈ ${periodRatePct.toFixed(2)}%/ງວດ (${termCount} ງວດ / ງວດລະ ${daysPerInstallment} ວັນ)`
+                    : `ປັບຕົວຄູນຫຼຸດຕົ້ນ ≈ ${periodRatePct.toFixed(3)}%/ງວດ · ລວມດອກເບ້ຍຄົບ ${monthlyInterestRate}% ຕໍ່ສັນຍາ (${termCount} ງວດ)`}
                 </p>
               )}
             </div>
@@ -1438,6 +1464,17 @@ export function LoanSimulatorView({
                       <span>ຄືນຄ່າວັນທີ ({customDateCount})</span>
                     </button>
                   )}
+                  {simulatedSchedule.length > 0 && customerPhoto && (
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-[11px] font-medium text-[#4B5563] bg-white/75 border border-white/90 rounded-full cursor-pointer select-none whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={includePhotoInPng}
+                        onChange={(e) => setIncludePhotoInPng(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#D97706] rounded cursor-pointer"
+                      />
+                      <span>ໃສ່ຮູບໃນ PNG</span>
+                    </label>
+                  )}
                   {simulatedSchedule.length > 0 && (
                     <button
                       type="button"
@@ -1490,10 +1527,15 @@ export function LoanSimulatorView({
                   <div className="text-sm font-bold text-[#047857] font-num mt-0.5 tabular-nums">
                     {formatCurrency(totals.totalInterest, currency)}
                   </div>
+                  {totals.totalPrincipal > 0 && (
+                    <div className="text-[11px] font-num tabular-nums font-semibold text-[#047857] mt-0.5">
+                      ທຽບເທົ່າ {totals.effectiveInterestPct}%
+                    </div>
+                  )}
                   {totals.discountAmount > 0 && (
                     <div className="text-[11px] font-num tabular-nums text-[#4B5563] mt-0.5 space-y-0.5">
                       <div className="line-through">
-                        ເດີມ: {formatCurrency(totals.originalTotalInterest, currency)}
+                        ເດີມ: {formatCurrency(totals.originalTotalInterest, currency)} ({totals.originalInterestPct}%)
                       </div>
                       <div className="text-[#047857] font-semibold">
                         ສ່ວນຫຼຸດ: -{formatCurrency(totals.discountAmount, currency)}
