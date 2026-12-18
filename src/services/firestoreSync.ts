@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -65,6 +66,36 @@ function isFirestoreNotFoundError(error: unknown): boolean {
   return msg.includes('not-found') || msg.includes('no document to update');
 }
 
+const CLOUD_WRITE_TIMEOUT_MS = 15000;
+const CLOUD_PRECHECK_TIMEOUT_MS = 4500;
+
+function withCloudTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number = CLOUD_WRITE_TIMEOUT_MS,
+  actionLabel = 'ເຊື່ອມຕໍ່ Cloud Firestore'
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new Error(
+          `[code=unavailable] Cloud Firestore backend timeout (${actionLabel} ເກີນ ${Math.round(timeoutMs / 1000)} ວິນາທີ)`
+        )
+      );
+    }, timeoutMs);
+
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 function getFallbackDateIso(): string {
   const now = new Date();
   const yyyy = now.getFullYear();
@@ -89,33 +120,45 @@ export async function ensureWorkspace(
   const path = `workspaces/${workspaceId}`;
   try {
     const ref = doc(db, 'workspaces', workspaceId);
-    const snap = await getDoc(ref);
+    const snap = await withCloudTimeout(getDoc(ref), CLOUD_WRITE_TIMEOUT_MS, 'ກວດສອບ Workspace');
     if (!snap.exists()) {
-      await setDoc(ref, {
-        name: clampString(name, 100) || 'ຈຳປາ ລາຍວັນ',
-        ownerId: ownerUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await withCloudTimeout(
+        setDoc(ref, {
+          name: clampString(name, 100) || 'ຈຳປາ ລາຍວັນ',
+          ownerId: ownerUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        CLOUD_WRITE_TIMEOUT_MS,
+        'ສ້າງ Workspace'
+      );
     }
 
     const isOwner = !snap.exists() || snap.data()?.ownerId === ownerUser.uid;
     if (isOwner) {
       const memberRef = doc(db, 'workspaces', workspaceId, 'members', ownerUser.uid);
-      const memberSnap = await getDoc(memberRef);
+      const memberSnap = await withCloudTimeout(
+        getDoc(memberRef),
+        CLOUD_WRITE_TIMEOUT_MS,
+        'ກວດສອບສະມາຊິກ'
+      );
       if (!memberSnap.exists()) {
         const cleanEmail = ownerUser.email ? clampString(ownerUser.email.toLowerCase(), 150) : '';
-        await setDoc(memberRef, {
-          id: ownerUser.uid,
-          uid: ownerUser.uid,
-          ...(cleanEmail ? { email: cleanEmail } : {}),
-          role: 'owner',
-          displayName:
-            clampString(ownerUser.displayName || ownerUser.email || 'ເຈົ້າຂອງລະບົບ', 120) ||
-            'ເຈົ້າຂອງລະບົບ',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await withCloudTimeout(
+          setDoc(memberRef, {
+            id: ownerUser.uid,
+            uid: ownerUser.uid,
+            ...(cleanEmail ? { email: cleanEmail } : {}),
+            role: 'owner',
+            displayName:
+              clampString(ownerUser.displayName || ownerUser.email || 'ເຈົ້າຂອງລະບົບ', 120) ||
+              'ເຈົ້າຂອງລະບົບ',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          CLOUD_WRITE_TIMEOUT_MS,
+          'ບັນທຶກສະມາຊິກ'
+        );
       }
     }
   } catch (error) {
@@ -1375,9 +1418,13 @@ export async function createCloudLoan(
   const docKey = getLoanDocKey(loan);
   const path = `workspaces/${workspaceId}/loans/${docKey}`;
   try {
-    await setDoc(
-      doc(db, 'workspaces', workspaceId, 'loans', docKey),
-      serializeLoanForCreate(loan, ownerId, docKey)
+    await withCloudTimeout(
+      setDoc(
+        doc(db, 'workspaces', workspaceId, 'loans', docKey),
+        serializeLoanForCreate(loan, ownerId, docKey)
+      ),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ສ້າງສັນຍາສິນເຊື່ອ'
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1395,14 +1442,73 @@ export async function updateCloudLoan(
   const docKey = getLoanDocKey(loan);
   const path = `workspaces/${workspaceId}/loans/${docKey}`;
   const ref = doc(db, 'workspaces', workspaceId, 'loans', docKey);
+
+  if (!fullEdit) {
+    try {
+      const snap = await withCloudTimeout(
+        getDoc(ref),
+        CLOUD_PRECHECK_TIMEOUT_MS,
+        'ກວດສອບສະຖານະສັນຍາ'
+      );
+      if (!snap.exists()) {
+        const uid = auth.currentUser?.uid;
+        if (uid) {
+          await withCloudTimeout(
+            setDoc(ref, serializeLoanForCreate(loan, uid, docKey)),
+            CLOUD_WRITE_TIMEOUT_MS,
+            'ບັນທຶກສັນຍາລົງ Cloud'
+          );
+          return;
+        }
+      } else {
+        const existingData = snap.data();
+        if (existingData?.isDeleted === true) {
+          throw new Error('ສັນຍານີ້ຖືກຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອໃນ Cloud ແລ້ວ — ກະລຸນາໂຫຼດຂໍ້ມູນໃໝ່');
+        }
+        if (existingData?.status === 'closed') {
+          if (
+            loan.status === 'closed' &&
+            safeNonNeg(existingData.totalPrincipalPaid) >= safeNonNeg(loan.totalPrincipalPaid) &&
+            safeNonNeg(existingData.totalInterestPaid) >= safeNonNeg(loan.totalInterestPaid)
+          ) {
+            return;
+          }
+          if (loan.status === 'closed' && existingData.earlyPayoffClosed === true) {
+            return;
+          }
+          throw new Error(
+            'ສັນຍານີ້ຖືກປິດບັນຊີໃນ Cloud ແລ້ວໂດຍອຸປະກອນອື່ນ — ກະລຸນາກວດສອບຕາຕະລາງລ່າສຸດ'
+          );
+        }
+      }
+    } catch (precheckError) {
+      if (
+        precheckError instanceof Error &&
+        (precheckError.message.includes('ຖັງຂີ້ເຫຍື້ອ') ||
+          precheckError.message.includes('ປິດບັນຊີໃນ Cloud'))
+      ) {
+        throw precheckError;
+      }
+      // Fall through to updateDoc / handleFirestoreError if precheck read failed due to permissions/network/timeout
+    }
+  }
+
   try {
-    await updateDoc(ref, buildLoanUpdatePayload(loan, fullEdit));
+    await withCloudTimeout(
+      updateDoc(ref, buildLoanUpdatePayload(loan, fullEdit)),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ອັບເດດການຊຳລະສັນຍາ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       const uid = auth.currentUser?.uid;
       if (uid) {
         try {
-          await setDoc(ref, serializeLoanForCreate(loan, uid, docKey));
+          await withCloudTimeout(
+            setDoc(ref, serializeLoanForCreate(loan, uid, docKey)),
+            CLOUD_WRITE_TIMEOUT_MS,
+            'ບັນທຶກສັນຍາລົງ Cloud'
+          );
           return;
         } catch (createError) {
           handleFirestoreError(createError, OperationType.CREATE, path);
@@ -1421,18 +1527,34 @@ export async function archiveCloudLoan(
   const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
   const ref = doc(db, 'workspaces', workspaceId, 'loans', loanDocKey);
   try {
+    const snap = await withCloudTimeout(getDoc(ref), CLOUD_PRECHECK_TIMEOUT_MS, 'ກວດສອບສັນຍາປິດ');
+    if (!snap.exists()) {
+      return;
+    }
+    const existingData = snap.data();
+    if (
+      existingData?.isArchived === true ||
+      existingData?.isDeleted === true ||
+      existingData?.status !== 'closed'
+    ) {
+      return;
+    }
     const archivedAtClean = clampString(params.archivedAt, 64);
     const recycledClean = params.recycledToInternalId
       ? clampString(params.recycledToInternalId, 128)
       : '';
-    await updateDoc(ref, {
-      isArchived: true,
-      archivedAt: archivedAtClean.length >= 8 ? archivedAtClean : new Date().toISOString(),
-      ...(recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)
-        ? { recycledToInternalId: recycledClean }
-        : {}),
-      updatedAt: serverTimestamp(),
-    });
+    await withCloudTimeout(
+      updateDoc(ref, {
+        isArchived: true,
+        archivedAt: archivedAtClean.length >= 8 ? archivedAtClean : new Date().toISOString(),
+        ...(recycledClean && /^[a-zA-Z0-9_-]+$/.test(recycledClean)
+          ? { recycledToInternalId: recycledClean }
+          : {}),
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ຈັດເກັບສັນຍາປິດ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       return;
@@ -1528,31 +1650,39 @@ export async function softDeleteCloudLoan(
   const resolvedDeletedAt = deletedAtClean.length >= 8 ? deletedAtClean : new Date().toISOString();
   const resolvedExpiresAt = expiresAtClean.length >= 8 ? expiresAtClean : new Date().toISOString();
   try {
-    await updateDoc(ref, {
-      isDeleted: true,
-      deletedAt: resolvedDeletedAt,
-      deletedBy: deletedByClean,
-      expiresAt: resolvedExpiresAt,
-      updatedAt: serverTimestamp(),
-    });
+    await withCloudTimeout(
+      updateDoc(ref, {
+        isDeleted: true,
+        deletedAt: resolvedDeletedAt,
+        deletedBy: deletedByClean,
+        expiresAt: resolvedExpiresAt,
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ຍ້າຍສັນຍາເຂົ້າຖັງຂີ້ເຫຍື້ອ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       const uid = auth.currentUser?.uid;
       if (loanFallback && uid) {
         try {
-          await setDoc(
-            ref,
-            serializeLoanForCreate(
-              {
-                ...loanFallback,
-                isDeleted: true,
-                deletedAt: resolvedDeletedAt,
-                deletedBy: deletedByClean,
-                expiresAt: resolvedExpiresAt,
-              },
-              uid,
-              loanDocKey
-            )
+          await withCloudTimeout(
+            setDoc(
+              ref,
+              serializeLoanForCreate(
+                {
+                  ...loanFallback,
+                  isDeleted: true,
+                  deletedAt: resolvedDeletedAt,
+                  deletedBy: deletedByClean,
+                  expiresAt: resolvedExpiresAt,
+                },
+                uid,
+                loanDocKey
+              )
+            ),
+            CLOUD_WRITE_TIMEOUT_MS,
+            'ບັນທຶກສັນຍາເຂົ້າຖັງຂີ້ເຫຍື້ອ'
           );
         } catch (createError) {
           handleFirestoreError(createError, OperationType.CREATE, path);
@@ -1572,31 +1702,39 @@ export async function restoreCloudLoan(
   const path = `workspaces/${workspaceId}/loans/${loanDocKey}`;
   const ref = doc(db, 'workspaces', workspaceId, 'loans', loanDocKey);
   try {
-    await updateDoc(ref, {
-      isDeleted: false,
-      deletedAt: deleteField(),
-      deletedBy: deleteField(),
-      expiresAt: deleteField(),
-      updatedAt: serverTimestamp(),
-    });
+    await withCloudTimeout(
+      updateDoc(ref, {
+        isDeleted: false,
+        deletedAt: deleteField(),
+        deletedBy: deleteField(),
+        expiresAt: deleteField(),
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ກູ້ຄືນສັນຍາ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       const uid = auth.currentUser?.uid;
       if (loanFallback && uid) {
         try {
-          await setDoc(
-            ref,
-            serializeLoanForCreate(
-              {
-                ...loanFallback,
-                isDeleted: false,
-                deletedAt: undefined,
-                deletedBy: undefined,
-                expiresAt: undefined,
-              },
-              uid,
-              loanDocKey
-            )
+          await withCloudTimeout(
+            setDoc(
+              ref,
+              serializeLoanForCreate(
+                {
+                  ...loanFallback,
+                  isDeleted: false,
+                  deletedAt: undefined,
+                  deletedBy: undefined,
+                  expiresAt: undefined,
+                },
+                uid,
+                loanDocKey
+              )
+            ),
+            CLOUD_WRITE_TIMEOUT_MS,
+            'ກູ້ຄືນສັນຍາ'
           );
         } catch (createError) {
           handleFirestoreError(createError, OperationType.CREATE, path);
@@ -1614,14 +1752,18 @@ export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEnt
   const hasValidAmount =
     typeof entry.amount === 'number' && Number.isFinite(entry.amount) && entry.amount >= 0;
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditDocId), {
-      customerName: clampString(entry.customerName, 150),
-      summary: clampString(entry.summary, 300),
-      officerName: clampString(entry.officerName, 120),
-      officerRole: clampString(entry.officerRole, 120),
-      currency: resolveCurrency(entry.currency),
-      amount: hasValidAmount ? entry.amount : deleteField(),
-    });
+    await withCloudTimeout(
+      updateDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditDocId), {
+        customerName: clampString(entry.customerName, 150),
+        summary: clampString(entry.summary, 300),
+        officerName: clampString(entry.officerName, 120),
+        officerRole: clampString(entry.officerRole, 120),
+        currency: resolveCurrency(entry.currency),
+        amount: hasValidAmount ? entry.amount : deleteField(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ອັບເດດປະຫວັດ'
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1630,7 +1772,11 @@ export async function updateCloudAuditEntry(workspaceId: string, entry: AuditEnt
 export async function deleteCloudAuditEntry(workspaceId: string, auditId: string): Promise<void> {
   const path = `workspaces/${workspaceId}/auditLogs/${auditId}`;
   try {
-    await deleteDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditId));
+    await withCloudTimeout(
+      deleteDoc(doc(db, 'workspaces', workspaceId, 'auditLogs', auditId)),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ລຶບປະຫວັດ'
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1653,6 +1799,10 @@ function serializeAuditForCreate(entry: AuditEntry, ownerId: string) {
   if (typeof entry.amount === 'number' && Number.isFinite(entry.amount) && entry.amount >= 0) {
     payload.amount = entry.amount;
   }
+  const receiptClean = entry.receiptNo ? clampString(entry.receiptNo, 64) : '';
+  if (receiptClean) {
+    payload.receiptNo = receiptClean;
+  }
   if (entry.verifiedMethod) {
     payload.verifiedMethod = entry.verifiedMethod;
   }
@@ -1669,12 +1819,114 @@ export async function createCloudAuditEntry(
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/auditLogs/${entry.id}`;
   try {
-    await setDoc(
-      doc(db, 'workspaces', workspaceId, 'auditLogs', entry.id),
-      serializeAuditForCreate(entry, ownerId)
+    await withCloudTimeout(
+      setDoc(
+        doc(db, 'workspaces', workspaceId, 'auditLogs', entry.id),
+        serializeAuditForCreate(entry, ownerId)
+      ),
+      12000,
+      'ບັນທຶກປະຫວັດ'
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function commitCloudLoanPaymentAtomic(params: {
+  workspaceId: string;
+  ownerId: string;
+  loan: LoanContract;
+  auditEntry: AuditEntry;
+  expectedUnpaidInstallments: number[];
+}): Promise<void> {
+  const { workspaceId, ownerId, loan, auditEntry, expectedUnpaidInstallments } = params;
+  const docKey = getLoanDocKey(loan);
+  const path = `workspaces/${workspaceId}/loans/${docKey}`;
+  const loanRef = doc(db, 'workspaces', workspaceId, 'loans', docKey);
+  const auditRef = doc(db, 'workspaces', workspaceId, 'auditLogs', auditEntry.id);
+
+  try {
+    await withCloudTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(loanRef);
+        if (snap.exists()) {
+          const remoteSchedule = Array.isArray(snap.data()?.schedule)
+            ? (snap.data()?.schedule as Array<{ installmentNo?: number; status?: string }>)
+            : [];
+          const alreadyPaidConflicts = expectedUnpaidInstallments.filter((no) => {
+            const remoteRow = remoteSchedule.find((r) => r.installmentNo === no);
+            return remoteRow?.status === 'paid';
+          });
+          if (alreadyPaidConflicts.length > 0) {
+            throw new Error(
+              `DUPLICATE_PAID:ງວດທີ ${alreadyPaidConflicts.join(', ')} ຖືກຊຳລະໄປແລ້ວໃນລະບົບ Cloud — ກະລຸນາກວດສອບຕາຕະລາງໃໝ່`
+            );
+          }
+          tx.update(loanRef, buildLoanUpdatePayload(loan, false));
+        } else {
+          tx.set(loanRef, serializeLoanForCreate(loan, ownerId, docKey));
+        }
+        tx.set(auditRef, serializeAuditForCreate(auditEntry, ownerId));
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ບັນທຶກການຊຳລະແບບລົງເທື່ອດ່ຽວ'
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('DUPLICATE_PAID:')) {
+      throw new Error(error.message.replace(/^DUPLICATE_PAID:/, ''));
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function revertCloudLoanPaymentAtomic(params: {
+  workspaceId: string;
+  ownerId: string;
+  loan: LoanContract;
+  receiptNo: string;
+  revertAuditEntry: AuditEntry;
+}): Promise<void> {
+  const { workspaceId, ownerId, loan, receiptNo, revertAuditEntry } = params;
+  const docKey = getLoanDocKey(loan);
+  const path = `workspaces/${workspaceId}/loans/${docKey}`;
+  const loanRef = doc(db, 'workspaces', workspaceId, 'loans', docKey);
+  const auditRef = doc(db, 'workspaces', workspaceId, 'auditLogs', revertAuditEntry.id);
+  const cleanReceipt = receiptNo.trim();
+
+  try {
+    await withCloudTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(loanRef);
+        if (snap.exists()) {
+          const remoteSchedule = Array.isArray(snap.data()?.schedule)
+            ? (snap.data()?.schedule as Array<{
+                partialPayments?: Array<{ receiptNo?: string }>;
+              }>)
+            : [];
+          const hasReceiptOnServer = remoteSchedule.some(
+            (r) =>
+              Array.isArray(r.partialPayments) &&
+              r.partialPayments.some((p) => p.receiptNo?.trim() === cleanReceipt)
+          );
+          if (!hasReceiptOnServer) {
+            throw new Error(
+              `ALREADY_REVERTED:ລາຍການໃບຮັບເງິນ ${cleanReceipt} ຖືກຍົກເລີກໄປແລ້ວໃນລະບົບ`
+            );
+          }
+          tx.update(loanRef, buildLoanUpdatePayload(loan, false));
+        } else {
+          tx.set(loanRef, serializeLoanForCreate(loan, ownerId, docKey));
+        }
+        tx.set(auditRef, serializeAuditForCreate(revertAuditEntry, ownerId));
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ຍົກເລີກການລົງບັນທຶກຊຳລະ'
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('ALREADY_REVERTED:')) {
+      throw new Error(error.message.replace(/^ALREADY_REVERTED:/, ''));
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -2031,6 +2283,9 @@ export function subscribeWorkspaceAuditLogs(
           summary: raw.summary,
           amount: raw.amount,
           currency: resolveCurrency(raw.currency as CurrencyCode | undefined),
+          ...(typeof raw.receiptNo === 'string' && raw.receiptNo
+            ? { receiptNo: raw.receiptNo }
+            : {}),
           verifiedMethod: raw.verifiedMethod,
           syncedFromOffline: raw.syncedFromOffline,
         };
@@ -2113,24 +2368,32 @@ export async function saveWorkspaceCapitalSettings(
   const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
 
   try {
-    await updateDoc(ref, {
-      capitalByCurrency: cleanCapital,
-      actualBalanceByCurrency: cleanActual,
-      updatedBy: cleanUpdatedBy,
-      updatedAt: serverTimestamp(),
-    });
+    await withCloudTimeout(
+      updateDoc(ref, {
+        capitalByCurrency: cleanCapital,
+        actualBalanceByCurrency: cleanActual,
+        updatedBy: cleanUpdatedBy,
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ບັນທຶກເງິນທຶນ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       try {
-        await setDoc(ref, {
-          id: 'capital',
-          ownerId,
-          capitalByCurrency: cleanCapital,
-          ...(Object.keys(cleanActual).length > 0 ? { actualBalanceByCurrency: cleanActual } : {}),
-          updatedBy: cleanUpdatedBy,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await withCloudTimeout(
+          setDoc(ref, {
+            id: 'capital',
+            ownerId,
+            capitalByCurrency: cleanCapital,
+            ...(Object.keys(cleanActual).length > 0 ? { actualBalanceByCurrency: cleanActual } : {}),
+            updatedBy: cleanUpdatedBy,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          CLOUD_WRITE_TIMEOUT_MS,
+          'ບັນທຶກເງິນທຶນ'
+        );
         return;
       } catch (createError) {
         handleFirestoreError(createError, OperationType.CREATE, path);
@@ -2189,25 +2452,33 @@ export async function saveWorkspaceOperatingExpense(
   const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
 
   try {
-    await updateDoc(ref, {
-      amountsByCurrency: cleanAmounts,
-      note: cleanNote,
-      updatedBy: cleanUpdatedBy,
-      updatedAt: serverTimestamp(),
-    });
+    await withCloudTimeout(
+      updateDoc(ref, {
+        amountsByCurrency: cleanAmounts,
+        note: cleanNote,
+        updatedBy: cleanUpdatedBy,
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ບັນທຶກຄ່າໃຊ້ຈ່າຍ'
+    );
   } catch (error) {
     if (isFirestoreNotFoundError(error)) {
       try {
-        await setDoc(ref, {
-          id: periodKey,
-          ownerId,
-          periodKey,
-          amountsByCurrency: cleanAmounts,
-          ...(cleanNote ? { note: cleanNote } : {}),
-          updatedBy: cleanUpdatedBy,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await withCloudTimeout(
+          setDoc(ref, {
+            id: periodKey,
+            ownerId,
+            periodKey,
+            amountsByCurrency: cleanAmounts,
+            ...(cleanNote ? { note: cleanNote } : {}),
+            updatedBy: cleanUpdatedBy,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          CLOUD_WRITE_TIMEOUT_MS,
+          'ບັນທຶກຄ່າໃຊ້ຈ່າຍ'
+        );
         return;
       } catch (createError) {
         handleFirestoreError(createError, OperationType.CREATE, path);

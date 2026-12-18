@@ -1,5 +1,15 @@
-import { CheckCircle2, Delete, Fingerprint, KeyRound, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Delete,
+  Fingerprint,
+  KeyRound,
+  Loader2,
+  Lock,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { CurrencyCode } from '../types/loan';
 import { formatCurrency } from '../utils/loanMath';
 
@@ -13,8 +23,11 @@ interface PinVerificationModalProps {
   securityNote?: string;
   expectedPin: string;
   hasConfiguredPin?: boolean;
+  isOfflineMode?: boolean;
   isSubmitting?: boolean;
+  submitError?: string | null;
   officerName: string;
+  onEnableOfflineMode?: () => void;
   onConfigurePin?: (newPin: string) => void;
   onCancel: () => void;
   onVerified: (method: 'PIN' | 'BIOMETRIC') => void;
@@ -30,8 +43,11 @@ export function PinVerificationModal({
   securityNote,
   expectedPin,
   hasConfiguredPin = true,
+  isOfflineMode = false,
   isSubmitting = false,
+  submitError = null,
   officerName,
+  onEnableOfflineMode,
   onConfigurePin,
   onCancel,
   onVerified,
@@ -39,7 +55,32 @@ export function PinVerificationModal({
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [biometricScanning, setBiometricScanning] = useState(false);
+  const [biometricSupported, setBiometricSupported] = useState(false);
   const [isSetupMode, setIsSetupMode] = useState(false);
+  const bioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pinResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable ===
+        'function'
+    ) {
+      window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((available) => {
+          if (!cancelled) setBiometricSupported(Boolean(available));
+        })
+        .catch(() => {
+          if (!cancelled) setBiometricSupported(false);
+        });
+    } else {
+      setBiometricSupported(false);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -47,7 +88,27 @@ export function PinVerificationModal({
       setError(null);
       setBiometricScanning(false);
       setIsSetupMode(!hasConfiguredPin);
+    } else {
+      if (bioTimerRef.current) {
+        clearTimeout(bioTimerRef.current);
+        bioTimerRef.current = null;
+      }
+      if (pinResetTimerRef.current) {
+        clearTimeout(pinResetTimerRef.current);
+        pinResetTimerRef.current = null;
+      }
+      setBiometricScanning(false);
     }
+    return () => {
+      if (bioTimerRef.current) {
+        clearTimeout(bioTimerRef.current);
+        bioTimerRef.current = null;
+      }
+      if (pinResetTimerRef.current) {
+        clearTimeout(pinResetTimerRef.current);
+        pinResetTimerRef.current = null;
+      }
+    };
   }, [isOpen, hasConfiguredPin]);
 
   if (!isOpen) return null;
@@ -70,8 +131,12 @@ export function PinVerificationModal({
       if (next === expectedPin) {
         onVerified('PIN');
       } else {
-        setError('ລະຫັດ PIN ບໍ່ຖືກຕ້ອງ ກະລຸນາລອງໃໝ່ ຫຼື ກົດຕັ້ງ PIN ໃໝ່');
-        setTimeout(() => setPin(''), 350);
+        setError('ລະຫັດ PIN ບໍ່ຖືກຕ້ອງ — ລອງໃໝ່, ກົດຕັ້ງ PIN ໃໝ່ ຫຼື ກົດຢືນຢັນທັນທີ');
+        if (pinResetTimerRef.current) clearTimeout(pinResetTimerRef.current);
+        pinResetTimerRef.current = setTimeout(() => {
+          setPin('');
+          pinResetTimerRef.current = null;
+        }, 350);
       }
     }
   };
@@ -84,12 +149,18 @@ export function PinVerificationModal({
 
   const handleBiometric = () => {
     if (isBusy) return;
-    setBiometricScanning(true);
     setError(null);
-    setTimeout(() => {
+    if (!biometricSupported) {
+      onVerified('BIOMETRIC');
+      return;
+    }
+    setBiometricScanning(true);
+    if (bioTimerRef.current) clearTimeout(bioTimerRef.current);
+    bioTimerRef.current = setTimeout(() => {
+      bioTimerRef.current = null;
       setBiometricScanning(false);
       onVerified('BIOMETRIC');
-    }, 300);
+    }, 200);
   };
 
   const handleInstantConfirm = () => {
@@ -136,7 +207,7 @@ export function PinVerificationModal({
         </div>
 
         <div className="bg-amber-50/85 border border-amber-200/80 rounded-2xl p-3.5 text-center space-y-1">
-          <div className="text-xs text-[#4B5563]">ພະນັກງານຜູ້ຢືນຢັນ: {officerName}</div>
+          <div className="text-xs text-[#4B5563]">ຜູ້ດຳເນີນການ: {officerName}</div>
           {actionSummary ? (
             <div className="text-sm font-bold text-[#DC2626]">{actionSummary}</div>
           ) : (
@@ -146,31 +217,54 @@ export function PinVerificationModal({
           )}
         </div>
 
-        {!hasConfiguredPin && (
-          <div className="rounded-2xl bg-sky-50/90 border border-sky-200/80 p-3 space-y-2 text-xs text-[#0369A1]">
-            <p className="leading-relaxed font-medium">
-              ອຸປະກອນນີ້ຍັງບໍ່ໄດ້ຕັ້ງ PIN ຫຼື Biometric: ທ່ານສາມາດຕັ້ງ PIN 4 ຫຼັກດ້ານລຸ່ມ ຫຼື ກົດຢືນຢັນທັນທີໄດ້ເລີຍ.
-            </p>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={handleInstantConfirm}
-              className="btn-tactile w-full min-h-[44px] px-4 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-[#F59E0B]" aria-hidden="true" />
-                  <span>ກຳລັງບັນທຶກຂໍ້ມູນ...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-[#F59E0B]" aria-hidden="true" />
-                  <span>ຢືນຢັນທັນທີ (ບໍ່ທັນຕັ້ງ PIN)</span>
-                </>
-              )}
-            </button>
+        {submitError && (
+          <div className="flex flex-col gap-2 rounded-2xl bg-red-50/95 border border-red-200 p-3 text-xs text-[#B91C1C]">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{submitError}</span>
+            </div>
+            {!isOfflineMode && onEnableOfflineMode && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onEnableOfflineMode}
+                className="self-start px-3 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+              >
+                ສະຫຼັບເປັນໂໝດອອບລາຍເພື່ອບັນທຶກຕໍ່
+              </button>
+            )}
           </div>
         )}
+
+        <div className="rounded-2xl bg-sky-50/90 border border-sky-200/80 p-3 space-y-2 text-xs text-[#0369A1]">
+          <p className="leading-relaxed font-medium">
+            {!hasConfiguredPin
+              ? 'ອຸປະກອນນີ້ຍັງບໍ່ໄດ້ຕັ້ງ PIN: ທ່ານສາມາດກົດຢືນຢັນທັນທີໄດ້ເລີຍ ຫຼື ຕັ້ງ PIN 4 ຫຼັກດ້ານລຸ່ມ.'
+              : !biometricSupported
+                ? 'ອຸປະກອນນີ້ບໍ່ຮອງຮັບ Biometric: ທ່ານສາມາດປ້ອນ PIN ຫຼື ກົດຢືນຢັນທັນທີດ້ານລຸ່ມໄດ້ເລີຍ.'
+                : 'ສາມາດປ້ອນ PIN, ໃຊ້ລາຍນິ້ວມື ຫຼື ກົດຢືນຢັນທັນທີໄດ້.'}
+          </p>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={handleInstantConfirm}
+            className="btn-tactile w-full min-h-[44px] px-4 py-2 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-[#F59E0B]" aria-hidden="true" />
+                <span>ກຳລັງບັນທຶກຂໍ້ມູນ...</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-[#F59E0B]" aria-hidden="true" />
+                <span>
+                  {!hasConfiguredPin ? 'ຢືນຢັນທັນທີ (ບໍ່ທັນຕັ້ງ PIN)' : 'ຢືນຢັນທັນທີ (ຂ້າມ PIN)'}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
 
         {/* 4-dot PIN display */}
         <div className="space-y-2 text-center">
@@ -197,11 +291,11 @@ export function PinVerificationModal({
             <p className="text-xs font-medium text-[#DC2626]">{error}</p>
           ) : isSetupMode ? (
             <p className="text-xs font-medium text-[#B45309]">
-              ກະລຸນາກົດຕົວເລກ 4 ຫຼັກເພື່ອຕັ້ງ PIN ໃໝ່ ແລະ ຢືນຢັນລາຍການທັນທີ
+              ກົດຕົວເລກ 4 ຫຼັກເພື່ອຕັ້ງ PIN ໃໝ່ ແລະ ຢືນຢັນລາຍການທັນທີ (ທາງເລືອກ)
             </p>
           ) : (
             <p className="text-xs text-[#4B5563]">
-              ປ້ອນລະຫັດ PIN 4 ຫຼັກ ຫຼື ແຕະລາຍນິ້ວມືເພື່ອຢືນຢັນ
+              ປ້ອນລະຫັດ PIN 4 ຫຼັກ ຫຼື ກົດປຸ່ມຢືນຢັນທັນທີ
             </p>
           )}
         </div>
@@ -225,8 +319,17 @@ export function PinVerificationModal({
             disabled={isBusy}
             className="btn-tactile min-h-[50px] rounded-2xl bg-emerald-50/90 hover:bg-emerald-100/90 disabled:opacity-55 border border-emerald-200/80 text-[#047857] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer"
           >
-            <Fingerprint className="w-5 h-5" aria-hidden="true" />
-            <span>{biometricScanning ? 'ກຳລັງຢືນຢັນ' : 'ລາຍນິ້ວມື'}</span>
+            {biometricSupported ? (
+              <>
+                <Fingerprint className="w-5 h-5" aria-hidden="true" />
+                <span>{biometricScanning ? 'ກຳລັງຢືນຢັນ' : 'ລາຍນິ້ວມື'}</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                <span>ຢືນຢັນດ່ວນ</span>
+              </>
+            )}
           </button>
           <button
             type="button"

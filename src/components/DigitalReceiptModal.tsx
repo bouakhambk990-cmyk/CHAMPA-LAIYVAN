@@ -1,5 +1,5 @@
-import { Banknote, Building2, Check, Download, Printer, Share2, WifiOff, X } from 'lucide-react';
-import { useState } from 'react';
+import { Banknote, Building2, Check, Download, Loader2, Printer, RotateCcw, Share2, WifiOff, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { PaymentReceipt } from '../types/loan';
 import { formatCurrency, formatDateTimeLao, resolveCurrency } from '../utils/loanMath';
 
@@ -9,11 +9,23 @@ import { TactileIconBadge } from './TactileIconBadge';
 interface DigitalReceiptModalProps {
   receipt: PaymentReceipt | null;
   onClose: () => void;
+  onRevertPayment?: (receipt: PaymentReceipt) => Promise<void> | void;
+  isReverting?: boolean;
 }
 
-export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalProps) {
+export function DigitalReceiptModal({
+  receipt,
+  onClose,
+  onRevertPayment,
+  isReverting = false,
+}: DigitalReceiptModalProps) {
   const [imageSaved, setImageSaved] = useState(false);
   const [sharedCopied, setSharedCopied] = useState(false);
+  const [confirmingRevert, setConfirmingRevert] = useState(false);
+
+  useEffect(() => {
+    setConfirmingRevert(false);
+  }, [receipt?.receiptNo]);
 
   if (!receipt) return null;
 
@@ -514,6 +526,15 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
               </div>
             )}
 
+            {receipt.officerName && (
+              <div className="flex items-center justify-between gap-3 text-xs text-[#4B5563]">
+                <span>ຜູ້ຮັບເງິນ</span>
+                <span className="font-medium text-[#18181B] text-right truncate">
+                  {receipt.officerName}
+                </span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-3 text-xs text-[#4B5563]">
               <span>ຊ່ອງທາງ</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-[#18181B]">
@@ -576,6 +597,61 @@ export function DigitalReceiptModal({ receipt, onClose }: DigitalReceiptModalPro
             )}
           </button>
         </div>
+
+        {/* Safe Undo / Revert Entry Control */}
+        {onRevertPayment && receipt.receiptNo && (
+          <div className="px-1 print:hidden">
+            {!confirmingRevert ? (
+              <button
+                type="button"
+                disabled={isReverting}
+                onClick={() => setConfirmingRevert(true)}
+                className="btn-tactile w-full min-h-[44px] px-4 py-2 bg-red-50/92 hover:bg-red-100/95 border border-red-200/90 text-[#B91C1C] text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 backdrop-blur-md"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>ຍົກເລີກການລົງບັນທຶກນີ້</span>
+              </button>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-red-50/96 border border-red-200 shadow-md space-y-2.5 text-xs">
+                <p className="text-[#991B1B] font-medium leading-relaxed text-center">
+                  ຢືນຢັນຍົກເລີກລາຍການ {receipt.installmentLabel} ({formatCurrency(receipt.totalPaid, cur)})?
+                  ລະບົບຈະຄືນສະຖານະງວດ ແລະ ຍອດຄົງຄ້າງກັບໄປເປັນຄືເກົ່າ.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isReverting}
+                    onClick={() => setConfirmingRevert(false)}
+                    className="btn-tactile flex-1 min-h-[40px] px-3 py-1.5 rounded-full bg-white border border-zinc-200 text-[#4B5563] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    ບໍ່ຍົກເລີກ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isReverting}
+                    onClick={async () => {
+                      await onRevertPayment(receipt);
+                      setConfirmingRevert(false);
+                    }}
+                    className="btn-tactile flex-1 min-h-[40px] px-3 py-1.5 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isReverting ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                        <span>ກຳລັງຍົກເລີກ...</span>
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>ຢືນຢັນຍົກເລີກ</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

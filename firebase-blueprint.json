@@ -365,6 +365,7 @@
             "APPROVE_LOAN",
             "REJECT_LOAN",
             "COLLECT_PAYMENT",
+            "REVERT_PAYMENT",
             "EARLY_PAYOFF",
             "EDIT_LOAN",
             "UPDATE_CAPITAL",
@@ -401,6 +402,11 @@
         "currency": {
           "type": "string",
           "enum": ["LAK", "THB", "USD"]
+        },
+        "receiptNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
         },
         "verifiedMethod": {
           "type": "string",

@@ -1,4 +1,4 @@
-import { AlertCircle, Banknote, Building2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
+import { AlertCircle, Banknote, Building2, CheckCircle2, Loader2, Lock, QrCode, Sparkles, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { InterestDiscountMode, LoanContract, PaymentChannel } from '../types/loan';
 import { calculateEarlyPayoff, formatCurrency, getTodayIso, resolveCurrency } from '../utils/loanMath';
@@ -15,6 +15,9 @@ interface EarlyPayoffModalProps {
   loan: LoanContract | null;
   isOfflineMode: boolean;
   isCloudSignedIn?: boolean;
+  hasConfiguredPin?: boolean;
+  isSubmitting?: boolean;
+  submitError?: string | null;
   connectionWarning?: string | null;
   onEnableOfflineMode?: () => void;
   onClose: () => void;
@@ -29,6 +32,9 @@ export function EarlyPayoffModal({
   loan,
   isOfflineMode,
   isCloudSignedIn = true,
+  hasConfiguredPin = false,
+  isSubmitting = false,
+  submitError = null,
   connectionWarning,
   onEnableOfflineMode,
   onClose,
@@ -77,9 +83,10 @@ export function EarlyPayoffModal({
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="ປິດ"
-            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#4B5563] hover:text-[#18181B] hover:bg-white cursor-pointer shrink-0 shadow-xs"
+            className="btn-tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#4B5563] hover:text-[#18181B] hover:bg-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 shadow-xs"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -232,16 +239,37 @@ export function EarlyPayoffModal({
           </div>
         )}
 
+        {submitError && (
+          <div className="flex flex-col gap-2 p-3 rounded-2xl bg-red-50/95 border border-red-200 text-xs text-[#B91C1C]">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words leading-relaxed">{submitError}</span>
+            </div>
+            {!isOfflineMode && onEnableOfflineMode && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onEnableOfflineMode}
+                className="self-start px-3 py-1.5 rounded-full bg-[#18181B] hover:bg-[#27272A] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+              >
+                ສະຫຼັບເປັນໂໝດອອບລາຍເພື່ອປິດບັນຊີຕໍ່
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex gap-2.5 pt-1">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 text-sm font-medium text-[#18181B] bg-white/80 border border-white/90 hover:bg-white rounded-full cursor-pointer"
+            className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 text-sm font-medium text-[#18181B] bg-white/80 border border-white/90 hover:bg-white disabled:opacity-50 rounded-full cursor-pointer"
           >
             ຍົກເລີກ
           </button>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() =>
               onProceedToPin(loan, channel, {
                 enabled: discountEnabled,
@@ -249,10 +277,24 @@ export function EarlyPayoffModal({
                 value: parsedDiscountVal,
               })
             }
-            className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
+            className="btn-tactile flex-[1.6] min-h-[46px] px-4 py-2.5 text-sm font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
           >
-            <Lock className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
-            <span>ຢືນຢັນປິດບັນຊີດ້ວຍ PIN</span>
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#F59E0B]" aria-hidden="true" />
+                <span>ກຳລັງບັນທຶກ...</span>
+              </>
+            ) : hasConfiguredPin ? (
+              <>
+                <Lock className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
+                <span>ຢືນຢັນປິດບັນຊີດ້ວຍ PIN</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
+                <span>ຢືນຢັນປິດບັນຊີ ແລະ ບັນທຶກ</span>
+              </>
+            )}
           </button>
         </div>
       </div>

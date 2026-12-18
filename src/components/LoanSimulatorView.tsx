@@ -21,7 +21,6 @@ import {
   InterestDiscountMode,
   InterestMethod,
   LoanContract,
-  PaymentFrequency,
   StaffOfficer,
 } from '../types/loan';
 import {
@@ -36,20 +35,18 @@ import {
   formatDateLao,
   formatDateTimeLao,
   formatMoneyInputText,
-  FREQUENCY_LABELS,
-  FREQUENCY_OPTIONS,
+  formatPaymentScheduleSummary,
   generateAmortizationSchedule,
   generateRecycledContractId,
-  getAutoTermCount,
-  getFrequencyShortLabel,
   getLoanDocKey,
   getMonthlyInstallmentEquivalent,
   getPeriodsPerMonth,
   getScheduleDateRuleSummary,
   getTodayIso,
-  normalizeCustomIntervalDays,
+  MAX_SCHEDULE_CYCLE_DAYS,
   parseMoneyInputText,
   resolveCurrency,
+  validateCustomScheduleTerms,
 } from '../utils/loanMath';
 import { drawChampaLogoOnCanvas, loadChampaLogoImage } from './ChampaLogo';
 import { InterestDiscountControl, parseInterestDiscountInput } from './InterestDiscountControl';
@@ -86,10 +83,10 @@ function sanitizeDecimalText(raw: string): string {
   );
 }
 
-function sanitizeIntText(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
+function sanitizeScheduleIntText(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 3);
   if (!digits) return '';
-  const num = Math.min(365, parseInt(digits, 10));
+  const num = parseInt(digits, 10);
   return num > 0 ? String(num) : '';
 }
 
@@ -115,8 +112,8 @@ export function LoanSimulatorView({
   const [interestRateInput, setInterestRateInput] = useState('');
   const [penaltyAmountInput, setPenaltyAmountInput] = useState('');
   const [interestMethod, setInterestMethod] = useState<InterestMethod>('reducing');
-  const [frequency, setFrequency] = useState<PaymentFrequency>('monthly');
-  const [customIntervalDaysInput, setCustomIntervalDaysInput] = useState('20');
+  const [termCountInput, setTermCountInput] = useState('5');
+  const [daysPerInstallmentInput, setDaysPerInstallmentInput] = useState('5');
   const [startDate, setStartDate] = useState<string>(todayIso);
   const [customDueDates, setCustomDueDates] = useState<Record<number, string>>({});
   const [savedPreviewPng, setSavedPreviewPng] = useState(false);
@@ -165,32 +162,40 @@ export function LoanSimulatorView({
     setCollateralValueInput((prev) => formatMoneyInputText(prev, false));
   };
 
-  const customIntervalDays =
-    frequency === 'custom'
-      ? normalizeCustomIntervalDays(parseInt(customIntervalDaysInput, 10) || 20)
-      : undefined;
-  const termCount = getAutoTermCount(frequency, customIntervalDays);
+  const rawTermCount = termCountInput === '' ? 0 : parseInt(termCountInput, 10) || 0;
+  const rawDaysPerInstallment =
+    daysPerInstallmentInput === '' ? 0 : parseInt(daysPerInstallmentInput, 10) || 0;
+  const scheduleValidation = validateCustomScheduleTerms(rawTermCount, rawDaysPerInstallment);
+  const isScheduleTermsValid = scheduleValidation.valid;
+  const termCount = scheduleValidation.termCount;
+  const daysPerInstallment = scheduleValidation.daysPerInstallment;
+  const totalCycleDays = scheduleValidation.totalDays;
+  const scheduleSummaryText = isScheduleTermsValid
+    ? formatPaymentScheduleSummary(termCount, daysPerInstallment)
+    : null;
 
   const baseSimulatedSchedule = useMemo(() => {
-    if (principalAmount <= 0 || termCount <= 0) return [];
+    if (!isScheduleTermsValid || principalAmount <= 0 || termCount <= 0 || daysPerInstallment <= 0) {
+      return [];
+    }
     return generateAmortizationSchedule({
       principalAmount,
       monthlyInterestRate,
       termCount,
       interestMethod,
-      frequency,
-      customIntervalDays,
+      frequency: 'custom',
+      customIntervalDays: daysPerInstallment,
       startDate: startDate || todayIso,
       currency,
       customDueDates,
     });
   }, [
+    isScheduleTermsValid,
     principalAmount,
     monthlyInterestRate,
     termCount,
+    daysPerInstallment,
     interestMethod,
-    frequency,
-    customIntervalDays,
     startDate,
     todayIso,
     currency,
@@ -245,11 +250,10 @@ export function LoanSimulatorView({
 
   const liveCreditAnalysis = useMemo(() => {
     const firstDue = simulatedSchedule[0]?.totalDue ?? 0;
-    const monthlyInstallmentEquivalent = getMonthlyInstallmentEquivalent(
-      firstDue,
-      frequency,
-      customIntervalDays
-    );
+    const monthlyInstallmentEquivalent =
+      isScheduleTermsValid && daysPerInstallment > 0
+        ? getMonthlyInstallmentEquivalent(firstDue, 'custom', daysPerInstallment, termCount)
+        : 0;
     return calculateCreditAnalysis({
       monthlyIncome,
       monthlyExpenses,
@@ -261,8 +265,9 @@ export function LoanSimulatorView({
     });
   }, [
     simulatedSchedule,
-    frequency,
-    customIntervalDays,
+    isScheduleTermsValid,
+    daysPerInstallment,
+    termCount,
     monthlyIncome,
     monthlyExpenses,
     principalAmount,
@@ -276,10 +281,17 @@ export function LoanSimulatorView({
     return Math.round((principalAmount / collateralValue) * 1000) / 10;
   }, [principalAmount, collateralValue, collateralType]);
 
-  const periodsPerMonth = getPeriodsPerMonth(frequency, customIntervalDays);
-  const periodRatePct = interestRateInput !== '' ? monthlyInterestRate / periodsPerMonth : null;
-  const frequencyShortLabel = getFrequencyShortLabel(frequency, customIntervalDays);
-  const dateRuleSummary = getScheduleDateRuleSummary(frequency, customIntervalDays);
+  const periodsPerMonth =
+    isScheduleTermsValid && daysPerInstallment > 0
+      ? getPeriodsPerMonth('custom', daysPerInstallment)
+      : 0;
+  const periodRatePct =
+    interestRateInput !== '' && isScheduleTermsValid && periodsPerMonth > 0
+      ? monthlyInterestRate / periodsPerMonth
+      : null;
+  const dateRuleSummary = isScheduleTermsValid
+    ? getScheduleDateRuleSummary('custom', daysPerInstallment)
+    : `ຜົນລວມຈຳນວນວັນຕ້ອງບໍ່ເກີນ ${MAX_SCHEDULE_CYCLE_DAYS} ວັນຕໍ່ເດືອນ (ເດືອນ 31 ວັນ ນັບ 30 ວັນ · ກຸມພາ 28–29 ວັນຕາມຈິງ)`;
   const customDateCount = Object.keys(customDueDates).length;
 
   const handleDueDateChange = (installmentNo: number, nextDate: string) => {
@@ -380,8 +392,8 @@ export function LoanSimulatorView({
     setInterestRateInput('');
     setPenaltyAmountInput('');
     setInterestMethod('reducing');
-    setFrequency('monthly');
-    setCustomIntervalDaysInput('20');
+    setTermCountInput('5');
+    setDaysPerInstallmentInput('5');
     setStartDate(todayIso);
     setCustomDueDates({});
     setInterestDiscountEnabled(false);
@@ -397,6 +409,13 @@ export function LoanSimulatorView({
 
   const handleSimulate = () => {
     setSaveMessage(null);
+    if (!isScheduleTermsValid) {
+      setFormError(
+        scheduleValidation.error ??
+          `ຜົນລວມຈຳນວນວັນຕ້ອງບໍ່ເກີນ ${MAX_SCHEDULE_CYCLE_DAYS} ວັນຕໍ່ເດືອນ`
+      );
+      return;
+    }
     if (principalAmount <= 0) {
       setFormError('ກະລຸນາປ້ອນວົງເງິນກູ້ຢືມກ່ອນຈຳລອງຕາຕະລາງ');
       return;
@@ -423,6 +442,13 @@ export function LoanSimulatorView({
       setFormError('ກະລຸນາປ້ອນຊື່ ແລະ ນາມສະກຸນລູກຄ້າ');
       return;
     }
+    if (!isScheduleTermsValid) {
+      setFormError(
+        scheduleValidation.error ??
+          `ຜົນລວມຈຳນວນວັນຕ້ອງບໍ່ເກີນ ${MAX_SCHEDULE_CYCLE_DAYS} ວັນຕໍ່ເດືອນ`
+      );
+      return;
+    }
     if (principalAmount <= 0) {
       setFormError('ກະລຸນາປ້ອນວົງເງິນກູ້ຢືມໃຫ້ຖືກຕ້ອງ');
       return;
@@ -430,14 +456,6 @@ export function LoanSimulatorView({
     if (interestRateInput.trim() === '') {
       setFormError('ກະລຸນາປ້ອນອັດຕາດອກເບ້ຍຕໍ່ເດືອນ (%)');
       return;
-    }
-
-    if (frequency === 'custom') {
-      const rawDays = parseInt(customIntervalDaysInput, 10);
-      if (!rawDays || rawDays < 1 || rawDays > 365) {
-        setFormError('ກະລຸນາປ້ອນຈຳນວນມື້ຕໍ່ງວດ (1 - 365 ມື້)');
-        return;
-      }
     }
 
     if (recentDuplicateMatch && currentDuplicateKey && !isDuplicateConfirmed) {
@@ -457,8 +475,8 @@ export function LoanSimulatorView({
         monthlyInterestRate,
         termCount,
         interestMethod,
-        frequency,
-        customIntervalDays,
+        frequency: 'custom',
+        customIntervalDays: daysPerInstallment,
         startDate: startDate || todayIso,
         currency,
         customDueDates,
@@ -499,8 +517,8 @@ export function LoanSimulatorView({
         monthlyInterestRate,
         termCount,
         interestMethod,
-        frequency,
-        ...(frequency === 'custom' && customIntervalDays ? { customIntervalDays } : {}),
+        frequency: 'custom',
+        customIntervalDays: daysPerInstallment,
         startDate: startDate || todayIso,
         createdAt: nowIso,
         createdBy: currentOfficer.id,
@@ -634,7 +652,7 @@ export function LoanSimulatorView({
     ctx.fillStyle = '#4B5563';
     ctx.font = '16px Phetsarath, sans-serif';
     ctx.fillText(
-      `ເລີ່ມສັນຍາ: ${formatDateLao(startDate || todayIso)}   ·   ${simulatedSchedule.length} ງວດ (${frequencyShortLabel})   ·   ${currencyMeta.label}`,
+      `ເລີ່ມສັນຍາ: ${formatDateLao(startDate || todayIso)}   ·   ${formatPaymentScheduleSummary(simulatedSchedule.length, daysPerInstallment)}   ·   ${currencyMeta.label}`,
       pad + 26,
       pad + 124
     );
@@ -957,76 +975,105 @@ export function LoanSimulatorView({
             </div>
           </div>
 
-          {/* 9 Payment Frequencies + Custom Days Selector */}
+          {/* Custom Payment Schedule: Term Count & Days per Installment (Max 30 days/month) */}
           <div className="space-y-2.5">
-            <div>
-              <label htmlFor="frequency-select" className="block text-xs font-medium text-[#4B5563] mb-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-xs font-medium text-[#4B5563]">
                 ຄວາມຖີ່ການຜ່ອນຊຳລະ
-              </label>
-              <select
-                id="frequency-select"
-                value={frequency}
-                onChange={(e) => {
-                  setFrequency(e.target.value as PaymentFrequency);
-                  setCustomDueDates({});
-                }}
-                className="w-full px-3.5 py-2 min-h-[44px] text-sm font-medium bg-white/85 border border-white/90 rounded-xl text-[#18181B] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+              </span>
+              <span
+                className={`text-[11px] font-num tabular-nums font-semibold ${
+                  isScheduleTermsValid ? 'text-[#B45309]' : 'text-[#DC2626]'
+                }`}
               >
-                {FREQUENCY_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {FREQUENCY_LABELS[opt]}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
-                ຄຳນວນອັດຕະໂນມັດ {termCount} ງວດ ({frequencyShortLabel})
-              </p>
-              <p className="text-[11px] text-[#B45309] mt-0.5 font-num tabular-nums">
-                {dateRuleSummary}
-              </p>
+                {totalCycleDays > 0
+                  ? `ລວມ ${totalCycleDays}/${MAX_SCHEDULE_CYCLE_DAYS} ວັນ`
+                  : `ສູງສຸດ ${MAX_SCHEDULE_CYCLE_DAYS} ວັນ/ເດືອນ`}
+              </span>
             </div>
 
-            {frequency === 'custom' && (
-              <div className="p-3 rounded-2xl bg-amber-50/85 border border-amber-200/80 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="custom-interval-days" className="text-xs font-semibold text-[#18181B]">
-                    ກຳນົດຈຳນວນມື້ຕໍ່ງວດ (Custom)
-                  </label>
-                  <span className="text-[11px] font-num tabular-nums font-semibold text-[#B45309]">
-                    ທຸກໆ {customIntervalDays ?? 20} ມື້
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="term-count-input"
+                  className="block text-xs font-medium text-[#4B5563] mb-1"
+                >
+                  ຈຳນວນງວດ
+                </label>
+                <div className="relative">
                   <input
-                    id="custom-interval-days"
+                    id="term-count-input"
                     type="text"
                     inputMode="numeric"
-                    value={customIntervalDaysInput}
+                    value={termCountInput}
                     onChange={(e) => {
-                      setCustomIntervalDaysInput(sanitizeIntText(e.target.value));
+                      setTermCountInput(sanitizeScheduleIntText(e.target.value));
                       setCustomDueDates({});
+                      setFormError(null);
                     }}
-                    placeholder="ເຊັ່ນ: 20 ຫຼື 45"
-                    className="flex-1 px-3.5 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
+                    placeholder="ເຊັ່ນ: 3, 5"
+                    aria-invalid={!isScheduleTermsValid}
+                    className={`w-full pl-3.5 pr-12 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 rounded-xl text-[#18181B] placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 tabular-nums ${
+                      !isScheduleTermsValid
+                        ? 'border border-red-400 focus:ring-red-500'
+                        : 'border border-white/90 focus:ring-[#D97706]'
+                    }`}
                   />
-                  {[20, 30, 45].map((presetDays) => (
-                    <button
-                      key={presetDays}
-                      type="button"
-                      onClick={() => {
-                        setCustomIntervalDaysInput(String(presetDays));
-                        setCustomDueDates({});
-                      }}
-                      className={`btn-tactile min-h-[44px] px-3 text-xs font-num font-semibold rounded-xl border cursor-pointer whitespace-nowrap ${
-                        customIntervalDays === presetDays
-                          ? 'bg-[#18181B] text-white border-[#18181B]'
-                          : 'bg-white/80 text-[#4B5563] border-white/90 hover:bg-white'
-                      }`}
-                    >
-                      {presetDays} ມື້
-                    </button>
-                  ))}
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#6B7280]">
+                    ງວດ
+                  </span>
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="days-per-installment-input"
+                  className="block text-xs font-medium text-[#4B5563] mb-1"
+                >
+                  ຈຳນວນວັນຕໍ່ງວດ
+                </label>
+                <div className="relative">
+                  <input
+                    id="days-per-installment-input"
+                    type="text"
+                    inputMode="numeric"
+                    value={daysPerInstallmentInput}
+                    onChange={(e) => {
+                      setDaysPerInstallmentInput(sanitizeScheduleIntText(e.target.value));
+                      setCustomDueDates({});
+                      setFormError(null);
+                    }}
+                    placeholder="ເຊັ່ນ: 3, 5"
+                    aria-invalid={!isScheduleTermsValid}
+                    className={`w-full pl-3.5 pr-11 py-2 min-h-[44px] text-sm font-num font-semibold bg-white/85 rounded-xl text-[#18181B] placeholder:text-[#6B7280] placeholder:font-normal focus:outline-none focus:ring-2 tabular-nums ${
+                      !isScheduleTermsValid
+                        ? 'border border-red-400 focus:ring-red-500'
+                        : 'border border-white/90 focus:ring-[#D97706]'
+                    }`}
+                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#6B7280]">
+                    ວັນ
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {!isScheduleTermsValid ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 p-3 rounded-2xl bg-red-50/95 border border-red-200/90 text-xs text-[#DC2626]"
+              >
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="leading-relaxed font-medium">{scheduleValidation.error}</span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 space-y-1">
+                <div className="text-xs font-semibold text-[#18181B] font-num tabular-nums">
+                  {scheduleSummaryText}
+                </div>
+                <p className="text-[11px] text-[#B45309] font-num tabular-nums leading-relaxed">
+                  {dateRuleSummary}
+                </p>
               </div>
             )}
           </div>
@@ -1058,9 +1105,9 @@ export function LoanSimulatorView({
                 placeholder="ເຊັ່ນ: 2.5"
                 className="w-full px-3.5 py-2 min-h-[44px] text-sm font-num bg-white/85 border border-white/90 text-[#18181B] rounded-xl placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#D97706] tabular-nums"
               />
-              {periodRatePct !== null && frequency !== 'monthly' && (
+              {periodRatePct !== null && (
                 <p className="text-[11px] text-[#4B5563] mt-1 font-num tabular-nums">
-                  ອັດຕາຕໍ່ງວດ ({frequencyShortLabel}) ≈ {periodRatePct.toFixed(3)}%/ງວດ
+                  ອັດຕາດອກເບ້ຍຕໍ່ງວດ (ງວດລະ {daysPerInstallment} ວັນ) ≈ {periodRatePct.toFixed(3)}%/ງວດ
                 </p>
               )}
             </div>
@@ -1241,7 +1288,7 @@ export function LoanSimulatorView({
             <button
               type="button"
               onClick={handleSimulate}
-              disabled={isSaving}
+              disabled={isSaving || !isScheduleTermsValid}
               className="btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] bg-white/80 hover:bg-white text-[#18181B] border border-white/90 text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
             >
               <Calculator className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
@@ -1249,7 +1296,7 @@ export function LoanSimulatorView({
             </button>
             <button
               type="submit"
-              disabled={isSaving || !canCreateLoans}
+              disabled={isSaving || !canCreateLoans || !isScheduleTermsValid}
               aria-busy={isSaving}
               className={`btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[46px] text-sm font-medium rounded-full whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm ${
                 isDuplicateConfirmed && !isSaving
@@ -1410,9 +1457,14 @@ export function LoanSimulatorView({
                       )}
                     </button>
                   )}
-                  <span className="text-xs font-medium text-[#B45309] font-num tabular-nums">
-                    {simulatedSchedule.length} ງວດ · {frequencyShortLabel} ·{' '}
-                    {interestMethod === 'flat' ? 'Flat' : 'Reducing'}
+                  <span
+                    className={`text-xs font-medium font-num tabular-nums ${
+                      isScheduleTermsValid ? 'text-[#B45309]' : 'text-[#DC2626]'
+                    }`}
+                  >
+                    {isScheduleTermsValid
+                      ? `${scheduleSummaryText} · ${interestMethod === 'flat' ? 'Flat' : 'Reducing'}`
+                      : 'ເງື່ອນໄຂງວດບໍ່ຖືກຕ້ອງ'}
                   </span>
                 </div>
               </div>
@@ -1460,7 +1512,13 @@ export function LoanSimulatorView({
 
             {simulatedSchedule.length === 0 ? (
               <div className="p-8 text-center text-xs sm:text-sm text-[#4B5563]">
-                ປ້ອນວົງເງິນກູ້ຢືມ ແລະ ອັດຕາດອກເບ້ຍ ເພື່ອສະແດງຕາຕະລາງຜ່ອນຊຳລະ
+                {!isScheduleTermsValid ? (
+                  <span className="text-[#DC2626] font-medium">
+                    {scheduleValidation.error}
+                  </span>
+                ) : (
+                  'ປ້ອນວົງເງິນກູ້ຢືມ ແລະ ອັດຕາດອກເບ້ຍ ເພື່ອສະແດງຕາຕະລາງຜ່ອນຊຳລະ'
+                )}
               </div>
             ) : (
               <div className="max-h-[480px] overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">

@@ -11,6 +11,7 @@ import {
   Mail,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   Share2,
   ShieldCheck,
@@ -79,6 +80,8 @@ interface AuditAndSyncViewProps {
   onOpenResetModal: () => void;
   onEditAuditEntry?: (entry: AuditEntry) => void;
   onDeleteAuditEntry?: (entry: AuditEntry) => void;
+  onRevertAuditPayment?: (entry: AuditEntry) => void;
+  canRevertAuditEntry?: (entry: AuditEntry) => boolean;
   hasLegacyContractIds?: boolean;
   onMigrateLegacyContractIds?: () => void;
 }
@@ -89,6 +92,7 @@ const ACTION_LABELS: Record<AuditActionType, string> = {
   APPROVE_LOAN: 'ອະນຸມັດສັນຍາ',
   REJECT_LOAN: 'ປະຕິເສດສັນຍາ',
   COLLECT_PAYMENT: 'ຮັບຊຳລະງວດ',
+  REVERT_PAYMENT: 'ຍົກເລີກການລົງບັນທຶກຊຳລະ',
   EARLY_PAYOFF: 'ປິດບັນຊີກ່ອນກຳນົດ',
   EDIT_LOAN: 'ແກ້ໄຂຂໍ້ມູນສັນຍາ',
   UPDATE_CAPITAL: 'ແກ້ໄຂເງິນທຶນຕັ້ງຕົ້ນ',
@@ -143,6 +147,8 @@ export function AuditAndSyncView({
   onOpenResetModal,
   onEditAuditEntry,
   onDeleteAuditEntry,
+  onRevertAuditPayment,
+  canRevertAuditEntry,
   hasLegacyContractIds = false,
   onMigrateLegacyContractIds,
 }: AuditAndSyncViewProps) {
@@ -797,6 +803,7 @@ export function AuditAndSyncView({
               [
                 ['ALL', 'ທັງໝົດ'],
                 ['COLLECT_PAYMENT', 'ຮັບຊຳລະ'],
+                ['REVERT_PAYMENT', 'ຍົກເລີກຊຳລະ'],
                 ['EARLY_PAYOFF', 'ປິດບັນຊີ'],
                 ['CREATE_LOAN', 'ສ້າງສັນຍາ'],
                 ['EDIT_LOAN', 'ແກ້ໄຂ'],
@@ -879,30 +886,41 @@ export function AuditAndSyncView({
                     {formatDateTimeLao(entry.timestamp)}
                   </div>
                 </div>
-                {isAdminManager && (
-                  <div className="flex items-center gap-2">
-                    {onEditAuditEntry && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {onRevertAuditPayment &&
+                    entry.actionType === 'COLLECT_PAYMENT' &&
+                    entry.receiptNo &&
+                    (!canRevertAuditEntry || canRevertAuditEntry(entry)) && (
                       <button
                         type="button"
-                        onClick={() => onEditAuditEntry(entry)}
-                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+                        onClick={() => onRevertAuditPayment(entry)}
+                        className="btn-tactile min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-[#B45309] bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/90 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Pencil className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
-                        <span>ແກ້ໄຂ</span>
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>ຍົກເລີກການລົງບັນທຶກນີ້</span>
                       </button>
                     )}
-                    {onDeleteAuditEntry && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteAuditEntry(entry)}
-                        className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>ລຶບ</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+                  {isAdminManager && onEditAuditEntry && (
+                    <button
+                      type="button"
+                      onClick={() => onEditAuditEntry(entry)}
+                      className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
+                      <span>ແກ້ໄຂ</span>
+                    </button>
+                  )}
+                  {isAdminManager && onDeleteAuditEntry && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAuditEntry(entry)}
+                      className="btn-tactile min-h-[44px] px-3.5 py-2 text-xs font-medium text-[#DC2626] bg-red-50/90 hover:bg-red-100/90 border border-red-200/80 rounded-full inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>ລຶບ</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}

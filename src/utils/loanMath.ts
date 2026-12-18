@@ -184,9 +184,76 @@ export const PERIODS_PER_MONTH: Record<PaymentFrequency, number> = {
   custom: 1,
 };
 
+export const MAX_SCHEDULE_CYCLE_DAYS = 30;
+
 export function normalizeCustomIntervalDays(days?: number): number {
-  if (typeof days !== 'number' || !Number.isFinite(days)) return 20;
+  if (typeof days !== 'number' || !Number.isFinite(days)) return 5;
   return Math.max(1, Math.min(365, Math.round(days)));
+}
+
+export interface CustomScheduleValidationResult {
+  valid: boolean;
+  termCount: number;
+  daysPerInstallment: number;
+  totalDays: number;
+  error: string | null;
+}
+
+export function validateCustomScheduleTerms(
+  termCountRaw: number,
+  daysPerInstallmentRaw: number,
+  maxTotalDays: number = MAX_SCHEDULE_CYCLE_DAYS
+): CustomScheduleValidationResult {
+  const termCount = Number.isFinite(termCountRaw) ? Math.floor(termCountRaw) : 0;
+  const daysPerInstallment = Number.isFinite(daysPerInstallmentRaw)
+    ? Math.floor(daysPerInstallmentRaw)
+    : 0;
+  const totalDays = termCount > 0 && daysPerInstallment > 0 ? termCount * daysPerInstallment : 0;
+
+  if (termCount < 1) {
+    return {
+      valid: false,
+      termCount,
+      daysPerInstallment,
+      totalDays,
+      error: 'ກະລຸນາປ້ອນ "ຈຳນວນງວດ" ຢ່າງໜ້ອຍ 1 ງວດ',
+    };
+  }
+
+  if (daysPerInstallment < 1) {
+    return {
+      valid: false,
+      termCount,
+      daysPerInstallment,
+      totalDays,
+      error: 'ກະລຸນາປ້ອນ "ຈຳນວນວັນຕໍ່ງວດ" ຢ່າງໜ້ອຍ 1 ວັນ',
+    };
+  }
+
+  if (totalDays > maxTotalDays) {
+    return {
+      valid: false,
+      termCount,
+      daysPerInstallment,
+      totalDays,
+      error: `ຜົນລວມຈຳນວນວັນທັງໝົດ (${termCount} ງວດ × ${daysPerInstallment} ວັນ = ${totalDays} ວັນ) ເກີນ ${maxTotalDays} ວັນຕໍ່ເດືອນ — ກະລຸນາປັບຄ່າໃຫ້ບໍ່ເກີນ ${maxTotalDays} ວັນ`,
+    };
+  }
+
+  return {
+    valid: true,
+    termCount,
+    daysPerInstallment,
+    totalDays,
+    error: null,
+  };
+}
+
+export function formatPaymentScheduleSummary(
+  termCount: number,
+  daysPerInstallment: number
+): string {
+  return `ກຳນົດຈ່າຍ ${termCount} ງວດ / ງວດລະ ${daysPerInstallment} ວັນ`;
 }
 
 export function getPeriodsPerMonth(
@@ -205,7 +272,7 @@ export function getAutoTermCount(
 ): number {
   if (frequency === 'custom' || frequency === 'every_n_days') {
     const days = normalizeCustomIntervalDays(customIntervalDays);
-    return Math.max(1, Math.min(365, Math.round(30 / days)));
+    return Math.max(1, Math.min(365, Math.floor(30 / days)));
   }
   return Math.max(1, Math.min(365, Math.round(PERIODS_PER_MONTH[frequency] ?? 1)));
 }
@@ -223,9 +290,9 @@ export function getFrequencyShortLabel(
       firstInstallmentDays >= 1 &&
       firstInstallmentDays !== days
     ) {
-      return `ທຸກ ${days} ມື້ (ງວດ 1: ${normalizeCustomIntervalDays(firstInstallmentDays)} ມື້)`;
+      return `ງວດລະ ${days} ວັນ (ງວດ 1: ${normalizeCustomIntervalDays(firstInstallmentDays)} ວັນ)`;
     }
-    return `ທຸກ ${days} ມື້`;
+    return `ງວດລະ ${days} ວັນ`;
   }
   return FREQUENCY_SHORT_LABELS[frequency] ?? 'ລາຍເດືອນ';
 }
@@ -243,9 +310,15 @@ export function getRateBasisDisplayText(
 export function getMonthlyInstallmentEquivalent(
   installmentAmount: number,
   frequency: PaymentFrequency,
-  customIntervalDays?: number
+  customIntervalDays?: number,
+  termCount?: number
 ): number {
-  return installmentAmount * getPeriodsPerMonth(frequency, customIntervalDays);
+  const periods = getPeriodsPerMonth(frequency, customIntervalDays);
+  const effectivePeriods =
+    typeof termCount === 'number' && Number.isFinite(termCount) && termCount > 0
+      ? Math.min(periods, termCount)
+      : periods;
+  return installmentAmount * effectivePeriods;
 }
 
 export function formatLAK(amount: number): string {
@@ -302,9 +375,9 @@ export function getScheduleDateRuleSummary(
   const interval = getFrequencyIntervalDays(frequency, customIntervalDays);
   const firstGap = getFirstInstallmentGapDays(frequency, customIntervalDays);
   if (interval <= 1) {
-    return 'ງວດທີ 1 ຫ່າງ 1 ວັນ, ງວດຕໍ່ໄປທຸກໆ 1 ວັນ';
+    return 'ງວດທີ 1 ຫ່າງ 1 ວັນ · ງວດຕໍ່ໄປທຸກໆ 1 ວັນ (ເດືອນ 31 ວັນ ນັບ 30 ວັນ · ກຸມພາ 28–29 ວັນຕາມຈິງ)';
   }
-  return `ງວດທີ 1 ຫ່າງ ${firstGap} ວັນ · ງວດຕໍ່ໄປທຸກໆ ${interval} ວັນ (1 ເດືອນ = 30 ວັນ, ກຸມພາ 28–29 ວັນ)`;
+  return `ງວດທີ 1 ຫ່າງ ${firstGap} ວັນ · ງວດຕໍ່ໄປທຸກໆ ${interval} ວັນ (ເດືອນ 31 ວັນ ນັບ 30 ວັນ · ກຸມພາ 28–29 ວັນຕາມຈິງ)`;
 }
 
 export function isLeapYear(year: number): boolean {
@@ -313,6 +386,17 @@ export function isLeapYear(year: number): boolean {
 
 export function getFebLastDay(year: number): number {
   return isLeapYear(year) ? 29 : 28;
+}
+
+/**
+ * Month day count for cross-month due-date calculation:
+ * - Months with 31 days (Jan, Mar, May, Jul, Aug, Oct, Dec) count strictly as 30 days.
+ * - Months with 30 days (Apr, Jun, Sep, Nov) count as 30 days.
+ * - February uses its actual calendar days (28 in common years, 29 in leap years).
+ */
+export function getMonthCycleLength(year: number, month: number): number {
+  if (month === 2) return getFebLastDay(year);
+  return 30;
 }
 
 function formatIsoYmd(year: number, month: number, day: number): string {
@@ -327,27 +411,33 @@ export function addDaysStandard30Month(startIso: string, offsetDays: number): st
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
     return getTodayIso();
   }
-  const [y, m, d] = parts;
-  if (offsetDays <= 0) return formatIsoYmd(y, m, d);
+  let [year, month, day] = parts;
+  if (offsetDays <= 0) return formatIsoYmd(year, month, day);
 
-  const isStartMonthEnd = d >= 30 || (m === 2 && d === getFebLastDay(y));
-  const baseDay = isStartMonthEnd ? 30 : d;
+  let currentMonthLen = getMonthCycleLength(year, month);
+  if (day > currentMonthLen) {
+    day = currentMonthLen;
+  }
 
-  const totalMonthsFromEpoch = y * 12 + (m - 1);
-  const totalDaysInVirtualCalendar = baseDay - 1 + offsetDays;
-  const monthDelta = Math.floor(totalDaysInVirtualCalendar / 30);
-  const dayIn30Month = (totalDaysInVirtualCalendar % 30) + 1;
+  let remaining = Math.round(offsetDays);
+  while (remaining > 0) {
+    currentMonthLen = getMonthCycleLength(year, month);
+    const daysLeftInMonth = currentMonthLen - day;
+    if (remaining <= daysLeftInMonth) {
+      day += remaining;
+      remaining = 0;
+    } else {
+      remaining -= daysLeftInMonth + 1;
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+      day = 1;
+    }
+  }
 
-  const targetTotalMonth = totalMonthsFromEpoch + monthDelta;
-  const targetYear = Math.floor(targetTotalMonth / 12);
-  const targetMonth = (targetTotalMonth % 12) + 1;
-
-  const targetDay =
-    targetMonth === 2
-      ? Math.min(dayIn30Month, getFebLastDay(targetYear))
-      : dayIn30Month;
-
-  return formatIsoYmd(targetYear, targetMonth, targetDay);
+  return formatIsoYmd(year, month, day);
 }
 
 export function addPeriodDate(
@@ -358,9 +448,6 @@ export function addPeriodDate(
 ): string {
   if (periodIndex <= 0) return startIso;
   const interval = getFrequencyIntervalDays(frequency, customIntervalDays);
-  if (interval <= 1) {
-    return shiftDaysIso(startIso, periodIndex);
-  }
   const firstGap = getFirstInstallmentGapDays(frequency, customIntervalDays);
   const totalOffsetDays = firstGap + (periodIndex - 1) * interval;
   return addDaysStandard30Month(startIso, totalOffsetDays);
@@ -1389,6 +1476,660 @@ export function applyLoanPayment(params: ApplyLoanPaymentParams): ApplyLoanPayme
     isPartialPayment,
     affectedInstallments,
     excessAppliedNote,
+  };
+}
+
+export function formatInstallmentRangeLabel(installmentNos: number[]): string {
+  const uniqueSorted = Array.from(
+    new Set(
+      installmentNos
+        .map((n) => Math.round(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1)
+    )
+  ).sort((a, b) => a - b);
+
+  if (uniqueSorted.length === 0) return 'ບໍ່ມີງວດ';
+  if (uniqueSorted.length === 1) return `ງວດທີ ${uniqueSorted[0]}`;
+
+  const parts: string[] = [];
+  let start = uniqueSorted[0];
+  let prev = uniqueSorted[0];
+
+  for (let i = 1; i < uniqueSorted.length; i++) {
+    const curr = uniqueSorted[i];
+    if (curr === prev + 1) {
+      prev = curr;
+    } else {
+      parts.push(start === prev ? `${start}` : `${start}–${prev}`);
+      start = curr;
+      prev = curr;
+    }
+  }
+  parts.push(start === prev ? `${start}` : `${start}–${prev}`);
+
+  return `ງວດທີ ${parts.join(', ')}`;
+}
+
+export type BulkOverpaymentMode = 'cascade_next' | 'selected_only';
+
+export interface BulkSelectionSummary {
+  validInstallmentNos: number[];
+  skippedAlreadyPaid: number[];
+  installmentRangeLabel: string;
+  principalDue: number;
+  interestDue: number;
+  lateFeeDue: number;
+  totalDue: number;
+  rowBreakdown: Array<{
+    installmentNo: number;
+    dueDate: string;
+    status: InstallmentRow['status'];
+    remainingPrincipal: number;
+    remainingInterest: number;
+    lateFee: number;
+    lateDays: number;
+    remainingTotal: number;
+  }>;
+}
+
+export function calculateBulkSelectionSummary(params: {
+  loan: LoanContract;
+  installmentNos: number[];
+  todayIso: string;
+  includeLateFees?: boolean;
+}): BulkSelectionSummary {
+  const { loan, installmentNos, todayIso, includeLateFees = true } = params;
+  const cur = resolveCurrency(loan.currency);
+  const uniqueSorted = Array.from(
+    new Set(
+      installmentNos
+        .map((n) => Math.round(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1)
+    )
+  ).sort((a, b) => a - b);
+
+  const validInstallmentNos: number[] = [];
+  const skippedAlreadyPaid: number[] = [];
+  const rowBreakdown: BulkSelectionSummary['rowBreakdown'] = [];
+  let principalDue = 0;
+  let interestDue = 0;
+  let lateFeeDue = 0;
+
+  for (const no of uniqueSorted) {
+    const row = loan.schedule.find((r) => r.installmentNo === no);
+    if (!row) continue;
+    if (row.status === 'paid' || getRowRemainingDue(row) <= 0) {
+      skippedAlreadyPaid.push(no);
+      continue;
+    }
+    const remPrincipal = getRowRemainingPrincipal(row);
+    const remInterest = getRowRemainingInterest(row);
+    const lateCalc = includeLateFees
+      ? calculateInstallmentLateFee(
+          row,
+          todayIso,
+          loan.dailyPenaltyRate,
+          loan.dailyPenaltyAmount,
+          cur
+        )
+      : { overdueDays: 0, lateFee: 0 };
+
+    const rowTotal = remPrincipal + remInterest + lateCalc.lateFee;
+    validInstallmentNos.push(no);
+    principalDue += remPrincipal;
+    interestDue += remInterest;
+    lateFeeDue += lateCalc.lateFee;
+    rowBreakdown.push({
+      installmentNo: no,
+      dueDate: row.dueDate,
+      status: row.status,
+      remainingPrincipal: remPrincipal,
+      remainingInterest: remInterest,
+      lateFee: lateCalc.lateFee,
+      lateDays: lateCalc.overdueDays,
+      remainingTotal: rowTotal,
+    });
+  }
+
+  return {
+    validInstallmentNos,
+    skippedAlreadyPaid,
+    installmentRangeLabel: formatInstallmentRangeLabel(validInstallmentNos),
+    principalDue,
+    interestDue,
+    lateFeeDue,
+    totalDue: principalDue + interestDue + lateFeeDue,
+    rowBreakdown,
+  };
+}
+
+export interface ApplyBulkLoanPaymentParams {
+  loan: LoanContract;
+  installmentNos: number[];
+  paymentAmount: number;
+  includeLateFees?: boolean;
+  channel: PaymentChannel;
+  overpaymentMode?: BulkOverpaymentMode;
+  receiptNo: string;
+  nowIso: string;
+  todayIso: string;
+}
+
+export interface ApplyBulkLoanPaymentResult {
+  updatedLoan: LoanContract;
+  principalPaid: number;
+  interestPaid: number;
+  lateFeePaid: number;
+  totalApplied: number;
+  changeReturned: number;
+  affectedInstallments: number[];
+  fullyPaidInstallments: number[];
+  partialInstallments: number[];
+  skippedAlreadyPaidInstallments: number[];
+  installmentRangeLabel: string;
+  isPartialSettlement: boolean;
+  remainingPrincipalAfter: number;
+  remainingInterestAfter: number;
+  remainingTotalAfter: number;
+  excessAppliedNote?: string;
+}
+
+export function applyBulkLoanPayment(
+  params: ApplyBulkLoanPaymentParams
+): ApplyBulkLoanPaymentResult {
+  const {
+    loan,
+    installmentNos,
+    paymentAmount,
+    includeLateFees = true,
+    channel,
+    overpaymentMode = 'cascade_next',
+    receiptNo,
+    nowIso,
+    todayIso,
+  } = params;
+
+  const cur = resolveCurrency(loan.currency);
+  const cleanPayment = Math.max(0, Math.round(paymentAmount));
+  const selection = calculateBulkSelectionSummary({
+    loan,
+    installmentNos,
+    todayIso,
+    includeLateFees,
+  });
+
+  const remBefore = getLoanRemainingTotals(loan);
+  if (selection.validInstallmentNos.length === 0 || cleanPayment <= 0) {
+    return {
+      updatedLoan: loan,
+      principalPaid: 0,
+      interestPaid: 0,
+      lateFeePaid: 0,
+      totalApplied: 0,
+      changeReturned: cleanPayment,
+      affectedInstallments: [],
+      fullyPaidInstallments: [],
+      partialInstallments: [],
+      skippedAlreadyPaidInstallments: selection.skippedAlreadyPaid,
+      installmentRangeLabel: selection.installmentRangeLabel,
+      isPartialSettlement: false,
+      remainingPrincipalAfter: remBefore.remainingPrincipal,
+      remainingInterestAfter: remBefore.remainingInterest,
+      remainingTotalAfter: remBefore.remainingTotal,
+    };
+  }
+
+  const schedule: InstallmentRow[] = loan.schedule.map((r) => ({
+    ...r,
+    partialPayments: r.partialPayments ? [...r.partialPayments] : undefined,
+  }));
+
+  let remainingCash = cleanPayment;
+  let txPrincipalPaid = 0;
+  let txInterestPaid = 0;
+  let txLateFeePaid = 0;
+  const affectedInstallments: number[] = [];
+  const fullyPaidInstallments: number[] = [];
+  const partialInstallments: number[] = [];
+  const cascadedInstallments: number[] = [];
+
+  const allocateToScheduleIndex = (idx: number, rowLateFee: number, noteText: string) => {
+    const row = schedule[idx];
+    if (!row || row.status === 'paid') return 0;
+
+    const cleanLateFee = Math.max(0, Math.round(rowLateFee));
+    const payLateFee = Math.min(remainingCash, cleanLateFee);
+    remainingCash -= payLateFee;
+
+    const remInterest = getRowRemainingInterest(row);
+    const payInterest = Math.min(remainingCash, remInterest);
+    remainingCash -= payInterest;
+
+    const remPrincipal = getRowRemainingPrincipal(row);
+    const payPrincipal = Math.min(remainingCash, remPrincipal);
+    remainingCash -= payPrincipal;
+
+    const appliedOnRow = payLateFee + payInterest + payPrincipal;
+    if (appliedOnRow <= 0) return 0;
+
+    const nextPaidPrincipal = getRowPaidPrincipal(row) + payPrincipal;
+    const nextPaidInterest = getRowPaidInterest(row) + payInterest;
+    const nextLateFeePaid = Math.max(0, Math.round(row.lateFeePaid ?? 0)) + payLateFee;
+    const nextPaidAmount = Math.max(0, Math.round(row.paidAmount ?? 0)) + appliedOnRow;
+    const remAfter = Math.max(
+      0,
+      Math.round(row.principalDue) -
+        nextPaidPrincipal +
+        (Math.round(row.interestDue) - nextPaidInterest)
+    );
+
+    const nextStatus: InstallmentRow['status'] =
+      remAfter <= 0
+        ? 'paid'
+        : nextPaidPrincipal + nextPaidInterest + nextLateFeePaid > 0
+          ? 'partial'
+          : row.dueDate < todayIso
+            ? 'overdue'
+            : 'pending';
+
+    const txRecord: PartialPaymentRecord = {
+      id: `PMT-${Date.now()}-${row.installmentNo}-${Math.floor(Math.random() * 10000)}`,
+      timestamp: nowIso,
+      amount: appliedOnRow,
+      principalPaid: payPrincipal,
+      interestPaid: payInterest,
+      ...(payLateFee > 0 ? { lateFeePaid: payLateFee } : {}),
+      channel,
+      receiptNo,
+      note: noteText,
+    };
+
+    const existingRecords = row.partialPayments ? [...row.partialPayments] : [];
+    existingRecords.push(txRecord);
+
+    schedule[idx] = {
+      ...row,
+      status: nextStatus,
+      paidAmount: nextPaidAmount,
+      paidPrincipal: nextPaidPrincipal,
+      paidInterest: nextPaidInterest,
+      ...(nextLateFeePaid > 0 ? { lateFeePaid: nextLateFeePaid } : {}),
+      paidAt: nowIso,
+      partialPayments: existingRecords,
+    };
+
+    txPrincipalPaid += payPrincipal;
+    txInterestPaid += payInterest;
+    txLateFeePaid += payLateFee;
+    affectedInstallments.push(row.installmentNo);
+    if (nextStatus === 'paid') {
+      fullyPaidInstallments.push(row.installmentNo);
+    } else if (nextStatus === 'partial') {
+      partialInstallments.push(row.installmentNo);
+    }
+    return appliedOnRow;
+  };
+
+  const selectedSet = new Set(selection.validInstallmentNos);
+  const selectedBreakdownMap = new Map(
+    selection.rowBreakdown.map((b) => [b.installmentNo, b])
+  );
+  const baseBatchNote = `ຊຳລະຫຼາຍງວດ (${selection.installmentRangeLabel})`;
+
+  // 1. Allocate sequentially across all selected unpaid installments in ascending order
+  for (const no of selection.validInstallmentNos) {
+    if (remainingCash <= 0) break;
+    const idx = schedule.findIndex((r) => r.installmentNo === no);
+    if (idx === -1) continue;
+    const breakdown = selectedBreakdownMap.get(no);
+    allocateToScheduleIndex(idx, breakdown?.lateFee ?? 0, baseBatchNote);
+  }
+
+  // 2. If overpayment and cascade_next mode is active, apply remaining cash to subsequent unpaid rows
+  let excessAppliedNote: string | undefined;
+  if (remainingCash > 0 && overpaymentMode === 'cascade_next') {
+    const excessStart = remainingCash;
+    for (let i = 0; i < schedule.length && remainingCash > 0; i++) {
+      const row = schedule[i];
+      if (row.status === 'paid' || selectedSet.has(row.installmentNo)) continue;
+      const lateFee = includeLateFees
+        ? calculateInstallmentLateFee(
+            row,
+            todayIso,
+            loan.dailyPenaltyRate,
+            loan.dailyPenaltyAmount,
+            cur
+          ).lateFee
+        : 0;
+      const appliedHere = allocateToScheduleIndex(
+        i,
+        lateFee,
+        `ຊຳລະຫຼາຍງວດ (ຫັກຍອດເກີນຈາກ ${selection.installmentRangeLabel})`
+      );
+      if (appliedHere > 0) {
+        cascadedInstallments.push(row.installmentNo);
+      }
+    }
+    const excessApplied = excessStart - remainingCash;
+    if (excessApplied > 0 && cascadedInstallments.length > 0) {
+      excessAppliedNote = `ສ່ວນເກີນ ${formatCurrency(excessApplied, cur)} ຖືກຫັກເຂົ້າ ${formatInstallmentRangeLabel(cascadedInstallments)}`;
+    }
+  }
+
+  const totalApplied = txPrincipalPaid + txInterestPaid + txLateFeePaid;
+  const finalRangeLabel = formatInstallmentRangeLabel(affectedInstallments);
+
+  // Harmonize note label across all rows of this receipt so the exact final range is visible everywhere
+  if (affectedInstallments.length > 0 && finalRangeLabel !== selection.installmentRangeLabel) {
+    for (let i = 0; i < schedule.length; i++) {
+      const row = schedule[i];
+      if (!row.partialPayments) continue;
+      schedule[i] = {
+        ...row,
+        partialPayments: row.partialPayments.map((p) =>
+          p.receiptNo === receiptNo
+            ? { ...p, note: `ຊຳລະຫຼາຍງວດ (${finalRangeLabel})` }
+            : p
+        ),
+      };
+    }
+  }
+
+  const updatedLoan: LoanContract = {
+    ...loan,
+    schedule,
+    totalPrincipalPaid: getLoanTotalPaidPrincipal(schedule),
+    totalInterestPaid: getLoanTotalPaidInterest(schedule),
+    totalLateFeePaid: getLoanTotalPaidLateFee(schedule),
+    status: deriveLoanStatus(schedule, todayIso),
+  };
+
+  const remAfter = getLoanRemainingTotals(updatedLoan);
+  const isPartialSettlement =
+    partialInstallments.length > 0 ||
+    affectedInstallments.length < selection.validInstallmentNos.length;
+
+  return {
+    updatedLoan,
+    principalPaid: txPrincipalPaid,
+    interestPaid: txInterestPaid,
+    lateFeePaid: txLateFeePaid,
+    totalApplied,
+    changeReturned: Math.max(0, remainingCash),
+    affectedInstallments,
+    fullyPaidInstallments,
+    partialInstallments,
+    skippedAlreadyPaidInstallments: selection.skippedAlreadyPaid,
+    installmentRangeLabel: finalRangeLabel,
+    isPartialSettlement,
+    remainingPrincipalAfter: remAfter.remainingPrincipal,
+    remainingInterestAfter: remAfter.remainingInterest,
+    remainingTotalAfter: remAfter.remainingTotal,
+    excessAppliedNote,
+  };
+}
+
+export interface LoanPaymentBatchSummary {
+  receiptNo: string;
+  timestamp: string;
+  installments: number[];
+  installmentRangeLabel: string;
+  totalAmount: number;
+  principalPaid: number;
+  interestPaid: number;
+  lateFeePaid: number;
+  channel: PaymentChannel;
+  note?: string;
+  isBulk: boolean;
+}
+
+export function extractLoanPaymentBatches(loan: LoanContract): LoanPaymentBatchSummary[] {
+  const byReceipt = new Map<
+    string,
+    {
+      receiptNo: string;
+      timestamp: string;
+      installments: Set<number>;
+      totalAmount: number;
+      principalPaid: number;
+      interestPaid: number;
+      lateFeePaid: number;
+      channel: PaymentChannel;
+      note?: string;
+    }
+  >();
+
+  for (const row of loan.schedule) {
+    if (!row.partialPayments || row.partialPayments.length === 0) continue;
+    for (const p of row.partialPayments) {
+      const key = p.receiptNo?.trim();
+      if (!key) continue;
+      const existing = byReceipt.get(key);
+      if (existing) {
+        existing.installments.add(row.installmentNo);
+        existing.totalAmount += Math.max(0, Math.round(p.amount || 0));
+        existing.principalPaid += Math.max(0, Math.round(p.principalPaid || 0));
+        existing.interestPaid += Math.max(0, Math.round(p.interestPaid || 0));
+        existing.lateFeePaid += Math.max(0, Math.round(p.lateFeePaid || 0));
+        if (p.timestamp && p.timestamp > existing.timestamp) {
+          existing.timestamp = p.timestamp;
+        }
+        if (!existing.note && p.note) {
+          existing.note = p.note;
+        }
+      } else {
+        byReceipt.set(key, {
+          receiptNo: key,
+          timestamp: p.timestamp || row.paidAt || loan.createdAt,
+          installments: new Set([row.installmentNo]),
+          totalAmount: Math.max(0, Math.round(p.amount || 0)),
+          principalPaid: Math.max(0, Math.round(p.principalPaid || 0)),
+          interestPaid: Math.max(0, Math.round(p.interestPaid || 0)),
+          lateFeePaid: Math.max(0, Math.round(p.lateFeePaid || 0)),
+          channel: p.channel,
+          note: p.note,
+        });
+      }
+    }
+  }
+
+  return Array.from(byReceipt.values())
+    .map((b) => {
+      const sorted = Array.from(b.installments).sort((a, c) => a - c);
+      const isBulk = sorted.length >= 2 || Boolean(b.note?.includes('ຊຳລະຫຼາຍງວດ'));
+      return {
+        receiptNo: b.receiptNo,
+        timestamp: b.timestamp,
+        installments: sorted,
+        installmentRangeLabel: formatInstallmentRangeLabel(sorted),
+        totalAmount: b.totalAmount,
+        principalPaid: b.principalPaid,
+        interestPaid: b.interestPaid,
+        lateFeePaid: b.lateFeePaid,
+        channel: b.channel,
+        note: b.note,
+        isBulk,
+      };
+    })
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export interface RevertPaymentByReceiptResult {
+  found: boolean;
+  updatedLoan: LoanContract;
+  revertedAmount: number;
+  revertedPrincipal: number;
+  revertedInterest: number;
+  revertedLateFee: number;
+  revertedInstallments: number[];
+  installmentRangeLabel: string;
+}
+
+export function revertPaymentByReceiptNo(
+  loan: LoanContract,
+  receiptNo: string,
+  todayIso: string
+): RevertPaymentByReceiptResult {
+  const cleanReceipt = receiptNo.trim();
+  if (!cleanReceipt) {
+    return {
+      found: false,
+      updatedLoan: loan,
+      revertedAmount: 0,
+      revertedPrincipal: 0,
+      revertedInterest: 0,
+      revertedLateFee: 0,
+      revertedInstallments: [],
+      installmentRangeLabel: 'ບໍ່ມີງວດ',
+    };
+  }
+
+  let revertedAmount = 0;
+  let revertedPrincipal = 0;
+  let revertedInterest = 0;
+  let revertedLateFee = 0;
+  const revertedInstallments: number[] = [];
+
+  const updatedSchedule: InstallmentRow[] = loan.schedule.map((row) => {
+    if (!row.partialPayments || row.partialPayments.length === 0) return row;
+
+    const matching = row.partialPayments.filter((p) => p.receiptNo?.trim() === cleanReceipt);
+    if (matching.length === 0) return row;
+
+    const remainingPayments = row.partialPayments.filter(
+      (p) => p.receiptNo?.trim() !== cleanReceipt
+    );
+
+    const rowRemAmt = matching.reduce((s, p) => s + Math.max(0, Math.round(p.amount || 0)), 0);
+    const rowRemPrin = matching.reduce(
+      (s, p) => s + Math.max(0, Math.round(p.principalPaid || 0)),
+      0
+    );
+    const rowRemInt = matching.reduce(
+      (s, p) => s + Math.max(0, Math.round(p.interestPaid || 0)),
+      0
+    );
+    const rowRemFee = matching.reduce(
+      (s, p) => s + Math.max(0, Math.round(p.lateFeePaid || 0)),
+      0
+    );
+    const rowRemIntDiscount = matching.reduce(
+      (s, p) => s + Math.max(0, Math.round(p.interestDiscountApplied || 0)),
+      0
+    );
+    const rowRemFeeDiscount = matching.reduce(
+      (s, p) => s + Math.max(0, Math.round(p.lateFeeDiscountApplied || 0)),
+      0
+    );
+
+    revertedAmount += rowRemAmt;
+    revertedPrincipal += rowRemPrin;
+    revertedInterest += rowRemInt;
+    revertedLateFee += rowRemFee;
+    revertedInstallments.push(row.installmentNo);
+
+    const restoredInterestDue =
+      rowRemIntDiscount > 0
+        ? Math.round(row.interestDue) + rowRemIntDiscount
+        : Math.round(row.interestDue);
+    const restoredTotalDue = Math.round(row.principalDue) + restoredInterestDue;
+    const restoredIntDiscountAmount = Math.max(
+      0,
+      Math.round(row.interestDiscountAmount ?? 0) - rowRemIntDiscount
+    );
+    const restoredFeeDiscountAmount = Math.max(
+      0,
+      Math.round(row.lateFeeDiscountAmount ?? 0) - rowRemFeeDiscount
+    );
+
+    const nextPaidPrincipal = Math.max(0, getRowPaidPrincipal(row) - rowRemPrin);
+    const nextPaidInterest = Math.max(0, getRowPaidInterest(row) - rowRemInt);
+    const nextLateFeePaid = Math.max(0, Math.round(row.lateFeePaid ?? 0) - rowRemFee);
+    const nextPaidAmount = Math.max(0, Math.round(row.paidAmount ?? 0) - rowRemAmt);
+
+    const remDueAfter = Math.max(
+      0,
+      Math.round(row.principalDue) - nextPaidPrincipal + (restoredInterestDue - nextPaidInterest)
+    );
+
+    const hasAnyPaymentLeft =
+      nextPaidPrincipal + nextPaidInterest + nextLateFeePaid > 0 || remainingPayments.length > 0;
+
+    const nextStatus: InstallmentRow['status'] =
+      remDueAfter <= 0
+        ? 'paid'
+        : hasAnyPaymentLeft
+          ? 'partial'
+          : row.dueDate < todayIso
+            ? 'overdue'
+            : 'pending';
+
+    const latestRemainingTs =
+      remainingPayments.length > 0
+        ? remainingPayments[remainingPayments.length - 1].timestamp
+        : undefined;
+
+    return {
+      ...row,
+      interestDue: restoredInterestDue,
+      totalDue: restoredTotalDue,
+      interestDiscountAmount: restoredIntDiscountAmount > 0 ? restoredIntDiscountAmount : undefined,
+      lateFeeDiscountAmount: restoredFeeDiscountAmount > 0 ? restoredFeeDiscountAmount : undefined,
+      status: nextStatus,
+      paidAmount: hasAnyPaymentLeft ? nextPaidAmount : undefined,
+      paidPrincipal: hasAnyPaymentLeft ? nextPaidPrincipal : undefined,
+      paidInterest: hasAnyPaymentLeft ? nextPaidInterest : undefined,
+      lateFeePaid: nextLateFeePaid > 0 ? nextLateFeePaid : undefined,
+      paidAt: hasAnyPaymentLeft ? latestRemainingTs ?? row.paidAt : undefined,
+      partialPayments: remainingPayments.length > 0 ? remainingPayments : undefined,
+    };
+  });
+
+  if (revertedInstallments.length === 0) {
+    return {
+      found: false,
+      updatedLoan: loan,
+      revertedAmount: 0,
+      revertedPrincipal: 0,
+      revertedInterest: 0,
+      revertedLateFee: 0,
+      revertedInstallments: [],
+      installmentRangeLabel: 'ບໍ່ມີງວດ',
+    };
+  }
+
+  const allPaidNow = updatedSchedule.every((r) => r.status === 'paid');
+  const nextOriginalTotalInterest = updatedSchedule.reduce(
+    (s, r) => s + Math.max(0, Math.round(r.originalInterestDue ?? r.interestDue)),
+    0
+  );
+  const nextInterestDiscountAmount = updatedSchedule.reduce(
+    (s, r) => s + Math.max(0, Math.round(r.interestDiscountAmount ?? 0)),
+    0
+  );
+
+  const updatedLoan: LoanContract = {
+    ...loan,
+    schedule: updatedSchedule,
+    totalPrincipalPaid: getLoanTotalPaidPrincipal(updatedSchedule),
+    totalInterestPaid: getLoanTotalPaidInterest(updatedSchedule),
+    totalLateFeePaid: getLoanTotalPaidLateFee(updatedSchedule),
+    originalTotalInterest: nextOriginalTotalInterest,
+    interestDiscountAmount: nextInterestDiscountAmount,
+    earlyPayoffClosed: allPaidNow ? loan.earlyPayoffClosed : false,
+    earlyPayoffRebate: allPaidNow ? loan.earlyPayoffRebate : 0,
+    status: deriveLoanStatus(updatedSchedule, todayIso),
+  };
+
+  return {
+    found: true,
+    updatedLoan,
+    revertedAmount,
+    revertedPrincipal,
+    revertedInterest,
+    revertedLateFee,
+    revertedInstallments: revertedInstallments.sort((a, b) => a - b),
+    installmentRangeLabel: formatInstallmentRangeLabel(revertedInstallments),
   };
 }
 

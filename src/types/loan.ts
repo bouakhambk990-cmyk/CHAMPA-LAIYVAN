@@ -202,6 +202,7 @@ export type AuditActionType =
   | 'APPROVE_LOAN'
   | 'REJECT_LOAN'
   | 'COLLECT_PAYMENT'
+  | 'REVERT_PAYMENT'
   | 'EARLY_PAYOFF'
   | 'EDIT_LOAN'
   | 'UPDATE_CAPITAL'
@@ -229,6 +230,7 @@ export interface AuditEntry {
   summary: string;
   amount?: number;
   currency?: CurrencyCode;
+  receiptNo?: string;
   verifiedMethod?: 'PIN' | 'BIOMETRIC' | 'SYSTEM';
   syncedFromOffline?: boolean;
 }
@@ -255,6 +257,9 @@ export interface PaymentReceipt {
   remainingTotalAfter?: number;
   remainingInstallmentBalanceAfter?: number;
   isPartialPayment?: boolean;
+  isBulkPayment?: boolean;
+  bulkInstallments?: number[];
+  loanDocKey?: string;
   excessAppliedNote?: string;
   channel: PaymentChannel;
   officerName: string;
@@ -268,6 +273,8 @@ export interface OfflineQueueItem {
   queuedAt: string;
   type:
     | 'PAYMENT'
+    | 'BULK_PAYMENT'
+    | 'REVERT_PAYMENT'
     | 'EARLY_PAYOFF'
     | 'NEW_LOAN'
     | 'RESET_DATA'
@@ -287,6 +294,8 @@ export interface OfflineQueueItem {
   description: string;
   payload: {
     installmentNo?: number;
+    installmentNos?: number[];
+    receiptNo?: string;
     channel?: PaymentChannel;
     paymentAmount?: number;
     interestDiscount?: number;
@@ -300,7 +309,7 @@ export interface OfflineQueueItem {
     resetScope?: ResetDataScope;
     capitalSettings?: CapitalSettings;
     operatingExpense?: OperatingExpenseRecord;
-    verifiedMethod: 'PIN' | 'BIOMETRIC';
+    verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM';
   };
 }
 

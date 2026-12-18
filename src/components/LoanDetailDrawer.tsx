@@ -7,9 +7,11 @@ import {
   Download,
   FileSpreadsheet,
   Landmark,
+  Layers,
   Pencil,
   Printer,
   ReceiptText,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   X,
@@ -22,8 +24,10 @@ import {
   computeScheduleRunningBalances,
   CURRENCY_CONFIG,
   daysBetweenIso,
+  extractLoanPaymentBatches,
   formatCurrency,
   formatDateLao,
+  formatDateTimeLao,
   getContractAddressDisplay,
   getContractPhoneDisplay,
   getFrequencyShortLabel,
@@ -50,6 +54,7 @@ interface LoanDetailDrawerProps {
   canManage?: boolean;
   onClose: () => void;
   onCollectPayment: (loan: LoanContract) => void;
+  onBulkPayment?: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
   onPrintContract: (loan: LoanContract) => void;
   onEditLoan?: (loan: LoanContract) => void;
@@ -57,6 +62,13 @@ interface LoanDetailDrawerProps {
   onEditInstallment?: (loan: LoanContract, row: InstallmentRow) => void;
   onDeleteInstallmentPayment?: (loan: LoanContract, row: InstallmentRow) => void;
   onOpenRowReceipt?: (loan: LoanContract, row: InstallmentRow) => void;
+  onOpenBatchReceipt?: (loan: LoanContract, receiptNo: string) => void;
+  onRevertPaymentBatch?: (
+    loan: LoanContract,
+    receiptNo: string,
+    label: string,
+    amount: number
+  ) => void;
 }
 
 export function LoanDetailDrawer({
@@ -65,6 +77,7 @@ export function LoanDetailDrawer({
   canManage,
   onClose,
   onCollectPayment,
+  onBulkPayment,
   onEarlyPayoff,
   onPrintContract,
   onEditLoan,
@@ -72,6 +85,8 @@ export function LoanDetailDrawer({
   onEditInstallment,
   onDeleteInstallmentPayment,
   onOpenRowReceipt,
+  onOpenBatchReceipt,
+  onRevertPaymentBatch,
 }: LoanDetailDrawerProps) {
   const [savedPng, setSavedPng] = useState(false);
 
@@ -86,6 +101,10 @@ export function LoanDetailDrawer({
   const remPrincipal = getRemainingPrincipal(loan);
   const remainingTotals = getLoanRemainingTotals(loan);
   const scheduleBalances = computeScheduleRunningBalances(loan.schedule);
+  const paymentBatches = extractLoanPaymentBatches(loan);
+  const unpaidInstallmentsCount = loan.schedule.filter(
+    (r) => r.status !== 'paid' && getRowRemainingDue(r) > 0
+  ).length;
   const paidCount = loan.schedule.filter((r) => r.status === 'paid').length;
   const progressPct = Math.round((paidCount / Math.max(1, loan.termCount)) * 100);
   const frequencyShortLabel = getFrequencyShortLabel(
@@ -789,6 +808,16 @@ export function LoanDetailDrawer({
                   <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>ສົ່ງອອກ Excel</span>
                 </button>
+                {loan.status !== 'closed' && unpaidInstallmentsCount >= 1 && onBulkPayment && (
+                  <button
+                    type="button"
+                    onClick={() => onBulkPayment(loan)}
+                    className="btn-tactile min-h-[44px] px-3.5 py-2 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 shadow-sm"
+                  >
+                    <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>ຈ່າຍຫຼາຍງວດ (ລົງເທື່ອດ່ຽວ)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleExportSchedulePng}
@@ -1242,30 +1271,127 @@ export function LoanDetailDrawer({
                 </table>
               </div>
             </div>
+
+            {/* Recorded Payment Receipts & Bulk Payment Batches (with Undo / Revert) */}
+            {paymentBatches.length > 0 && (
+              <div className="mt-4 bg-white/65 border border-white/90 rounded-2xl overflow-hidden shadow-xs">
+                <div className="px-4 py-3 border-b border-zinc-200/70 bg-white/55 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ReceiptText className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+                    <h4 className="text-xs sm:text-sm font-bold text-[#18181B]">
+                      ປະຫວັດໃບຮັບເງິນ & ລາຍການລົງເທື່ອດ່ຽວ ({paymentBatches.length})
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-[#4B5563]">ກົດເບິ່ງບິນ ຫຼື ຍົກເລີກລາຍການ</span>
+                </div>
+
+                <div className="divide-y divide-zinc-200/60">
+                  {paymentBatches.map((batch) => (
+                    <div
+                      key={batch.receiptNo}
+                      className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-white/70 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="font-bold text-[#18181B]">
+                            {batch.isBulk ? `ຊຳລະຫຼາຍງວດ (${batch.installmentRangeLabel})` : batch.installmentRangeLabel}
+                          </span>
+                          {batch.isBulk && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 border border-emerald-200 text-[#047857]">
+                              ລົງເທື່ອດ່ຽວ · {batch.installments.length} ງວດ
+                            </span>
+                          )}
+                          <span className="text-zinc-300">·</span>
+                          <span className="font-num text-[#B45309] font-semibold">
+                            {batch.receiptNo}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#4B5563] font-num tabular-nums">
+                          {formatDateTimeLao(batch.timestamp)} · ຕົ້ນທຶນ{' '}
+                          {formatCurrency(batch.principalPaid, cur)} + ດອກເບ້ຍ{' '}
+                          {formatCurrency(batch.interestPaid, cur)}
+                          {batch.lateFeePaid > 0
+                            ? ` + ປັບໃໝ ${formatCurrency(batch.lateFeePaid, cur)}`
+                            : ''}{' '}
+                          · {batch.channel === 'cash' ? 'ເງິນສົດ' : 'ໂອນ'}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <span className="font-num font-bold text-sm text-[#047857] tabular-nums">
+                          {formatCurrency(batch.totalAmount, cur)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {onOpenBatchReceipt && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenBatchReceipt(loan, batch.receiptNo)}
+                              className="btn-tactile min-h-[36px] px-3 py-1 text-[11px] font-semibold text-[#B45309] bg-amber-50/90 hover:bg-amber-100 border border-amber-200/80 rounded-full inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ReceiptText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>ໃບຮັບເງິນ</span>
+                            </button>
+                          )}
+                          {onRevertPaymentBatch && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onRevertPaymentBatch(
+                                  loan,
+                                  batch.receiptNo,
+                                  batch.isBulk
+                                    ? `ຊຳລະຫຼາຍງວດ (${batch.installmentRangeLabel})`
+                                    : batch.installmentRangeLabel,
+                                  batch.totalAmount
+                                )
+                              }
+                              className="btn-tactile min-h-[36px] px-3 py-1 text-[11px] font-semibold text-[#DC2626] bg-red-50/90 hover:bg-red-100 border border-red-200/80 rounded-full inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>ຍົກເລີກການລົງບັນທຶກນີ້</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Footer Actions */}
         {loan.status !== 'closed' && (
-          <div className="p-3.5 sm:p-4 border-t border-zinc-200/70 bg-white/75 backdrop-blur-md flex flex-col sm:flex-row gap-2.5 shrink-0">
+          <div className="p-3.5 sm:p-4 border-t border-zinc-200/70 bg-white/75 backdrop-blur-md flex flex-col sm:flex-row gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onCollectPayment(loan);
               }}
-              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-[#18181B] hover:bg-[#27272A] text-white text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
+              className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs sm:text-sm font-medium rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
             >
               <Banknote className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
               <span>ຮັບຊຳລະງວດຖັດໄປ</span>
             </button>
+            {onBulkPayment && unpaidInstallmentsCount >= 1 && (
+              <button
+                type="button"
+                onClick={() => onBulkPayment(loan)}
+                className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-semibold rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
+              >
+                <Layers className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>ຈ່າຍຫຼາຍງວດ (ລົງເທື່ອດ່ຽວ)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onEarlyPayoff(loan);
               }}
-              className="btn-tactile flex-1 min-h-[46px] px-5 py-2.5 bg-amber-50/90 hover:bg-amber-100/90 text-[#B45309] border border-amber-200/80 text-sm font-medium rounded-full inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-tactile flex-1 min-h-[46px] px-4 py-2.5 bg-amber-50/90 hover:bg-amber-100/90 text-[#B45309] border border-amber-200/80 text-xs sm:text-sm font-medium rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>ຊຳລະປິດບັນຊີກ່ອນກຳນົດ</span>
             </button>

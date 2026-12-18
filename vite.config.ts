@@ -85,10 +85,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          // vite-plugin-pwa dev SW registration relies on Vite HMR WebSocket;
-          // disable it when HMR is disabled (DISABLE_HMR=true) to prevent SendBeforeConnectError.
-          enabled: process.env.DISABLE_HMR !== 'true',
-          type: 'module',
+          // Disable dev SW registration (which calls import.meta.hot.send over HMR WebSocket)
+          // so preview environments without HMR WebSockets never hit undefined ws.send errors.
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
