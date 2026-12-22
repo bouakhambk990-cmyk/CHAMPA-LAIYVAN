@@ -1,13 +1,19 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { LoanStatus } from '../types/loan';
 
 interface StatusTextProps {
   status: LoanStatus;
   daysDelta?: number;
   compact?: boolean;
+  isRolledOver?: boolean;
 }
 
-export function StatusText({ status, daysDelta, compact = false }: StatusTextProps) {
+export function StatusText({
+  status,
+  daysDelta,
+  compact = false,
+  isRolledOver = false,
+}: StatusTextProps) {
   switch (status) {
     case 'active':
       return (
@@ -58,6 +64,14 @@ export function StatusText({ status, daysDelta, compact = false }: StatusTextPro
         </span>
       );
     case 'closed':
+      if (isRolledOver) {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50/95 text-[#B45309] border border-amber-300/80 whitespace-nowrap">
+            <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{compact ? 'ອ່ວຍບັນຊີ' : 'ສຳເລັດ / ອ່ວຍບັນຊີ'}</span>
+          </span>
+        );
+      }
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50/90 text-[#047857] border border-emerald-200/80 whitespace-nowrap">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

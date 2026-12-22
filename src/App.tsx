@@ -37,6 +37,7 @@ import { PinVerificationModal } from './components/PinVerificationModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { ResetDataModal } from './components/ResetDataModal';
+import { RolloverLoanModal, RolloverSubmitPayload } from './components/RolloverLoanModal';
 import { TactileIconBadge } from './components/TactileIconBadge';
 import { TrashView } from './components/TrashView';
 import {
@@ -64,6 +65,7 @@ import {
   resolveWorkspaceJoinTarget,
   restoreCloudLoan,
   revertCloudLoanPaymentAtomic,
+  rolloverCloudLoan,
   saveWorkspaceCapitalSettings,
   saveWorkspaceOperatingExpense,
   SHARED_TEAM_WORKSPACE_ID,
@@ -103,6 +105,7 @@ import {
 import {
   applyBulkLoanPayment,
   applyLoanPayment,
+  buildRolloverContracts,
   BulkOverpaymentMode,
   calculateEarlyPayoff,
   computeTrashExpiryIso,
@@ -479,6 +482,7 @@ export default function App() {
   const [bulkPaymentLoan, setBulkPaymentLoan] = useState<LoanContract | null>(null);
   const [isRevertingPayment, setIsRevertingPayment] = useState<boolean>(false);
   const [earlyPayoffLoan, setEarlyPayoffLoan] = useState<LoanContract | null>(null);
+  const [rolloverLoan, setRolloverLoan] = useState<LoanContract | null>(null);
   const [editingLoan, setEditingLoan] = useState<LoanContract | null>(null);
   const [editingAuditEntry, setEditingAuditEntry] = useState<AuditEntry | null>(null);
   const [editingInstallment, setEditingInstallment] = useState<{
@@ -1849,6 +1853,119 @@ export default function App() {
     showToast(
       `ບັນທຶກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ ${periodKey}: ${formatCurrency(cleanAmount, currency)} ແລ້ວ`
     );
+  };
+
+  const handleConfirmRollover = async (payload: RolloverSubmitPayload) => {
+    if (!canCollectPayments) {
+      const msg = `ບັນຊີ "${currentOfficer.role}" ບໍ່ມີສິດອ່ວຍບັນຊີ / ຕໍ່ສັນຍາໃໝ່`;
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+
+    const nowIso = new Date().toISOString();
+    const { closedOldLoan, newLoan, summaryText } = buildRolloverContracts({
+      oldLoan: payload.oldLoan,
+      allLoans,
+      mode: payload.mode,
+      newContractId: payload.newContractId,
+      newPrincipalAmount: payload.newPrincipalAmount,
+      topUpAmount: payload.topUpAmount,
+      collectedOldInterest: payload.collectedOldInterest,
+      collectedOldLateFee: payload.collectedOldLateFee,
+      monthlyInterestRate: payload.monthlyInterestRate,
+      interestRateBasis: payload.interestRateBasis,
+      interestMethod: payload.interestMethod,
+      frequency: payload.frequency,
+      customIntervalDays: payload.customIntervalDays,
+      termCount: payload.termCount,
+      startDate: payload.startDate,
+      keepCustomerPhoto: payload.keepCustomerPhoto,
+      keepCollateral: payload.keepCollateral,
+      purpose: payload.purpose,
+      note: payload.note,
+      channel: payload.channel,
+      createdBy: cloudUser?.uid || currentOfficer.id,
+      officerName: auditOfficerName,
+      nowIso,
+    });
+
+    const cur = resolveCurrency(newLoan.currency);
+    const oldDocKey = getLoanDocKey(closedOldLoan);
+    const auditEntry: AuditEntry = {
+      id: makeUniqueAuditId(),
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: auditOfficerName,
+      officerRole: currentOfficer.role,
+      actionType: 'ROLLOVER_LOAN',
+      loanId: newLoan.id,
+      customerName: newLoan.customerName,
+      summary: summaryText,
+      amount: newLoan.principalAmount,
+      currency: cur,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    const applyLocalRollover = (prev: LoanContract[]): LoanContract[] => {
+      const replaced = prev.map((l) => (getLoanDocKey(l) === oldDocKey ? closedOldLoan : l));
+      return [newLoan, ...replaced];
+    };
+
+    if (isOfflineMode) {
+      setLocalLoans(applyLocalRollover);
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
+          queuedAt: nowIso,
+          type: 'ROLLOVER_LOAN',
+          loanId: newLoan.id,
+          customerName: newLoan.customerName,
+          amount: newLoan.principalAmount,
+          currency: cur,
+          description: summaryText,
+          payload: {
+            closedOldLoan,
+            newLoan,
+            verifiedMethod: 'SYSTEM',
+          },
+        },
+        ...prev,
+      ]);
+      setInspectedLoanId(getLoanDocKey(newLoan));
+      showToast(`ອ່ວຍບັນຊີ ${payload.oldLoan.id} → ${newLoan.id} ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    let postWarning: string | null = null;
+    if (cloudUser) {
+      const targetWorkspaceId = activeWorkspaceId || SHARED_TEAM_WORKSPACE_ID;
+      try {
+        await rolloverCloudLoan(targetWorkspaceId, cloudUser.uid, closedOldLoan, newLoan);
+      } catch (err) {
+        const message = formatCloudActionError(err, 'ອ່ວຍບັນຊີ / ຕໍ່ສັນຍາໃໝ່');
+        setCloudError(message);
+        showToast(message, 'error');
+        throw new Error(message);
+      }
+      try {
+        await createCloudAuditEntry(targetWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (auditErr) {
+        postWarning = formatCloudActionError(auditErr, 'ບັນທຶກປະຫວັດອ່ວຍບັນຊີ');
+        setCloudError(postWarning);
+      }
+    } else {
+      writeStoredLocalWorkspaceId('guest');
+    }
+
+    setLocalLoans(applyLocalRollover);
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    setInspectedLoanId(getLoanDocKey(newLoan));
+    if (postWarning) {
+      showToast(`ອ່ວຍບັນຊີ ${newLoan.id} ສຳເລັດ (ແຈ້ງເຕືອນ: ${postWarning})`, 'error');
+    } else {
+      showToast(`ອ່ວຍບັນຊີ ${payload.oldLoan.id} → ${newLoan.id} ສຳເລັດແລ້ວ`);
+    }
   };
 
   const handleCreateLoan = async (newLoan: LoanContract, recycledFromLoan?: LoanContract) => {
@@ -4140,6 +4257,19 @@ export default function App() {
             if (canManagePortfolio) {
               await deleteCloudAuditEntry(activeWorkspaceId, item.loanId);
             }
+          } else if (
+            item.type === 'ROLLOVER_LOAN' &&
+            item.payload.closedOldLoan &&
+            item.payload.newLoan
+          ) {
+            syncedLoanDocKeys.add(getLoanDocKey(item.payload.closedOldLoan));
+            syncedLoanDocKeys.add(getLoanDocKey(item.payload.newLoan));
+            await rolloverCloudLoan(
+              activeWorkspaceId,
+              cloudUser.uid,
+              item.payload.closedOldLoan,
+              item.payload.newLoan
+            );
           } else if (item.type === 'NEW_LOAN' && item.payload.newLoan) {
             const latestLoanState = matchingLoan ?? item.payload.newLoan;
             const newLoanKey = getLoanDocKey(latestLoanState);
@@ -4757,6 +4887,7 @@ export default function App() {
               onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={handleOpenCollectPayment}
               onEarlyPayoff={handleOpenEarlyPayoff}
+              onRolloverLoan={(loan) => setRolloverLoan(loan)}
               onInspectLoan={(loan) => setInspectedLoanId(getLoanDocKey(loan))}
               onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
               onPrintContract={(loan) => setPrintContractLoan(loan)}
@@ -4776,6 +4907,7 @@ export default function App() {
               onUpdateActualBalance={handleUpdateActualBalance}
               onCollectPayment={handleOpenCollectPayment}
               onEarlyPayoff={handleOpenEarlyPayoff}
+              onRolloverLoan={(loan) => setRolloverLoan(loan)}
               onInspectLoan={(loan) => setInspectedLoanId(getLoanDocKey(loan))}
               onOpenReceipt={(loan) => handleOpenContractReceipt(loan)}
               onPrintContract={(loan) => setPrintContractLoan(loan)}
@@ -4941,6 +5073,8 @@ export default function App() {
         onCollectPayment={handleOpenCollectPayment}
         onBulkPayment={handleOpenBulkPayment}
         onEarlyPayoff={handleOpenEarlyPayoff}
+        onRolloverLoan={(loan) => setRolloverLoan(loan)}
+        onInspectLoanByDocKey={(docKey) => setInspectedLoanId(docKey)}
         onPrintContract={(loan) => setPrintContractLoan(loan)}
         onOpenRowReceipt={(loan, row) => handleOpenContractReceipt(loan, row)}
         onOpenBatchReceipt={handleOpenBatchReceipt}
@@ -4949,6 +5083,14 @@ export default function App() {
         onDeleteLoan={handleRequestDeleteLoan}
         onEditInstallment={(loan, row) => setEditingInstallment({ loan, row })}
         onDeleteInstallmentPayment={handleRequestDeleteInstallmentPayment}
+      />
+
+      {/* Rollover / Renew Contract Modal */}
+      <RolloverLoanModal
+        loan={rolloverLoan}
+        allLoans={allLoans}
+        onClose={() => setRolloverLoan(null)}
+        onConfirm={handleConfirmRollover}
       />
 
       {/* Admin Edit Loan & Customer Modal */}

@@ -202,8 +202,8 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
     const headerH = 114;
     const titleH = 44;
-    const tableHeadH = 42;
-    const tableRowH = 44;
+    const tableHeadH = 46;
+    const tableRowH = 52;
     const tableBodyH = loan.schedule.length * tableRowH;
     const sigH = 144;
 
@@ -395,30 +395,43 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
 
     const tCol = {
       no: cx + 14,
-      due: cx + 66,
-      principal: cx + 286,
+      due: cx + 62,
+      principal: cx + 298,
       interest: cx + 414,
-      total: cx + 548,
-      remPrincipal: cx + 694,
-      remInterest: cx + 836,
-      remTotal: cx + 988,
-      status: cx + 1008,
+      total: cx + 580,
+      remPrincipal: cx + 716,
+      remInterest: cx + 846,
+      remTotal: cx + 986,
+      status: cx + 1010,
     };
 
-    ctx.fillStyle = '#4B5563';
-    ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    const headY = cy + 29;
     ctx.textAlign = 'left';
-    ctx.fillText('ງວດ', tCol.no, cy + 26);
-    ctx.fillText('ວັນທີຈ່າຍ', tCol.due, cy + 26);
+    ctx.fillStyle = '#6B7280';
+    ctx.font = 'bold 12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.fillText('ງວດ', tCol.no, headY);
+
+    ctx.fillStyle = '#18181B';
+    ctx.font = 'bold 15px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.fillText('ວັນທີຈ່າຍ', tCol.due, headY);
+
     ctx.textAlign = 'right';
-    ctx.fillText('ຕົ້ນທຶນ', tCol.principal, cy + 26);
-    ctx.fillText('ດອກເບ້ຍ', tCol.interest, cy + 26);
-    ctx.fillText('ລວມຈ່າຍ', tCol.total, cy + 26);
-    ctx.fillText('ຄ້າງຕົ້ນທຶນ', tCol.remPrincipal, cy + 26);
-    ctx.fillText('ຄ້າງດອກເບ້ຍ', tCol.remInterest, cy + 26);
-    ctx.fillText('ລວມຄ້າງ', tCol.remTotal, cy + 26);
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.fillText('ຕົ້ນທຶນ', tCol.principal, headY);
+    ctx.fillText('ດອກເບ້ຍ', tCol.interest, headY);
+
+    ctx.fillStyle = '#18181B';
+    ctx.font = 'bold 15px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.fillText('ລວມຈ່າຍ', tCol.total, headY);
+
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '600 12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+    ctx.fillText('ຄ້າງຕົ້ນທຶນ', tCol.remPrincipal, headY);
+    ctx.fillText('ຄ້າງດອກເບ້ຍ', tCol.remInterest, headY);
+    ctx.fillText('ລວມຄ້າງ', tCol.remTotal, headY);
     ctx.textAlign = 'left';
-    ctx.fillText('ສະຖານະ', tCol.status, cy + 26);
+    ctx.fillText('ສະຖານະ', tCol.status, headY);
 
     let ry = cy + tableHeadH;
     loan.schedule.forEach((r, idx) => {
@@ -427,6 +440,21 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
         remainingInterestAfter: 0,
         remainingTotalAfter: r.endingBalance,
       };
+      const isPaid = r.status === 'paid';
+      const isPartial = r.status === 'partial';
+      const isOverdue = r.status === 'overdue';
+
+      if (isPaid) {
+        ctx.fillStyle = 'rgba(236, 253, 245, 0.55)';
+        ctx.fillRect(cx + 1, ry, contentW - 2, tableRowH);
+      } else if (isPartial) {
+        ctx.fillStyle = 'rgba(255, 251, 235, 0.55)';
+        ctx.fillRect(cx + 1, ry, contentW - 2, tableRowH);
+      } else if (isOverdue) {
+        ctx.fillStyle = 'rgba(254, 242, 242, 0.55)';
+        ctx.fillRect(cx + 1, ry, contentW - 2, tableRowH);
+      }
+
       ctx.strokeStyle = '#E4E4E7';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -434,35 +462,76 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
       ctx.lineTo(cx + contentW, ry);
       ctx.stroke();
 
-      const textY = ry + 27;
+      const textY = ry + 32;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 13px monospace';
+      ctx.fillStyle = '#6B7280';
+      ctx.font = 'bold 12px monospace';
       ctx.fillText(`#${r.installmentNo}`, tCol.no, textY);
 
-      ctx.font = '13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
-      ctx.fillStyle = '#374151';
+      // Emphasized Due Date
+      ctx.font = 'bold 16px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillStyle = '#18181B';
       ctx.fillText(formatDateLao(r.dueDate), tCol.due, textY);
 
+      // Softened secondary columns
       ctx.textAlign = 'right';
+      ctx.font = '12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillStyle = '#6B7280';
       ctx.fillText(formatCurrency(r.principalDue, cur), tCol.principal, textY);
+      ctx.fillStyle = '#059669';
       ctx.fillText(formatCurrency(r.interestDue, cur), tCol.interest, textY);
 
-      ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
-      ctx.fillText(formatCurrency(r.totalDue, cur), tCol.total, textY);
+      // Highlighted Total Due pill
+      const totalLabel = formatCurrency(r.totalDue, cur);
+      ctx.font = 'bold 17px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      const tw = ctx.measureText(totalLabel).width;
+      const pW = Math.min(156, Math.max(104, tw + 22));
+      const pH = 32;
+      const pX = tCol.total - pW + 8;
+      const pY = textY - 22;
+      ctx.fillStyle = isPaid
+        ? '#D1FAE5'
+        : isPartial
+          ? '#FEF3C7'
+          : isOverdue
+            ? '#FEE2E2'
+            : '#F1F5F9';
+      ctx.beginPath();
+      ctx.roundRect(pX, pY, pW, pH, 9);
+      ctx.fill();
+      ctx.strokeStyle = isPaid
+        ? '#6EE7B7'
+        : isPartial
+          ? '#FCD34D'
+          : isOverdue
+            ? '#FCA5A5'
+            : '#CBD5E1';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(pX, pY, pW, pH, 9);
+      ctx.stroke();
 
-      ctx.fillStyle = '#4B5563';
-      ctx.font = '13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillStyle = isPaid
+        ? '#065F46'
+        : isPartial
+          ? '#92400E'
+          : isOverdue
+            ? '#991B1B'
+            : '#0F172A';
+      ctx.fillText(totalLabel, tCol.total - 3, textY);
+
+      // Softened secondary remaining columns
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
       ctx.fillText(formatCurrency(bal.remainingPrincipalAfter, cur), tCol.remPrincipal, textY);
-      ctx.fillStyle = '#047857';
+      ctx.fillStyle = '#059669';
       ctx.fillText(formatCurrency(bal.remainingInterestAfter, cur), tCol.remInterest, textY);
-      ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
+      ctx.fillStyle = '#92400E';
+      ctx.font = '600 12px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
       ctx.fillText(formatCurrency(bal.remainingTotalAfter, cur), tCol.remTotal, textY);
 
       ctx.textAlign = 'left';
-      if (r.status === 'paid') {
+      if (isPaid) {
         ctx.fillStyle = '#047857';
         ctx.font = 'bold 13px "Phetsarath OT", Phetsarath, "Noto Sans Lao", sans-serif';
         ctx.fillText('ຈ່າຍແລ້ວ', tCol.status, textY);
@@ -778,31 +847,41 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                     className="rounded-2xl bg-white/60 border border-white/85 p-3 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-num tabular-nums font-bold text-[#18181B]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-xs font-num tabular-nums font-semibold text-[#6B7280] whitespace-nowrap">
                           #{r.installmentNo}
                         </span>
-                        <span className="text-xs font-num tabular-nums text-[#4B5563]">
+                        <span className="text-sm sm:text-base font-semibold font-num tabular-nums text-[#18181B] whitespace-nowrap">
                           {formatDateLao(r.dueDate)}
                         </span>
                       </div>
-                      <span className="text-xs font-bold font-num tabular-nums text-[#18181B] whitespace-nowrap">
+                      <span
+                        className={`text-base sm:text-lg font-bold font-num tabular-nums whitespace-nowrap px-2.5 py-1 rounded-xl border ${
+                          r.status === 'paid'
+                            ? 'bg-emerald-50/95 text-[#065F46] border-emerald-200/90'
+                            : r.status === 'partial'
+                              ? 'bg-amber-50/95 text-[#92400E] border-amber-200/90'
+                              : r.status === 'overdue'
+                                ? 'bg-red-50/95 text-[#991B1B] border-red-200/90'
+                                : 'bg-slate-100/90 text-[#0F172A] border-slate-200/90'
+                        }`}
+                      >
                         {formatCurrency(r.totalDue, cur)}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums text-[#4B5563]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums text-[#6B7280]">
                       <span>
                         ຕົ້ນ {formatCurrency(r.principalDue, cur)} ·{' '}
                         {rowDiscount > 0 ? (
                           <>
                             ດອກສຸດທິ{' '}
-                            <span className="text-[#047857] font-semibold">{formatCurrency(r.interestDue, cur)}</span>
+                            <span className="text-[#059669] font-medium">{formatCurrency(r.interestDue, cur)}</span>
                           </>
                         ) : (
                           <>
                             ດອກ{' '}
-                            <span className="text-[#047857]">{formatCurrency(r.interestDue, cur)}</span>
+                            <span className="text-[#059669]">{formatCurrency(r.interestDue, cur)}</span>
                           </>
                         )}
                       </span>
@@ -816,16 +895,16 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/70 border border-white/85 px-2.5 py-1.5 text-[10px] font-num tabular-nums">
                       <div>
-                        <div className="text-[#6B7280]">ຄ້າງຕົ້ນທຶນ</div>
-                        <div className="font-semibold text-[#18181B]">{formatCurrency(bal.remainingPrincipalAfter, cur)}</div>
+                        <div className="text-[#9CA3AF]">ຄ້າງຕົ້ນທຶນ</div>
+                        <div className="font-medium text-[#6B7280]">{formatCurrency(bal.remainingPrincipalAfter, cur)}</div>
                       </div>
                       <div>
-                        <div className="text-[#6B7280]">ຄ້າງດອກເບ້ຍ</div>
-                        <div className="font-semibold text-[#047857]">{formatCurrency(bal.remainingInterestAfter, cur)}</div>
+                        <div className="text-[#9CA3AF]">ຄ້າງດອກເບ້ຍ</div>
+                        <div className="font-medium text-[#059669]/85">{formatCurrency(bal.remainingInterestAfter, cur)}</div>
                       </div>
                       <div>
-                        <div className="text-[#6B7280]">ລວມຄ້າງ</div>
-                        <div className="font-bold text-[#18181B]">{formatCurrency(bal.remainingTotalAfter, cur)}</div>
+                        <div className="text-[#9CA3AF]">ລວມຄ້າງ</div>
+                        <div className="font-semibold text-[#92400E]/90">{formatCurrency(bal.remainingTotalAfter, cur)}</div>
                       </div>
                     </div>
                     {rowDiscount > 0 && (
@@ -855,17 +934,17 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
             {/* Desktop Screen & Print Table */}
             <div className="hidden md:block print:block bg-white/75 border border-white/90 rounded-2xl overflow-x-auto print:overflow-visible print:bg-white print:border-zinc-300 print:rounded-lg">
               <table className="w-full text-left border-collapse text-[11px]">
-                <thead className="bg-white/60 print:bg-white text-[#4B5563]">
+                <thead className="bg-white/65 print:bg-zinc-50 text-[#6B7280]">
                   <tr>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ງວດ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ວັນທີຈ່າຍ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຕົ້ນທຶນ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ດອກເບ້ຍ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ລວມຕ້ອງຊຳລະ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຄ້າງຕົ້ນທຶນ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ຄ້າງດອກເບ້ຍ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right whitespace-nowrap">ລວມຄ້າງ</th>
-                    <th className="py-2.5 px-2 border-b border-zinc-200/70 print:border-zinc-300 whitespace-nowrap">ສະຖານະ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 font-medium whitespace-nowrap">ງວດ</th>
+                    <th className="py-3 px-2.5 border-b border-zinc-200/70 print:border-zinc-300 text-xs font-bold text-[#18181B] whitespace-nowrap">ວັນທີຈ່າຍ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right font-medium whitespace-nowrap">ຕົ້ນທຶນ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right font-medium whitespace-nowrap">ດອກເບ້ຍ</th>
+                    <th className="py-3 px-2.5 border-b border-zinc-200/70 print:border-zinc-300 text-right text-xs font-bold text-[#18181B] whitespace-nowrap">ລວມຈ່າຍ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right font-medium whitespace-nowrap">ຄ້າງຕົ້ນທຶນ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right font-medium whitespace-nowrap">ຄ້າງດອກເບ້ຍ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 text-right font-medium whitespace-nowrap">ລວມຄ້າງ</th>
+                    <th className="py-3 px-2 border-b border-zinc-200/70 print:border-zinc-300 font-medium whitespace-nowrap">ສະຖານະ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200/70">
@@ -881,42 +960,54 @@ export function LoanContractPrintModal({ loan, onClose }: LoanContractPrintModal
                     };
                     return (
                       <tr key={r.installmentNo} className="hover:bg-white/70 print:hover:bg-transparent">
-                        <td className="py-2 px-2 font-num tabular-nums align-top font-semibold text-[#18181B]">
+                        <td className="py-3 px-2 font-num tabular-nums align-middle font-semibold text-[#6B7280] whitespace-nowrap">
                           #{r.installmentNo}
                         </td>
-                        <td className="py-2 px-2 font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-3 px-2.5 font-num tabular-nums text-sm font-semibold text-[#18181B] whitespace-nowrap align-middle">
                           {formatDateLao(r.dueDate)}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-3 px-2 text-right font-num tabular-nums text-[11px] text-[#6B7280] whitespace-nowrap align-middle">
                           {formatCurrency(r.principalDue, cur)}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums whitespace-nowrap align-top">
+                        <td className="py-3 px-2 text-right font-num tabular-nums text-[11px] text-[#059669]/90 whitespace-nowrap align-middle">
                           <div>{formatCurrency(r.interestDue, cur)}</div>
                           {rowDiscount > 0 && (
-                            <div className="text-[10px] text-[#4B5563]">
+                            <div className="text-[10px] text-[#9CA3AF]">
                               ເດີມ {formatCurrency(rowOrigInt, cur)} · ຫຼຸດ{' '}
                               <span className="text-[#047857]">-{formatCurrency(rowDiscount, cur)}</span>
                             </div>
                           )}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums font-semibold whitespace-nowrap align-top">
-                          <div>{formatCurrency(r.totalDue, cur)}</div>
+                        <td className="py-2.5 px-2.5 text-right font-num tabular-nums whitespace-nowrap align-middle">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-1 rounded-xl border text-base font-bold tabular-nums ${
+                              r.status === 'paid'
+                                ? 'bg-emerald-50/95 text-[#065F46] border-emerald-200/90 print:bg-emerald-50 print:border-emerald-300'
+                                : r.status === 'partial'
+                                  ? 'bg-amber-50/95 text-[#92400E] border-amber-200/90 print:bg-amber-50 print:border-amber-300'
+                                  : r.status === 'overdue'
+                                    ? 'bg-red-50/95 text-[#991B1B] border-red-200/90 print:bg-red-50 print:border-red-300'
+                                    : 'bg-slate-100/90 text-[#0F172A] border-slate-200/90 print:bg-slate-50 print:border-slate-300'
+                            }`}
+                          >
+                            {formatCurrency(r.totalDue, cur)}
+                          </span>
                           {r.status === 'partial' && (
-                            <div className="text-[10px] font-normal text-[#B45309]">
+                            <div className="text-[10px] font-normal text-[#B45309] mt-0.5">
                               ຈ່າຍ {formatCurrency(paidBase, cur)} · ຄ້າງ {formatCurrency(remDue, cur)}
                             </div>
                           )}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums text-[#4B5563] whitespace-nowrap align-top">
+                        <td className="py-3 px-2 text-right font-num tabular-nums text-[11px] text-[#6B7280] whitespace-nowrap align-middle">
                           {formatCurrency(bal.remainingPrincipalAfter, cur)}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums text-[#047857] whitespace-nowrap align-top">
+                        <td className="py-3 px-2 text-right font-num tabular-nums text-[11px] text-[#059669]/85 whitespace-nowrap align-middle">
                           {formatCurrency(bal.remainingInterestAfter, cur)}
                         </td>
-                        <td className="py-2 px-2 text-right font-num tabular-nums font-bold text-[#18181B] whitespace-nowrap align-top">
+                        <td className="py-3 px-2 text-right font-num tabular-nums text-[11px] font-medium text-[#92400E]/85 whitespace-nowrap align-middle">
                           {formatCurrency(bal.remainingTotalAfter, cur)}
                         </td>
-                        <td className="py-2 px-2 whitespace-nowrap align-top">
+                        <td className="py-3 px-2 whitespace-nowrap align-middle">
                           {r.status === 'paid' ? (
                             <span className="text-[#047857] font-semibold">ຈ່າຍແລ້ວ</span>
                           ) : r.status === 'partial' ? (

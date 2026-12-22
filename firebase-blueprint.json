@@ -296,6 +296,60 @@
           "type": "string",
           "maxLength": 64
         },
+        "rolloverMode": {
+          "type": "string",
+          "enum": ["close_and_reopen", "carry_forward"]
+        },
+        "rolloverRound": {
+          "type": "integer"
+        },
+        "rootContractId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "renewedFromInternalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "renewedFromContractId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "renewedToInternalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "renewedToContractId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isRolledOver": {
+          "type": "boolean"
+        },
+        "rolledOverAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "carriedPrincipalFromPrevious": {
+          "type": "number"
+        },
+        "topUpAmount": {
+          "type": "number"
+        },
+        "renewHistory": {
+          "type": "array",
+          "description": "Snapshots of previous contract rounds (bounded to 20 entries)"
+        },
         "schedule": {
           "type": "array"
         },
@@ -373,6 +427,7 @@
             "COLLECT_PAYMENT",
             "REVERT_PAYMENT",
             "EARLY_PAYOFF",
+            "ROLLOVER_LOAN",
             "EDIT_LOAN",
             "UPDATE_CAPITAL",
             "UPDATE_OPERATING_EXPENSE",

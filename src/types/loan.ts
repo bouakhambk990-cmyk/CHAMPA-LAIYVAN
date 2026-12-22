@@ -19,6 +19,32 @@ export type RiskGrade = 'A' | 'B' | 'C' | 'D';
 export type ApprovalStatus = 'pending_review' | 'reviewed' | 'approved' | 'rejected';
 export type WorkspaceMemberRole = 'owner' | 'manager' | 'reviewer' | 'officer';
 export type InterestDiscountMode = 'amount' | 'percent';
+export type RolloverMode = 'close_and_reopen' | 'carry_forward';
+
+export interface RenewHistoryEntry {
+  roundNumber: number;
+  previousContractId: string;
+  previousInternalId?: string;
+  renewedAt: string;
+  mode: RolloverMode;
+  originalPrincipal: number;
+  carriedPrincipal: number;
+  topUpAmount: number;
+  newPrincipalAmount: number;
+  monthlyInterestRate: number;
+  interestRateBasis?: InterestRateBasis;
+  interestMethod: InterestMethod;
+  termCount: number;
+  frequency: PaymentFrequency;
+  customIntervalDays?: number;
+  startDate: string;
+  closedDate: string;
+  totalPrincipalPaid: number;
+  totalInterestPaid: number;
+  totalLateFeePaid: number;
+  note?: string;
+  previousSchedule: InstallmentRow[];
+}
 
 export interface WorkspaceMember {
   id: string;
@@ -160,6 +186,18 @@ export interface LoanContract {
   deletedAt?: string;
   deletedBy?: string;
   expiresAt?: string;
+  rolloverMode?: RolloverMode;
+  rolloverRound?: number;
+  rootContractId?: string;
+  renewedFromInternalId?: string;
+  renewedFromContractId?: string;
+  renewedToInternalId?: string;
+  renewedToContractId?: string;
+  isRolledOver?: boolean;
+  rolledOverAt?: string;
+  carriedPrincipalFromPrevious?: number;
+  topUpAmount?: number;
+  renewHistory?: RenewHistoryEntry[];
 }
 
 export interface CapitalSettings {
@@ -205,6 +243,7 @@ export type AuditActionType =
   | 'COLLECT_PAYMENT'
   | 'REVERT_PAYMENT'
   | 'EARLY_PAYOFF'
+  | 'ROLLOVER_LOAN'
   | 'EDIT_LOAN'
   | 'UPDATE_CAPITAL'
   | 'UPDATE_OPERATING_EXPENSE'
@@ -277,6 +316,7 @@ export interface OfflineQueueItem {
     | 'BULK_PAYMENT'
     | 'REVERT_PAYMENT'
     | 'EARLY_PAYOFF'
+    | 'ROLLOVER_LOAN'
     | 'NEW_LOAN'
     | 'RESET_DATA'
     | 'EDIT_LOAN'
@@ -306,6 +346,7 @@ export interface OfflineQueueItem {
     overpaymentRule?: OverpaymentRule;
     receipt?: PaymentReceipt;
     newLoan?: LoanContract;
+    closedOldLoan?: LoanContract;
     auditEntry?: AuditEntry;
     resetScope?: ResetDataScope;
     capitalSettings?: CapitalSettings;

@@ -22,7 +22,9 @@ import {
   PortfolioAnalytics,
   ProfitAndLossBreakdown,
   ProfitAndLossReport,
+  RenewHistoryEntry,
   RiskGrade,
+  RolloverMode,
 } from '../types/loan';
 
 export const DEFAULT_DAILY_PENALTY_RATE = 0.15; // 0.15% ຕໍ່ມື້ຊັກຊ້າ
@@ -2664,7 +2666,10 @@ export function calculateCapitalReconciliation(
   let activePrincipalOutstanding = 0;
 
   for (const loan of scopedLoans) {
-    totalDisbursed = roundForCurrency(totalDisbursed + (loan.principalAmount || 0), currency);
+    totalDisbursed = roundForCurrency(
+      totalDisbursed + getLoanCashDisbursedAmount(loan),
+      currency
+    );
     totalPrincipalCollected = roundForCurrency(
       totalPrincipalCollected + (loan.totalPrincipalPaid || 0),
       currency
@@ -3016,6 +3021,10 @@ function computePortfolioProvisionReserveAsOf(
 
   for (const loan of scopedLoans) {
     if (loan.startDate && loan.startDate.slice(0, 10) > asOfIso) continue;
+    // Exclude rolled-over old contracts on/after rollover date to prevent double-counting carried principal
+    if (loan.isRolledOver && loan.rolledOverAt && loan.rolledOverAt.slice(0, 10) <= asOfIso) {
+      continue;
+    }
 
     let remPrincipalAsOf = 0;
     let earliestUnpaidDue: string | null = null;
@@ -3305,6 +3314,426 @@ export function calculateProfitAndLossReport(params: {
     yearlyTotals,
   };
 }
+
+export function getLoanCashDisbursedAmount(
+  loan: Pick<LoanContract, 'principalAmount' | 'carriedPrincipalFromPrevious'>
+): number {
+  const principal = Math.max(0, Math.round(loan.principalAmount || 0));
+  const carried = Math.max(0, Math.round(loan.carriedPrincipalFromPrevious || 0));
+  return Math.max(0, principal - Math.min(principal, carried));
+}
+
+export function getRootContractId(contractId: string): string {
+  const trimmed = (contractId || '').trim();
+  const stripped = trimmed.replace(/-R\d+$/i, '');
+  return stripped || trimmed;
+}
+
+export function getNextRolloverRound(loan: LoanContract, allLoans: LoanContract[]): number {
+  const rootId = getRootContractId(loan.rootContractId || loan.id);
+  let maxRound = Math.max(1, loan.rolloverRound ?? 1);
+  if (Array.isArray(loan.renewHistory)) {
+    for (const h of loan.renewHistory) {
+      if (typeof h.roundNumber === 'number' && Number.isFinite(h.roundNumber)) {
+        maxRound = Math.max(maxRound, Math.round(h.roundNumber));
+      }
+    }
+  }
+  const roundSuffixRegex = new RegExp(`^${rootId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-R(\\d+)$`, 'i');
+  for (const other of allLoans) {
+    const otherRoot = getRootContractId(other.rootContractId || other.id);
+    if (otherRoot.toUpperCase() === rootId.toUpperCase()) {
+      maxRound = Math.max(maxRound, Math.max(1, other.rolloverRound ?? 1));
+    }
+    const m = other.id.match(roundSuffixRegex);
+    if (m?.[1]) {
+      maxRound = Math.max(maxRound, Number(m[1]));
+    }
+  }
+  return Math.min(999, maxRound + 1);
+}
+
+export function suggestRolloverContractId(
+  loan: LoanContract,
+  allLoans: LoanContract[],
+  keepExactOldId = false
+): string {
+  const rootId = getRootContractId(loan.rootContractId || loan.id);
+  if (keepExactOldId) {
+    return rootId.slice(0, 64);
+  }
+  const nextRound = getNextRolloverRound(loan, allLoans);
+  const candidate = `${rootId}-R${nextRound}`;
+  return candidate.slice(0, 64);
+}
+
+export interface BuildRolloverContractsParams {
+  oldLoan: LoanContract;
+  allLoans: LoanContract[];
+  mode: RolloverMode;
+  newContractId: string;
+  newPrincipalAmount: number; // for close_and_reopen
+  topUpAmount: number; // for carry_forward
+  collectedOldInterest: number; // optional cash interest collected on old round at rollover
+  collectedOldLateFee: number; // optional cash late fee collected on old round at rollover
+  monthlyInterestRate: number;
+  interestRateBasis: InterestRateBasis;
+  interestMethod: InterestMethod;
+  frequency: PaymentFrequency;
+  customIntervalDays?: number;
+  termCount: number;
+  startDate: string;
+  keepCustomerPhoto: boolean;
+  keepCollateral: boolean;
+  purpose: string;
+  note?: string;
+  channel: PaymentChannel;
+  createdBy: string;
+  officerName: string;
+  nowIso?: string;
+  todayIso?: string;
+}
+
+export interface BuildRolloverContractsResult {
+  closedOldLoan: LoanContract;
+  newLoan: LoanContract;
+  renewHistoryEntry: RenewHistoryEntry;
+  summaryText: string;
+}
+
+export function buildRolloverContracts(
+  params: BuildRolloverContractsParams
+): BuildRolloverContractsResult {
+  const {
+    oldLoan,
+    allLoans,
+    mode,
+    newContractId,
+    monthlyInterestRate,
+    interestRateBasis,
+    interestMethod,
+    frequency,
+    customIntervalDays,
+    termCount,
+    startDate,
+    keepCustomerPhoto,
+    keepCollateral,
+    purpose,
+    note,
+    channel,
+    createdBy,
+    officerName,
+  } = params;
+
+  const cur = resolveCurrency(oldLoan.currency);
+  const nowIso = params.nowIso || new Date().toISOString();
+  const todayIso = params.todayIso || getTodayIso();
+  const oldDocKey = getLoanDocKey(oldLoan);
+  const rootContractId = getRootContractId(oldLoan.rootContractId || oldLoan.id);
+  const currentRound = Math.max(1, oldLoan.rolloverRound ?? 1);
+  const nextRound = getNextRolloverRound(oldLoan, allLoans);
+  const newInternalId = createInternalLoanId();
+  const cleanNewId = (newContractId || suggestRolloverContractId(oldLoan, allLoans))
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 64);
+
+  const oldRemPrincipal = oldLoan.status === 'closed' ? 0 : getRemainingPrincipal(oldLoan);
+  const oldRemTotals = getLoanRemainingTotals(oldLoan);
+  const cleanCollectedInt = Math.max(0, Math.round(params.collectedOldInterest || 0));
+  const cleanCollectedFee = Math.max(0, Math.round(params.collectedOldLateFee || 0));
+
+  const carriedPrincipal = mode === 'carry_forward' ? oldRemPrincipal : 0;
+  const resolvedTopUp =
+    mode === 'carry_forward'
+      ? Math.max(0, Math.round(params.topUpAmount || 0))
+      : Math.max(1, Math.round(params.newPrincipalAmount || 0));
+  const resolvedNewPrincipal =
+    mode === 'carry_forward' ? Math.max(1, carriedPrincipal + resolvedTopUp) : resolvedTopUp;
+
+  const rolloverNote = (note || '').trim().slice(0, 200);
+  const receiptTag = `ROL-${cleanNewId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}-${Date.now().toString().slice(-4)}`;
+
+  // Clone old schedule safely so prior payment records are NEVER lost
+  const updatedOldSchedule: InstallmentRow[] = oldLoan.schedule.map((r) => ({
+    ...r,
+    partialPayments: r.partialPayments ? r.partialPayments.map((p) => ({ ...p })) : undefined,
+  }));
+
+  let addedOldPrincipal = 0;
+  let addedOldInterest = 0;
+  let addedOldLateFee = 0;
+
+  if (mode === 'close_and_reopen' && oldLoan.status !== 'closed') {
+    // Settle remaining principal + optional collected interest/late fee on the old contract
+    let intBudget = Math.min(oldRemTotals.remainingInterest, cleanCollectedInt);
+    let feeBudget = cleanCollectedFee;
+
+    for (let i = 0; i < updatedOldSchedule.length; i++) {
+      const row = updatedOldSchedule[i];
+      if (row.status === 'paid') continue;
+
+      const remP = getRowRemainingPrincipal(row);
+      const remI = getRowRemainingInterest(row);
+      const payI = Math.min(remI, intBudget);
+      const waiveI = Math.max(0, remI - payI);
+      intBudget -= payI;
+
+      const payFee = feeBudget > 0 ? feeBudget : 0;
+      feeBudget = 0;
+
+      const nextPaidP = getRowPaidPrincipal(row) + remP;
+      const nextPaidI = getRowPaidInterest(row) + payI;
+      const nextLateFeePaid = Math.max(0, Math.round(row.lateFeePaid ?? 0)) + payFee;
+      const nextOrigInt = Math.max(0, Math.round(row.originalInterestDue ?? row.interestDue));
+      const nextIntDue = waiveI > 0 ? nextPaidI : Math.round(row.interestDue);
+      const nextDiscount = Math.max(0, nextOrigInt - nextIntDue);
+      const txTotal = remP + payI + payFee;
+
+      addedOldPrincipal += remP;
+      addedOldInterest += payI;
+      addedOldLateFee += payFee;
+
+      const nextPartials = row.partialPayments ? [...row.partialPayments] : [];
+      if (txTotal > 0 || waiveI > 0) {
+        nextPartials.push({
+          id: `PMT-${Date.now()}-${row.installmentNo}-ROL`,
+          timestamp: nowIso,
+          amount: txTotal,
+          principalPaid: remP,
+          interestPaid: payI,
+          ...(payFee > 0 ? { lateFeePaid: payFee } : {}),
+          ...(waiveI > 0
+            ? {
+                originalInterestDueBefore: remI,
+                interestDiscountApplied: waiveI,
+              }
+            : {}),
+          channel,
+          receiptNo: receiptTag,
+          note: rolloverNote
+            ? `ປິດຍອດອ່ວຍບັນຊີ -> ${cleanNewId} · ${rolloverNote}`.slice(0, 200)
+            : `ປິດຍອດອ່ວຍບັນຊີ -> ${cleanNewId}`,
+        });
+      }
+
+      updatedOldSchedule[i] = {
+        ...row,
+        originalInterestDue: nextOrigInt,
+        interestDue: nextIntDue,
+        ...(nextDiscount > 0 ? { interestDiscountAmount: nextDiscount } : {}),
+        totalDue: Math.round(row.principalDue) + nextIntDue,
+        status: 'paid',
+        paidPrincipal: nextPaidP,
+        paidInterest: nextPaidI,
+        paidAmount: Math.max(0, Math.round(row.paidAmount ?? 0)) + txTotal,
+        ...(nextLateFeePaid > 0 ? { lateFeePaid: nextLateFeePaid } : {}),
+        paidAt: nowIso,
+        partialPayments: nextPartials,
+      };
+    }
+  } else if (mode === 'carry_forward' && (cleanCollectedInt > 0 || cleanCollectedFee > 0)) {
+    // Record real interest / late fee cash collected at rollover WITHOUT fabricating principal payoff
+    let intBudget = Math.min(oldRemTotals.remainingInterest, cleanCollectedInt);
+    let feeBudget = cleanCollectedFee;
+
+    for (let i = 0; i < updatedOldSchedule.length; i++) {
+      if (intBudget <= 0 && feeBudget <= 0) break;
+      const row = updatedOldSchedule[i];
+      if (row.status === 'paid') continue;
+
+      const remI = getRowRemainingInterest(row);
+      const payI = Math.min(remI, intBudget);
+      const payFee = feeBudget > 0 ? feeBudget : 0;
+      intBudget -= payI;
+      feeBudget = 0;
+
+      if (payI <= 0 && payFee <= 0) continue;
+
+      addedOldInterest += payI;
+      addedOldLateFee += payFee;
+
+      const nextPaidP = getRowPaidPrincipal(row);
+      const nextPaidI = getRowPaidInterest(row) + payI;
+      const nextLateFeePaid = Math.max(0, Math.round(row.lateFeePaid ?? 0)) + payFee;
+      const txTotal = payI + payFee;
+      const nextPartials = row.partialPayments ? [...row.partialPayments] : [];
+      nextPartials.push({
+        id: `PMT-${Date.now()}-${row.installmentNo}-ROLFEE`,
+        timestamp: nowIso,
+        amount: txTotal,
+        principalPaid: 0,
+        interestPaid: payI,
+        ...(payFee > 0 ? { lateFeePaid: payFee } : {}),
+        channel,
+        receiptNo: receiptTag,
+        note: rolloverNote
+          ? `ເກັບດອກ/ປັບໃໝຕອນອ່ວຍບັນຊີ -> ${cleanNewId} · ${rolloverNote}`.slice(0, 200)
+          : `ເກັບດອກ/ປັບໃໝຕອນອ່ວຍບັນຊີ -> ${cleanNewId}`,
+      });
+
+      updatedOldSchedule[i] = {
+        ...row,
+        status: row.status === 'pending' ? 'partial' : row.status,
+        paidPrincipal: nextPaidP,
+        paidInterest: nextPaidI,
+        paidAmount: Math.max(0, Math.round(row.paidAmount ?? 0)) + txTotal,
+        ...(nextLateFeePaid > 0 ? { lateFeePaid: nextLateFeePaid } : {}),
+        paidAt: nowIso,
+        partialPayments: nextPartials,
+      };
+    }
+  }
+
+  const closedOldTotalPrincipalPaid =
+    mode === 'close_and_reopen'
+      ? Math.max(0, Math.round(oldLoan.totalPrincipalPaid || 0) + addedOldPrincipal)
+      : Math.max(0, Math.round(oldLoan.totalPrincipalPaid || 0));
+  const closedOldTotalInterestPaid = Math.max(
+    0,
+    Math.round(oldLoan.totalInterestPaid || 0) + addedOldInterest
+  );
+  const closedOldTotalLateFeePaid = Math.max(
+    0,
+    Math.round(oldLoan.totalLateFeePaid || 0) + addedOldLateFee
+  );
+
+  const closedOldLoan: LoanContract = {
+    ...oldLoan,
+    rootContractId,
+    rolloverRound: currentRound,
+    status: 'closed',
+    isRolledOver: true,
+    rolledOverAt: nowIso,
+    rolloverMode: mode,
+    renewedToInternalId: newInternalId,
+    renewedToContractId: cleanNewId,
+    schedule: updatedOldSchedule,
+    totalPrincipalPaid: closedOldTotalPrincipalPaid,
+    totalInterestPaid: closedOldTotalInterestPaid,
+    totalLateFeePaid: closedOldTotalLateFeePaid,
+  };
+
+  const renewHistoryEntry: RenewHistoryEntry = {
+    roundNumber: currentRound,
+    previousContractId: oldLoan.id,
+    previousInternalId: oldDocKey,
+    renewedAt: nowIso,
+    mode,
+    originalPrincipal: Math.max(0, Math.round(oldLoan.principalAmount || 0)),
+    carriedPrincipal,
+    topUpAmount: resolvedTopUp,
+    newPrincipalAmount: resolvedNewPrincipal,
+    monthlyInterestRate: oldLoan.monthlyInterestRate,
+    interestRateBasis: oldLoan.interestRateBasis ?? 'total_contract',
+    interestMethod: oldLoan.interestMethod,
+    termCount: oldLoan.termCount,
+    frequency: oldLoan.frequency,
+    ...(typeof oldLoan.customIntervalDays === 'number'
+      ? { customIntervalDays: oldLoan.customIntervalDays }
+      : {}),
+    startDate: oldLoan.startDate,
+    closedDate: todayIso,
+    totalPrincipalPaid: closedOldTotalPrincipalPaid,
+    totalInterestPaid: closedOldTotalInterestPaid,
+    totalLateFeePaid: closedOldTotalLateFeePaid,
+    ...(rolloverNote ? { note: rolloverNote } : {}),
+    previousSchedule: updatedOldSchedule,
+  };
+
+  const combinedHistory: RenewHistoryEntry[] = [
+    ...(Array.isArray(oldLoan.renewHistory) ? oldLoan.renewHistory : []),
+    renewHistoryEntry,
+  ].slice(-20);
+
+  const cleanTerm = Math.max(1, Math.min(365, Math.round(termCount)));
+  const isIntervalFreq = frequency === 'custom' || frequency === 'every_n_days';
+  const normalizedCustomDays = isIntervalFreq
+    ? normalizeCustomIntervalDays(customIntervalDays)
+    : undefined;
+
+  const newSchedule = generateAmortizationSchedule({
+    principalAmount: resolvedNewPrincipal,
+    monthlyInterestRate: Math.max(0, Math.min(100, monthlyInterestRate)),
+    termCount: cleanTerm,
+    interestMethod,
+    frequency,
+    customIntervalDays: normalizedCustomDays,
+    startDate: startDate || todayIso,
+    currency: cur,
+  });
+
+  const newLoan: LoanContract = {
+    id: cleanNewId,
+    internalId: newInternalId,
+    firestoreDocId: newInternalId,
+    rootContractId,
+    rolloverRound: nextRound,
+    rolloverMode: mode,
+    renewedFromInternalId: oldDocKey,
+    renewedFromContractId: oldLoan.id,
+    carriedPrincipalFromPrevious: carriedPrincipal,
+    topUpAmount: resolvedTopUp,
+    renewHistory: combinedHistory,
+    customerName: oldLoan.customerName,
+    customerPhone: oldLoan.customerPhone || '',
+    ...(keepCustomerPhoto && oldLoan.customerPhoto
+      ? { customerPhoto: oldLoan.customerPhoto }
+      : {}),
+    villageDistrict: oldLoan.villageDistrict || '',
+    purpose: (purpose || oldLoan.purpose || `ອ່ວຍບັນຊີຈາກ ${oldLoan.id}`).slice(0, 250),
+    currency: cur,
+    principalAmount: resolvedNewPrincipal,
+    monthlyInterestRate: Math.max(0, Math.min(100, monthlyInterestRate)),
+    interestRateBasis,
+    termCount: cleanTerm,
+    interestMethod,
+    frequency,
+    ...(isIntervalFreq && normalizedCustomDays
+      ? { customIntervalDays: normalizedCustomDays }
+      : {}),
+    startDate: startDate || todayIso,
+    createdAt: nowIso,
+    createdBy,
+    officerName,
+    schedule: newSchedule,
+    status: deriveLoanStatus(newSchedule, todayIso),
+    totalInterestPaid: 0,
+    totalPrincipalPaid: 0,
+    totalLateFeePaid: 0,
+    dailyPenaltyRate: oldLoan.dailyPenaltyRate ?? DEFAULT_DAILY_PENALTY_RATE,
+    ...(typeof oldLoan.dailyPenaltyAmount === 'number'
+      ? { dailyPenaltyAmount: oldLoan.dailyPenaltyAmount }
+      : {}),
+    ...(keepCollateral && oldLoan.collateral
+      ? {
+          collateral: {
+            ...oldLoan.collateral,
+            ltvRatio:
+              oldLoan.collateral.estimatedValue > 0
+                ? Math.round((resolvedNewPrincipal / oldLoan.collateral.estimatedValue) * 1000) / 10
+                : oldLoan.collateral.ltvRatio,
+          },
+        }
+      : {}),
+    approvalStatus: 'approved',
+    approvedBy: officerName,
+    approvedAt: nowIso,
+  };
+
+  const summaryText =
+    mode === 'carry_forward'
+      ? `ອ່ວຍບັນຊີຕໍ່ຍອດ ${oldLoan.id} → ${cleanNewId} (ຄົງຄ້າງເກົ່າ ${formatCurrency(carriedPrincipal, cur)} + ເພີ່ມ ${formatCurrency(resolvedTopUp, cur)} = ${formatCurrency(resolvedNewPrincipal, cur)}, ${cleanTerm} ງວດ)`
+      : `ປິດບັນຊີເກົ່າ & ເປີດຮອບໃໝ່ ${oldLoan.id} → ${cleanNewId} (ວົງເງິນໃໝ່ ${formatCurrency(resolvedNewPrincipal, cur)}, ${cleanTerm} ງວດ)`;
+
+  return {
+    closedOldLoan,
+    newLoan,
+    renewHistoryEntry,
+    summaryText,
+  };
+}
+
 
 
 

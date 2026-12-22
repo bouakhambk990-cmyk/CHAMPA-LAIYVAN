@@ -172,6 +172,11 @@ service cloud.firestore {
           'creditAnalysis', 'collateral',
           'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt',
           'isDeleted', 'deletedAt', 'deletedBy', 'expiresAt',
+          'rolloverMode', 'rolloverRound', 'rootContractId',
+          'renewedFromInternalId', 'renewedFromContractId',
+          'renewedToInternalId', 'renewedToContractId',
+          'isRolledOver', 'rolledOverAt',
+          'carriedPrincipalFromPrevious', 'topUpAmount', 'renewHistory',
           'schedule', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -231,6 +236,18 @@ service cloud.firestore {
         && (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() >= 8 && data.deletedAt.size() <= 64))
         && (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() >= 1 && data.deletedBy.size() <= 120))
         && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 64))
+        && (!('rolloverMode' in data) || data.rolloverMode in ['close_and_reopen', 'carry_forward'])
+        && (!('rolloverRound' in data) || (data.rolloverRound is int && data.rolloverRound >= 1 && data.rolloverRound <= 999))
+        && (!('rootContractId' in data) || (isValidId(data.rootContractId) && data.rootContractId.size() <= 64))
+        && (!('renewedFromInternalId' in data) || isValidId(data.renewedFromInternalId))
+        && (!('renewedFromContractId' in data) || (isValidId(data.renewedFromContractId) && data.renewedFromContractId.size() <= 64))
+        && (!('renewedToInternalId' in data) || isValidId(data.renewedToInternalId))
+        && (!('renewedToContractId' in data) || (isValidId(data.renewedToContractId) && data.renewedToContractId.size() <= 64))
+        && (!('isRolledOver' in data) || data.isRolledOver is bool)
+        && (!('rolledOverAt' in data) || (data.rolledOverAt is string && data.rolledOverAt.size() >= 8 && data.rolledOverAt.size() <= 64))
+        && (!('carriedPrincipalFromPrevious' in data) || (data.carriedPrincipalFromPrevious is number && data.carriedPrincipalFromPrevious >= 0))
+        && (!('topUpAmount' in data) || (data.topUpAmount is number && data.topUpAmount >= 0))
+        && (!('renewHistory' in data) || (data.renewHistory is list && data.renewHistory.size() <= 20 && (data.renewHistory.size() == 0 || data.renewHistory[0] is map)))
         && data.schedule is list && data.schedule.size() >= 1 && data.schedule.size() <= 365 && data.schedule[0] is map
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -253,7 +270,7 @@ service cloud.firestore {
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
         && data.actionType in [
           'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
-          'COLLECT_PAYMENT', 'REVERT_PAYMENT', 'EARLY_PAYOFF', 'EDIT_LOAN', 'UPDATE_CAPITAL', 'UPDATE_OPERATING_EXPENSE',
+          'COLLECT_PAYMENT', 'REVERT_PAYMENT', 'EARLY_PAYOFF', 'ROLLOVER_LOAN', 'EDIT_LOAN', 'UPDATE_CAPITAL', 'UPDATE_OPERATING_EXPENSE',
           'SOFT_DELETE_LOAN', 'RESTORE_LOAN', 'PERMANENT_DELETE_LOAN',
           'AUTO_PURGE_LOAN', 'DELETE_AUDIT', 'DELETE_MEMBER', 'MIGRATE_CONTRACT_IDS',
           'OFFLINE_SYNC', 'RESET_DATA'
@@ -543,6 +560,9 @@ service cloud.firestore {
                     'interestDiscountEnabled', 'interestDiscountMode', 'interestDiscountValue',
                     'originalTotalInterest', 'interestDiscountAmount',
                     'customerPhoto',
+                    'rolloverMode', 'rolloverRound', 'rootContractId',
+                    'renewedToInternalId', 'renewedToContractId',
+                    'isRolledOver', 'rolledOverAt',
                     'approvalStatus', 'reviewedBy', 'approvedBy', 'approvedAt', 'updatedAt'
                   ])
                 )
@@ -555,6 +575,15 @@ service cloud.firestore {
                   && incoming().isArchived == true
                   && incoming().diff(existing()).affectedKeys().hasOnly([
                     'isArchived', 'archivedAt', 'recycledToInternalId', 'updatedAt'
+                  ])
+                ) ||
+                (
+                  isWorkspaceCollectorOrManager(workspaceId)
+                  && incoming().isRolledOver == true
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'rolloverMode', 'rolloverRound', 'rootContractId',
+                    'renewedToInternalId', 'renewedToContractId',
+                    'isRolledOver', 'rolledOverAt', 'updatedAt'
                   ])
                 ) ||
                 (

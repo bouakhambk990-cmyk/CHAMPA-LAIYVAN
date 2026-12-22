@@ -12,6 +12,7 @@ import {
   Landmark,
   Pencil,
   ReceiptText,
+  RefreshCw,
   Search,
   ShieldAlert,
   SlidersHorizontal,
@@ -63,6 +64,7 @@ interface DashboardViewProps {
   ) => Promise<void> | void;
   onCollectPayment: (loan: LoanContract) => void;
   onEarlyPayoff: (loan: LoanContract) => void;
+  onRolloverLoan?: (loan: LoanContract) => void;
   onInspectLoan: (loan: LoanContract) => void;
   onOpenReceipt?: (loan: LoanContract) => void;
   onPrintContract?: (loan: LoanContract) => void;
@@ -147,6 +149,7 @@ export function DashboardView({
   onUpdateActualBalance,
   onCollectPayment,
   onEarlyPayoff,
+  onRolloverLoan,
   onInspectLoan,
   onOpenReceipt,
   onPrintContract,
@@ -775,6 +778,11 @@ export function DashboardView({
                           <span className="font-num tabular-nums font-semibold text-[#18181B] whitespace-nowrap">
                             {loan.id}
                           </span>
+                          {((loan.rolloverRound ?? 1) > 1 || (loan.renewHistory?.length ?? 0) > 0) && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/90 text-[#B45309] border border-amber-300/80 whitespace-nowrap font-num">
+                              R{loan.rolloverRound ?? (loan.renewHistory?.length ?? 0) + 1}
+                            </span>
+                          )}
                           <span aria-hidden="true">·</span>
                           <span className="font-num tabular-nums whitespace-nowrap">
                             {paidCount}/{loan.termCount} ງວດ
@@ -797,10 +805,23 @@ export function DashboardView({
                             </>
                           )}
                         </div>
+                        {loan.isRolledOver && loan.renewedToContractId && (
+                          <div className="text-[11px] font-medium text-[#B45309] flex items-center gap-1 pt-0.5">
+                            <RefreshCw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              ອ່ວຍບັນຊີແລ້ວ → {loan.renewedToContractId}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="shrink-0">
-                      <StatusText status={loan.status} daysDelta={daysDelta} compact />
+                      <StatusText
+                        status={loan.status}
+                        daysDelta={daysDelta}
+                        compact
+                        isRolledOver={loan.isRolledOver}
+                      />
                     </div>
                   </div>
 
@@ -889,7 +910,18 @@ export function DashboardView({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onRolloverLoan && !loan.isRolledOver && (
+                        <button
+                          type="button"
+                          onClick={() => onRolloverLoan(loan)}
+                          title="ອ່ວຍບັນຊີ / ເປີດໃໝ່"
+                          className="btn-tactile min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-semibold text-[#B45309] bg-amber-50/95 hover:bg-amber-100/95 border border-amber-300/80 rounded-full inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>ອ່ວຍບັນຊີ / ເປີດໃໝ່</span>
+                        </button>
+                      )}
                       {loan.status !== 'closed' && (
                         <button
                           type="button"

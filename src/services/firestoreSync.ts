@@ -26,6 +26,7 @@ import {
   CurrencyCode,
   LoanContract,
   OperatingExpenseRecord,
+  RenewHistoryEntry,
   ResetDataScope,
   WorkspaceMember,
   WorkspaceMemberRole,
@@ -1152,6 +1153,42 @@ function serializeScheduleRow(r: LoanContract['schedule'][number]) {
   };
 }
 
+function serializeRenewHistoryEntry(h: RenewHistoryEntry) {
+  const prevId = clampString(h.previousContractId, 64) || 'CP';
+  const prevInternal = h.previousInternalId ? clampString(h.previousInternalId, 128) : '';
+  const noteClean = h.note ? clampString(h.note, 200) : '';
+  return {
+    roundNumber: safeIntRange(h.roundNumber, 1, 999, 1),
+    previousContractId: prevId,
+    ...(prevInternal ? { previousInternalId: prevInternal } : {}),
+    renewedAt: clampString(h.renewedAt, 64) || new Date().toISOString(),
+    mode: h.mode === 'carry_forward' ? 'carry_forward' : 'close_and_reopen',
+    originalPrincipal: Math.round(safeNonNeg(h.originalPrincipal)),
+    carriedPrincipal: Math.round(safeNonNeg(h.carriedPrincipal)),
+    topUpAmount: Math.round(safeNonNeg(h.topUpAmount)),
+    newPrincipalAmount: Math.round(safeNonNeg(h.newPrincipalAmount)),
+    monthlyInterestRate: Math.min(100, safeNonNeg(h.monthlyInterestRate)),
+    ...(h.interestRateBasis === 'total_contract' || h.interestRateBasis === 'monthly'
+      ? { interestRateBasis: h.interestRateBasis }
+      : {}),
+    interestMethod: h.interestMethod === 'reducing' ? 'reducing' : 'flat',
+    termCount: safeIntRange(h.termCount, 1, 365, 1),
+    frequency: h.frequency,
+    ...(typeof h.customIntervalDays === 'number' && Number.isFinite(h.customIntervalDays)
+      ? { customIntervalDays: normalizeCustomIntervalDays(h.customIntervalDays) }
+      : {}),
+    startDate: clampString(h.startDate, 20) || getFallbackDateIso(),
+    closedDate: clampString(h.closedDate, 20) || getFallbackDateIso(),
+    totalPrincipalPaid: Math.round(safeNonNeg(h.totalPrincipalPaid)),
+    totalInterestPaid: Math.round(safeNonNeg(h.totalInterestPaid)),
+    totalLateFeePaid: Math.round(safeNonNeg(h.totalLateFeePaid)),
+    ...(noteClean ? { note: noteClean } : {}),
+    previousSchedule: Array.isArray(h.previousSchedule)
+      ? h.previousSchedule.slice(0, 365).map(serializeScheduleRow)
+      : [],
+  };
+}
+
 function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   const safeSchedule = loan.schedule.slice(0, 365).map(serializeScheduleRow);
   const updatePayload: Record<string, unknown> = {
@@ -1203,6 +1240,35 @@ function buildLoanUpdatePayload(loan: LoanContract, fullEdit: boolean) {
   const approvedAtClean = loan.approvedAt ? clampString(loan.approvedAt, 64) : '';
   if (approvedAtClean.length >= 8) {
     updatePayload.approvedAt = approvedAtClean;
+  }
+  if (loan.rolloverMode === 'close_and_reopen' || loan.rolloverMode === 'carry_forward') {
+    updatePayload.rolloverMode = loan.rolloverMode;
+  }
+  if (typeof loan.rolloverRound === 'number' && Number.isFinite(loan.rolloverRound)) {
+    updatePayload.rolloverRound = safeIntRange(loan.rolloverRound, 1, 999, 1);
+  }
+  const rootIdClean = loan.rootContractId ? clampString(loan.rootContractId, 64) : '';
+  if (rootIdClean && /^[a-zA-Z0-9_-]+$/.test(rootIdClean)) {
+    updatePayload.rootContractId = rootIdClean;
+  }
+  const renewedToInternalClean = loan.renewedToInternalId
+    ? clampString(loan.renewedToInternalId, 128)
+    : '';
+  if (renewedToInternalClean && /^[a-zA-Z0-9_-]+$/.test(renewedToInternalClean)) {
+    updatePayload.renewedToInternalId = renewedToInternalClean;
+  }
+  const renewedToIdClean = loan.renewedToContractId
+    ? clampString(loan.renewedToContractId, 64)
+    : '';
+  if (renewedToIdClean && /^[a-zA-Z0-9_-]+$/.test(renewedToIdClean)) {
+    updatePayload.renewedToContractId = renewedToIdClean;
+  }
+  if (typeof loan.isRolledOver === 'boolean') {
+    updatePayload.isRolledOver = loan.isRolledOver;
+  }
+  const rolledOverAtClean = loan.rolledOverAt ? clampString(loan.rolledOverAt, 64) : '';
+  if (rolledOverAtClean.length >= 8) {
+    updatePayload.rolledOverAt = rolledOverAtClean;
   }
 
   if (fullEdit) {
@@ -1414,6 +1480,59 @@ function serializeLoanForCreate(loan: LoanContract, ownerId: string, docKey?: st
     if (deletedByClean) payload.deletedBy = deletedByClean;
     if (expiresAtClean.length >= 8) payload.expiresAt = expiresAtClean;
   }
+  if (loan.rolloverMode === 'close_and_reopen' || loan.rolloverMode === 'carry_forward') {
+    payload.rolloverMode = loan.rolloverMode;
+  }
+  if (typeof loan.rolloverRound === 'number' && Number.isFinite(loan.rolloverRound)) {
+    payload.rolloverRound = safeIntRange(loan.rolloverRound, 1, 999, 1);
+  }
+  const rootIdClean = loan.rootContractId ? clampString(loan.rootContractId, 64) : '';
+  if (rootIdClean && /^[a-zA-Z0-9_-]+$/.test(rootIdClean)) {
+    payload.rootContractId = rootIdClean;
+  }
+  const renewedFromInternalClean = loan.renewedFromInternalId
+    ? clampString(loan.renewedFromInternalId, 128)
+    : '';
+  if (renewedFromInternalClean && /^[a-zA-Z0-9_-]+$/.test(renewedFromInternalClean)) {
+    payload.renewedFromInternalId = renewedFromInternalClean;
+  }
+  const renewedFromIdClean = loan.renewedFromContractId
+    ? clampString(loan.renewedFromContractId, 64)
+    : '';
+  if (renewedFromIdClean && /^[a-zA-Z0-9_-]+$/.test(renewedFromIdClean)) {
+    payload.renewedFromContractId = renewedFromIdClean;
+  }
+  const renewedToInternalClean = loan.renewedToInternalId
+    ? clampString(loan.renewedToInternalId, 128)
+    : '';
+  if (renewedToInternalClean && /^[a-zA-Z0-9_-]+$/.test(renewedToInternalClean)) {
+    payload.renewedToInternalId = renewedToInternalClean;
+  }
+  const renewedToIdClean = loan.renewedToContractId
+    ? clampString(loan.renewedToContractId, 64)
+    : '';
+  if (renewedToIdClean && /^[a-zA-Z0-9_-]+$/.test(renewedToIdClean)) {
+    payload.renewedToContractId = renewedToIdClean;
+  }
+  if (typeof loan.isRolledOver === 'boolean') {
+    payload.isRolledOver = loan.isRolledOver;
+  }
+  const rolledOverAtClean = loan.rolledOverAt ? clampString(loan.rolledOverAt, 64) : '';
+  if (rolledOverAtClean.length >= 8) {
+    payload.rolledOverAt = rolledOverAtClean;
+  }
+  if (
+    typeof loan.carriedPrincipalFromPrevious === 'number' &&
+    Number.isFinite(loan.carriedPrincipalFromPrevious)
+  ) {
+    payload.carriedPrincipalFromPrevious = safeNonNeg(loan.carriedPrincipalFromPrevious);
+  }
+  if (typeof loan.topUpAmount === 'number' && Number.isFinite(loan.topUpAmount)) {
+    payload.topUpAmount = safeNonNeg(loan.topUpAmount);
+  }
+  if (Array.isArray(loan.renewHistory) && loan.renewHistory.length > 0) {
+    payload.renewHistory = loan.renewHistory.slice(-20).map(serializeRenewHistoryEntry);
+  }
   return payload;
 }
 
@@ -1435,6 +1554,74 @@ export async function createCloudLoan(
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function rolloverCloudLoan(
+  workspaceId: string,
+  ownerId: string,
+  closedOldLoan: LoanContract,
+  newLoan: LoanContract
+): Promise<void> {
+  const oldDocKey = getLoanDocKey(closedOldLoan);
+  const newDocKey = getLoanDocKey(newLoan);
+  const path = `workspaces/${workspaceId}/loans/${newDocKey}`;
+  const oldRef = doc(db, 'workspaces', workspaceId, 'loans', oldDocKey);
+  const newRef = doc(db, 'workspaces', workspaceId, 'loans', newDocKey);
+
+  try {
+    let oldExists = false;
+    let oldWasClosed = false;
+    try {
+      const oldSnap = await withCloudTimeout(
+        getDoc(oldRef),
+        CLOUD_PRECHECK_TIMEOUT_MS,
+        'ກວດສອບສັນຍາເກົ່າ'
+      );
+      oldExists = oldSnap.exists();
+      oldWasClosed = oldExists && oldSnap.data()?.status === 'closed';
+    } catch {
+      oldExists = true;
+    }
+
+    const batch = writeBatch(db);
+    if (oldExists) {
+      if (oldWasClosed) {
+        // Already closed loan: only update rollover link metadata so collector/Shared Team Pool rules pass
+        const rootIdClean = closedOldLoan.rootContractId
+          ? clampString(closedOldLoan.rootContractId, 64)
+          : '';
+        const rolledAtClean = closedOldLoan.rolledOverAt
+          ? clampString(closedOldLoan.rolledOverAt, 64)
+          : new Date().toISOString();
+        batch.update(oldRef, {
+          rolloverMode: closedOldLoan.rolloverMode ?? 'close_and_reopen',
+          rolloverRound: safeIntRange(closedOldLoan.rolloverRound, 1, 999, 1),
+          ...(rootIdClean && /^[a-zA-Z0-9_-]+$/.test(rootIdClean)
+            ? { rootContractId: rootIdClean }
+            : {}),
+          renewedToInternalId: clampString(closedOldLoan.renewedToInternalId || newDocKey, 128),
+          renewedToContractId: clampString(closedOldLoan.renewedToContractId || newLoan.id, 64),
+          isRolledOver: true,
+          rolledOverAt: rolledAtClean,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(oldRef, buildLoanUpdatePayload(closedOldLoan, false));
+      }
+    } else {
+      batch.set(oldRef, serializeLoanForCreate(closedOldLoan, ownerId, oldDocKey));
+    }
+
+    batch.set(newRef, serializeLoanForCreate(newLoan, ownerId, newDocKey));
+
+    await withCloudTimeout(
+      batch.commit(),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ອ່ວຍບັນຊີ / ຕໍ່ສັນຍາໃໝ່'
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -2157,6 +2344,48 @@ function mapRawLoanDoc(docId: string, raw: Record<string, unknown>): LoanContrac
     deletedAt: typeof raw.deletedAt === 'string' ? raw.deletedAt : undefined,
     deletedBy: typeof raw.deletedBy === 'string' ? raw.deletedBy : undefined,
     expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : undefined,
+    rolloverMode:
+      raw.rolloverMode === 'carry_forward' || raw.rolloverMode === 'close_and_reopen'
+        ? raw.rolloverMode
+        : undefined,
+    rolloverRound:
+      typeof raw.rolloverRound === 'number' && Number.isFinite(raw.rolloverRound)
+        ? Math.max(1, Math.round(raw.rolloverRound))
+        : undefined,
+    rootContractId:
+      typeof raw.rootContractId === 'string' && raw.rootContractId
+        ? raw.rootContractId
+        : undefined,
+    renewedFromInternalId:
+      typeof raw.renewedFromInternalId === 'string' && raw.renewedFromInternalId
+        ? raw.renewedFromInternalId
+        : undefined,
+    renewedFromContractId:
+      typeof raw.renewedFromContractId === 'string' && raw.renewedFromContractId
+        ? raw.renewedFromContractId
+        : undefined,
+    renewedToInternalId:
+      typeof raw.renewedToInternalId === 'string' && raw.renewedToInternalId
+        ? raw.renewedToInternalId
+        : undefined,
+    renewedToContractId:
+      typeof raw.renewedToContractId === 'string' && raw.renewedToContractId
+        ? raw.renewedToContractId
+        : undefined,
+    isRolledOver: raw.isRolledOver === true,
+    rolledOverAt: typeof raw.rolledOverAt === 'string' ? raw.rolledOverAt : undefined,
+    carriedPrincipalFromPrevious:
+      typeof raw.carriedPrincipalFromPrevious === 'number' &&
+      Number.isFinite(raw.carriedPrincipalFromPrevious)
+        ? raw.carriedPrincipalFromPrevious
+        : undefined,
+    topUpAmount:
+      typeof raw.topUpAmount === 'number' && Number.isFinite(raw.topUpAmount)
+        ? raw.topUpAmount
+        : undefined,
+    renewHistory: Array.isArray(raw.renewHistory)
+      ? (raw.renewHistory as RenewHistoryEntry[])
+      : undefined,
   };
 }
 
