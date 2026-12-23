@@ -98,6 +98,7 @@ const ACTION_LABELS: Record<AuditActionType, string> = {
   EDIT_LOAN: 'ແກ້ໄຂຂໍ້ມູນສັນຍາ',
   UPDATE_CAPITAL: 'ແກ້ໄຂເງິນທຶນຕັ້ງຕົ້ນ',
   UPDATE_OPERATING_EXPENSE: 'ບັນທຶກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ',
+  UPDATE_PNL_CARRY_FORWARD: 'ຕັ້ງຄ່າຍອດຍົກມາ P&L',
   SOFT_DELETE_LOAN: 'ຍ້າຍເຂົ້າຖັງຂີ້ເຫຍື້ອ',
   RESTORE_LOAN: 'ກູ້ຄືນສັນຍາ',
   PERMANENT_DELETE_LOAN: 'ລຶບສັນຍາຖາວອນ',

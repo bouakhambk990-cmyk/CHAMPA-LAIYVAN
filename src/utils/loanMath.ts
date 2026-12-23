@@ -18,6 +18,8 @@ import {
   PartialPaymentRecord,
   PaymentChannel,
   PaymentFrequency,
+  PnLCarryForwardRecord,
+  PnLCarryForwardSource,
   PnLPeriodMode,
   PortfolioAnalytics,
   ProfitAndLossBreakdown,
@@ -2653,7 +2655,9 @@ export function calculateCapitalReconciliation(
   loans: LoanContract[],
   capitalByCurrency: Partial<Record<CurrencyCode, number>>,
   actualBalanceByCurrency: Partial<Record<CurrencyCode, number>> | undefined,
-  currency: CurrencyCode
+  currency: CurrencyCode,
+  operatingExpenses?: Record<string, OperatingExpenseRecord>,
+  carryForwards?: Record<string, PnLCarryForwardRecord>
 ): CapitalReconciliationSummary {
   const scopedLoans = loans.filter(
     (l) => !l.isDeleted && resolveCurrency(l.currency) === currency
@@ -2695,8 +2699,46 @@ export function calculateCapitalReconciliation(
     totalPrincipalCollected + totalInterestCollected + totalLateFeeCollected,
     currency
   );
+  // Keep Expected Capital Balance strictly unchanged (must NOT subtract operating expenses)
   const expectedBalance = roundForCurrency(
     initialCapital - totalDisbursed + totalCollected,
+    currency
+  );
+
+  // Sum recorded operating expenses strictly for the selected currency
+  let totalOperatingExpenses = 0;
+  if (operatingExpenses) {
+    for (const rec of Object.values(operatingExpenses)) {
+      const rawAmt = rec?.amountsByCurrency?.[currency] ?? 0;
+      const amt = Math.max(0, roundForCurrency(rawAmt, currency));
+      if (amt > 0) {
+        totalOperatingExpenses = roundForCurrency(totalOperatingExpenses + amt, currency);
+      }
+    }
+  }
+
+  // Apply earliest explicit manual carry-forward for this currency to avoid double-counting recorded years
+  let carryForwardAdjustment = 0;
+  let carryForwardYear: number | null = null;
+  if (carryForwards) {
+    const manualRecords = Object.values(carryForwards)
+      .filter(
+        (rec) =>
+          rec &&
+          rec.currency === currency &&
+          Number.isFinite(rec.year) &&
+          Number.isFinite(rec.openingBalance)
+      )
+      .sort((a, b) => a.year - b.year);
+    if (manualRecords.length > 0) {
+      const earliest = manualRecords[0];
+      carryForwardAdjustment = roundForCurrency(earliest.openingBalance, currency);
+      carryForwardYear = Math.floor(earliest.year);
+    }
+  }
+
+  const accountCashBalance = roundForCurrency(
+    expectedBalance + carryForwardAdjustment - totalOperatingExpenses,
     currency
   );
 
@@ -2717,6 +2759,10 @@ export function calculateCapitalReconciliation(
     totalLateFeeCollected,
     totalCollected,
     expectedBalance,
+    totalOperatingExpenses,
+    carryForwardAdjustment,
+    carryForwardYear,
+    accountCashBalance,
     actualBalance,
     discrepancy,
     contractCount: scopedLoans.length,
@@ -2952,6 +2998,10 @@ export function formatYearMonthKey(year: number, month: number): string {
   return `${Math.floor(year)}-${String(safeMonth).padStart(2, '0')}`;
 }
 
+export function formatCarryForwardKey(year: number, currency: CurrencyCode): string {
+  return `${Math.floor(year)}_${currency}`;
+}
+
 function toYearMonth(iso?: string): string | null {
   if (!iso || typeof iso !== 'string') return null;
   const m = /^(\d{4})-(\d{2})/.exec(iso.trim());
@@ -2981,7 +3031,8 @@ function getMonthEndIso(ym: string): string {
 export function getAvailablePnLYears(
   loans: LoanContract[],
   operatingExpenses: Record<string, OperatingExpenseRecord>,
-  todayIso: string
+  todayIso: string,
+  carryForwards?: Record<string, PnLCarryForwardRecord>
 ): number[] {
   const currentYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
   const years = new Set<number>([currentYear, currentYear - 1]);
@@ -3007,6 +3058,14 @@ export function getAvailablePnLYears(
   for (const key of Object.keys(operatingExpenses)) {
     const oy = Number(key.slice(0, 4));
     if (Number.isFinite(oy) && oy >= 2000 && oy <= 2100) years.add(oy);
+  }
+
+  if (carryForwards) {
+    for (const rec of Object.values(carryForwards)) {
+      if (rec && Number.isFinite(rec.year) && rec.year >= 2000 && rec.year <= 2100) {
+        years.add(Math.floor(rec.year));
+      }
+    }
   }
 
   return Array.from(years).sort((a, b) => b - a);
@@ -3073,13 +3132,23 @@ function computePortfolioProvisionReserveAsOf(
 export function calculateProfitAndLossReport(params: {
   loans: LoanContract[];
   operatingExpenses: Record<string, OperatingExpenseRecord>;
+  carryForwards?: Record<string, PnLCarryForwardRecord>;
   mode: PnLPeriodMode;
   year: number;
   month: number;
   currency: CurrencyCode;
   todayIso: string;
 }): ProfitAndLossReport {
-  const { loans, operatingExpenses, mode, year, month, currency, todayIso } = params;
+  const {
+    loans,
+    operatingExpenses,
+    carryForwards = {},
+    mode,
+    year,
+    month,
+    currency,
+    todayIso,
+  } = params;
   const scopedLoans = loans.filter(
     (l) => !l.isDeleted && resolveCurrency(l.currency) === currency
   );
@@ -3213,6 +3282,8 @@ export function calculateProfitAndLossReport(params: {
       operatingExpenseNote: opRecord?.note,
       totalExpenses,
       netProfitLoss,
+      openingBalance: 0,
+      cumulativeNet: netProfitLoss,
       previousNetProfitLoss: null,
       previousChangePct: null,
       hasPreviousData: false,
@@ -3289,17 +3360,123 @@ export function calculateProfitAndLossReport(params: {
       operatingExpenses: operatingExpenseTotal,
       totalExpenses,
       netProfitLoss,
+      openingBalance: 0,
+      cumulativeNet: netProfitLoss,
       previousNetProfitLoss: null,
       previousChangePct: null,
       hasPreviousData: false,
     };
   };
 
-  const monthlyRows = buildYearMonths(year);
-  const rawYearlyTotals = rollupYear(year, monthlyRows);
+  const applyCarryForwardToYear = (
+    months: ProfitAndLossBreakdown[],
+    opening: number
+  ): ProfitAndLossBreakdown[] => {
+    let running = roundForCurrency(opening, currency);
+    return months.map((row) => {
+      const openingBalance = running;
+      const cumulativeNet = roundForCurrency(openingBalance + row.netProfitLoss, currency);
+      running = cumulativeNet;
+      return {
+        ...row,
+        openingBalance,
+        cumulativeNet,
+      };
+    });
+  };
+
+  const resolveOpeningCarryForward = (targetYear: number): {
+    amount: number;
+    source: PnLCarryForwardSource;
+    note?: string;
+    key: string;
+  } => {
+    const key = formatCarryForwardKey(targetYear, currency);
+    const manual = carryForwards[key];
+    if (manual && Number.isFinite(manual.openingBalance)) {
+      return {
+        amount: roundForCurrency(manual.openingBalance, currency),
+        source: 'manual',
+        note: manual.note,
+        key,
+      };
+    }
+
+    let minYear: number | null = null;
+    const considerYear = (y: number | null | undefined) => {
+      if (typeof y !== 'number' || !Number.isFinite(y)) return;
+      const yi = Math.floor(y);
+      if (yi >= 2000 && yi <= 2100 && yi < targetYear) {
+        if (minYear === null || yi < minYear) minYear = yi;
+      }
+    };
+
+    for (const loan of scopedLoans) {
+      considerYear(Number(loan.startDate?.slice(0, 4)));
+      considerYear(Number(loan.createdAt?.slice(0, 4)));
+      for (const row of loan.schedule) {
+        considerYear(Number(row.dueDate?.slice(0, 4)));
+        considerYear(Number(row.paidAt?.slice(0, 4)));
+        if (row.partialPayments) {
+          for (const p of row.partialPayments) {
+            considerYear(Number(p.timestamp?.slice(0, 4)));
+          }
+        }
+      }
+    }
+
+    for (const [ymKey, rec] of Object.entries(operatingExpenses)) {
+      if ((rec?.amountsByCurrency?.[currency] ?? 0) > 0) {
+        considerYear(Number(ymKey.slice(0, 4)));
+      }
+    }
+
+    for (const rec of Object.values(carryForwards)) {
+      if (rec && rec.currency === currency && Number.isFinite(rec.openingBalance)) {
+        considerYear(rec.year);
+      }
+    }
+
+    if (minYear === null) {
+      return { amount: 0, source: 'none', key };
+    }
+
+    let running = 0;
+    let hasPriorActivity = false;
+    for (let y = minYear; y < targetYear; y++) {
+      const yKey = formatCarryForwardKey(y, currency);
+      const yManual = carryForwards[yKey];
+      if (yManual && Number.isFinite(yManual.openingBalance)) {
+        running = roundForCurrency(yManual.openingBalance, currency);
+        hasPriorActivity = true;
+      }
+      const yMonths = buildYearMonths(y);
+      const yTotals = rollupYear(y, yMonths);
+      if (yTotals.totalIncome > 0 || yTotals.totalExpenses > 0) {
+        hasPriorActivity = true;
+      }
+      running = roundForCurrency(running + yTotals.netProfitLoss, currency);
+    }
+
+    return {
+      amount: roundForCurrency(running, currency),
+      source: hasPriorActivity ? 'auto' : 'none',
+      key,
+    };
+  };
+
+  const openingInfo = resolveOpeningCarryForward(year);
+  const rawMonthlyRows = buildYearMonths(year);
+  const monthlyRows = applyCarryForwardToYear(rawMonthlyRows, openingInfo.amount);
+  const rawYearlyTotals = rollupYear(year, rawMonthlyRows);
   const prevYearMonths = buildYearMonths(year - 1);
   const prevYearlyTotals = rollupYear(year - 1, prevYearMonths);
-  const yearlyTotals = computeComparison(rawYearlyTotals, prevYearlyTotals);
+  const comparedYearlyTotals = computeComparison(rawYearlyTotals, prevYearlyTotals);
+  const yearlyTotals: ProfitAndLossBreakdown = {
+    ...comparedYearlyTotals,
+    openingBalance: openingInfo.amount,
+    cumulativeNet: roundForCurrency(openingInfo.amount + comparedYearlyTotals.netProfitLoss, currency),
+  };
 
   const safeMonth = Math.max(1, Math.min(12, Math.floor(month)));
   const current = mode === 'monthly' ? monthlyRows[safeMonth - 1] : yearlyTotals;
@@ -3309,6 +3486,10 @@ export function calculateProfitAndLossReport(params: {
     year,
     month: safeMonth,
     currency,
+    carryForwardKey: openingInfo.key,
+    openingCarryForward: openingInfo.amount,
+    carryForwardSource: openingInfo.source,
+    carryForwardNote: openingInfo.note,
     current,
     monthlyRows,
     yearlyTotals,

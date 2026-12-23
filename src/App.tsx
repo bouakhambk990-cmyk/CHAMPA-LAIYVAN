@@ -66,8 +66,10 @@ import {
   restoreCloudLoan,
   revertCloudLoanPaymentAtomic,
   rolloverCloudLoan,
+  deleteWorkspacePnLCarryForward,
   saveWorkspaceCapitalSettings,
   saveWorkspaceOperatingExpense,
+  saveWorkspacePnLCarryForward,
   SHARED_TEAM_WORKSPACE_ID,
   softDeleteCloudLoan,
   subscribeMyAssignedWorkspaces,
@@ -78,6 +80,7 @@ import {
   subscribeWorkspaceMembers,
   subscribeWorkspaceMeta,
   subscribeWorkspaceOperatingExpenses,
+  subscribeWorkspacePnLCarryForwards,
   syncExistingWorkspaceMembersAccess,
   updateCloudAuditEntry,
   updateCloudLoan,
@@ -96,6 +99,7 @@ import {
   OverpaymentRule,
   PaymentChannel,
   PaymentReceipt,
+  PnLCarryForwardRecord,
   ResetDataScope,
   StaffOfficer,
   WorkspaceMember,
@@ -112,6 +116,7 @@ import {
   CURRENCY_CONFIG,
   deriveLoanStatus,
   extractLoanPaymentBatches,
+  formatCarryForwardKey,
   formatCurrency,
   formatDateTimeLao,
   getLoanDocKey,
@@ -175,6 +180,7 @@ const STORAGE_KEYS = {
   poolOverridePrefix: 'champa_laiyvan_pool_override_v2_',
   capital: 'champa_laiyvan_capital_v1',
   operatingExpenses: 'champa_laiyvan_operating_expenses_v1',
+  pnlCarryForwards: 'champa_laiyvan_pnl_carry_forwards_v1',
   devicePinPrefix: 'champa_laiyvan_device_pin_v1_',
 };
 
@@ -300,6 +306,7 @@ export default function App() {
   const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditEntry[] | null>(null);
   const [cloudCapitalSettings, setCloudCapitalSettings] = useState<CapitalSettings | null>(null);
   const [cloudOperatingExpenses, setCloudOperatingExpenses] = useState<Record<string, OperatingExpenseRecord> | null>(null);
+  const [cloudPnLCarryForwards, setCloudPnLCarryForwards] = useState<Record<string, PnLCarryForwardRecord> | null>(null);
   const [isCloudBusy, setIsCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudRetryTick, setCloudRetryTick] = useState(0);
@@ -472,6 +479,19 @@ export default function App() {
     return {};
   });
 
+  const [localPnLCarryForwards, setLocalPnLCarryForwards] = useState<Record<string, PnLCarryForwardRecord>>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.pnlCarryForwards);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+
   const [isScreenLocked, setIsScreenLocked] = useState<boolean>(false);
   const [unlockPin, setUnlockPin] = useState<string>('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -584,6 +604,22 @@ export default function App() {
     localOperatingExpenses,
   ]);
 
+  const pnlCarryForwards = useMemo(() => {
+    if (isWaitingExternalCloudSync) {
+      return {};
+    }
+    if (cloudUser && cloudPnLCarryForwards !== null && !isOfflineMode) {
+      return cloudPnLCarryForwards;
+    }
+    return localPnLCarryForwards;
+  }, [
+    isWaitingExternalCloudSync,
+    cloudUser,
+    cloudPnLCarryForwards,
+    isOfflineMode,
+    localPnLCarryForwards,
+  ]);
+
   const hasLegacyIds = useMemo(
     () => hasLegacyLoanPrefix(allLoans, auditLogs, offlineQueue),
     [allLoans, auditLogs, offlineQueue]
@@ -610,6 +646,7 @@ export default function App() {
         setCloudAuditLogs(null);
         setCloudCapitalSettings(null);
         setCloudOperatingExpenses(null);
+        setCloudPnLCarryForwards(null);
         setPendingLocalMergeLoans([]);
       } else if (!hasUrlWorkspaceParam) {
         const manualChoice = readManualWorkspaceChoice(user.uid);
@@ -633,6 +670,7 @@ export default function App() {
     setCloudAuditLogs(null);
     setCloudCapitalSettings(null);
     setCloudOperatingExpenses(null);
+    setCloudPnLCarryForwards(null);
     setCloudError(null);
     setPendingLocalMergeLoans([]);
 
@@ -644,6 +682,7 @@ export default function App() {
       setLocalAuditLogs([]);
       setLocalCapitalSettings(DEFAULT_CAPITAL_SETTINGS);
       setLocalOperatingExpenses({});
+      setLocalPnLCarryForwards({});
       writeStoredLocalWorkspaceId(activeWorkspaceId);
     } else if (
       (!prevLocalWs || prevLocalWs === 'guest') &&
@@ -923,11 +962,21 @@ export default function App() {
       (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດຄ່າໃຊ້ຈ່າຍຈາກ Cloud'))
     );
 
+    const unsubCarryForwards = subscribeWorkspacePnLCarryForwards(
+      activeWorkspaceId,
+      (map) => {
+        setCloudPnLCarryForwards(map);
+        setLocalPnLCarryForwards(map);
+      },
+      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດຍອດຍົກມາ P&L ຈາກ Cloud'))
+    );
+
     return () => {
       unsubLoans();
       unsubAudit();
       unsubCapital();
       unsubExpenses();
+      unsubCarryForwards();
     };
   }, [
     authReady,
@@ -1069,6 +1118,17 @@ export default function App() {
       // ignore
     }
   }, [localOperatingExpenses]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.pnlCarryForwards,
+        JSON.stringify(localPnLCarryForwards)
+      );
+    } catch {
+      // ignore
+    }
+  }, [localPnLCarryForwards]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -1853,6 +1913,171 @@ export default function App() {
     showToast(
       `ບັນທຶກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ ${periodKey}: ${formatCurrency(cleanAmount, currency)} ແລ້ວ`
     );
+  };
+
+  const handleSaveCarryForward = async (params: {
+    year: number;
+    currency: CurrencyCode;
+    openingBalance: number;
+    note?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const { year, currency, openingBalance, note } = params;
+    const safeYear = Math.floor(year);
+    const carryKey = formatCarryForwardKey(safeYear, currency);
+    const cleanBalance = Math.round(openingBalance);
+    const nextRecord: PnLCarryForwardRecord = {
+      id: carryKey,
+      year: safeYear,
+      currency,
+      openingBalance: cleanBalance,
+      note: note?.trim() ?? '',
+      updatedAt: nowIso,
+      updatedBy: currentOfficer.name,
+    };
+
+    const signedLabel =
+      cleanBalance > 0
+        ? `+${formatCurrency(cleanBalance, currency)}`
+        : cleanBalance < 0
+          ? `−${formatCurrency(Math.abs(cleanBalance), currency)}`
+          : formatCurrency(0, currency);
+    const noteSuffix = nextRecord.note ? ` · ໝາຍເຫດ: ${nextRecord.note}` : '';
+    const auditEntry: AuditEntry = {
+      id: makeUniqueAuditId(),
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: auditOfficerName,
+      officerRole: currentOfficer.role,
+      actionType: 'UPDATE_PNL_CARRY_FORWARD',
+      loanId: `CF-${carryKey}`,
+      customerName: `ຍອດຍົກມາຕົ້ນປີ ${safeYear} (${currency})`,
+      summary: `ຕັ້ງຄ່າຍອດຍົກມາປີ ${safeYear} (${currency}): ${signedLabel}${noteSuffix}`,
+      amount: Math.abs(cleanBalance),
+      currency,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    setLocalPnLCarryForwards((prev) => ({
+      ...prev,
+      [carryKey]: nextRecord,
+    }));
+    setCloudPnLCarryForwards((prev) =>
+      prev ? { ...prev, [carryKey]: nextRecord } : prev
+    );
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
+          queuedAt: nowIso,
+          type: 'UPDATE_PNL_CARRY_FORWARD',
+          loanId: carryKey,
+          customerName: `ຍອດຍົກມາຕົ້ນປີ ${safeYear}`,
+          amount: Math.abs(cleanBalance),
+          currency,
+          description: `ຍອດຍົກມາ ${carryKey}: ${signedLabel}`,
+          payload: { pnlCarryForward: nextRecord, verifiedMethod: 'SYSTEM' },
+        },
+        ...prev,
+      ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      showToast(`ບັນທຶກຍອດຍົກມາປີ ${safeYear} (${currency}) ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    if (cloudUser && activeWorkspaceId && isAdminManager) {
+      try {
+        await saveWorkspacePnLCarryForward(
+          activeWorkspaceId,
+          cloudUser.uid,
+          nextRecord,
+          currentOfficer.name
+        );
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ບັນທຶກຍອດຍົກມາຕົ້ນປີ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+    }
+
+    showToast(`ບັນທຶກຍອດຍົກມາຕົ້ນປີ ${safeYear} (${currency}): ${signedLabel} ແລ້ວ`);
+  };
+
+  const handleDeleteCarryForward = async (params: {
+    year: number;
+    currency: CurrencyCode;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const safeYear = Math.floor(params.year);
+    const { currency } = params;
+    const carryKey = formatCarryForwardKey(safeYear, currency);
+
+    const auditEntry: AuditEntry = {
+      id: makeUniqueAuditId(),
+      timestamp: nowIso,
+      officerId: currentOfficer.id,
+      officerName: auditOfficerName,
+      officerRole: currentOfficer.role,
+      actionType: 'UPDATE_PNL_CARRY_FORWARD',
+      loanId: `CF-${carryKey}`,
+      customerName: `ຍອດຍົກມາຕົ້ນປີ ${safeYear} (${currency})`,
+      summary: `ກັບໄປໃຊ້ການຄຳນວນຍອດຍົກມາອັດຕະໂນມັດຈາກປີ ${safeYear - 1} (${currency})`,
+      currency,
+      verifiedMethod: 'SYSTEM',
+    };
+
+    setLocalPnLCarryForwards((prev) => {
+      const next = { ...prev };
+      delete next[carryKey];
+      return next;
+    });
+    setCloudPnLCarryForwards((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      delete next[carryKey];
+      return next;
+    });
+
+    if (isOfflineMode) {
+      setOfflineQueue((prev) => [
+        {
+          id: `OFF-${Date.now()}`,
+          ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {}),
+          queuedAt: nowIso,
+          type: 'UPDATE_PNL_CARRY_FORWARD',
+          loanId: carryKey,
+          customerName: `ຍອດຍົກມາຕົ້ນປີ ${safeYear}`,
+          amount: 0,
+          currency,
+          description: `ລຶບຄ່າປ້ອນເອງຍອດຍົກມາ ${carryKey}`,
+          payload: { deleteCarryForwardKey: carryKey, verifiedMethod: 'SYSTEM' },
+        },
+        ...prev,
+      ]);
+      setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+      showToast(`ກັບໄປໃຊ້ຍອດຍົກມາອັດຕະໂນມັດ (${carryKey}) ໄວ້ໃນຄິວອອບລາຍແລ້ວ`);
+      return;
+    }
+
+    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    if (cloudUser && activeWorkspaceId && isAdminManager) {
+      try {
+        await deleteWorkspacePnLCarryForward(activeWorkspaceId, carryKey);
+        await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
+      } catch (err) {
+        const msg = formatCloudActionError(err, 'ລຶບຄ່າຍອດຍົກມາທີ່ປ້ອນເອງ');
+        setCloudError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+    }
+
+    showToast(`ກັບໄປໃຊ້ຄ່າຍອດຍົກມາອັດຕະໂນມັດຈາກປີ ${safeYear - 1} (${currency}) ແລ້ວ`);
   };
 
   const handleConfirmRollover = async (payload: RolloverSubmitPayload) => {
@@ -4227,6 +4452,22 @@ export default function App() {
                 currentOfficer.name
               );
             }
+          } else if (item.type === 'UPDATE_PNL_CARRY_FORWARD') {
+            if (isAdminManager) {
+              if (item.payload.deleteCarryForwardKey) {
+                await deleteWorkspacePnLCarryForward(
+                  activeWorkspaceId,
+                  item.payload.deleteCarryForwardKey
+                );
+              } else if (item.payload.pnlCarryForward) {
+                await saveWorkspacePnLCarryForward(
+                  activeWorkspaceId,
+                  cloudUser.uid,
+                  item.payload.pnlCarryForward,
+                  currentOfficer.name
+                );
+              }
+            }
           } else if (item.type === 'EDIT_LOAN' && item.payload.newLoan) {
             if (canManagePortfolio) {
               const key = getLoanDocKey(item.payload.newLoan);
@@ -4881,6 +5122,8 @@ export default function App() {
             <DashboardView
               loans={loans}
               capitalSettings={capitalSettings}
+              operatingExpenses={operatingExpenses}
+              pnlCarryForwards={pnlCarryForwards}
               canEditCapital={canManagePortfolio}
               isAdminManager={canManagePortfolio}
               onUpdateCapitalSettings={handleUpdateCapitalSettings}
@@ -4901,6 +5144,8 @@ export default function App() {
             <DashboardView
               loans={loans}
               capitalSettings={capitalSettings}
+              operatingExpenses={operatingExpenses}
+              pnlCarryForwards={pnlCarryForwards}
               canEditCapital={canManagePortfolio}
               isAdminManager={canManagePortfolio}
               onUpdateCapitalSettings={handleUpdateCapitalSettings}
@@ -4933,10 +5178,13 @@ export default function App() {
               loans={loans}
               capitalSettings={capitalSettings}
               operatingExpenses={operatingExpenses}
+              pnlCarryForwards={pnlCarryForwards}
               canEditCapital={!cloudUser || isAdminManager}
               onUpdateCapitalSettings={handleUpdateCapitalSettings}
               onUpdateActualBalance={handleUpdateActualBalance}
               onSaveOperatingExpense={handleSaveOperatingExpense}
+              onSaveCarryForward={handleSaveCarryForward}
+              onDeleteCarryForward={handleDeleteCarryForward}
             />
           )}
 

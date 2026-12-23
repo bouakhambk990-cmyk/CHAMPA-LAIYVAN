@@ -3,10 +3,14 @@ import {
   ArrowUpRight,
   Calendar,
   Check,
+  History,
+  PencilLine,
   Receipt,
+  RotateCcw,
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -42,6 +46,28 @@ interface ProfitLossSectionProps {
     amount: number;
     note?: string;
   }) => Promise<void> | void;
+  onSaveCarryForward?: (params: {
+    year: number;
+    currency: CurrencyCode;
+    openingBalance: number;
+    note?: string;
+  }) => Promise<void> | void;
+  onDeleteCarryForward?: (params: {
+    year: number;
+    currency: CurrencyCode;
+  }) => Promise<void> | void;
+}
+
+function formatSignedAmount(value: number, currency: CurrencyCode): string {
+  if (value > 0) return `+${formatCurrency(value, currency)}`;
+  if (value < 0) return `−${formatCurrency(Math.abs(value), currency)}`;
+  return formatCurrency(0, currency);
+}
+
+function getSignedBadgeClasses(value: number): string {
+  if (value > 0) return 'bg-emerald-50 text-emerald-700 border border-emerald-200/80';
+  if (value < 0) return 'bg-rose-50 text-rose-700 border border-rose-200/80';
+  return 'bg-slate-100/80 text-slate-600 border border-slate-200/80';
 }
 
 export function ProfitLossSection({
@@ -54,8 +80,21 @@ export function ProfitLossSection({
   onChangeMonth,
   onChangeCurrency,
   onSaveOperatingExpense,
+  onSaveCarryForward,
+  onDeleteCarryForward,
 }: ProfitLossSectionProps) {
-  const { mode, year, month, currency, current, monthlyRows, yearlyTotals } = report;
+  const {
+    mode,
+    year,
+    month,
+    currency,
+    openingCarryForward,
+    carryForwardSource,
+    carryForwardNote,
+    current,
+    monthlyRows,
+    yearlyTotals,
+  } = report;
 
   const [editMonthForYearly, setEditMonthForYearly] = useState<number>(month);
   useEffect(() => {
@@ -98,9 +137,90 @@ export function ProfitLossSection({
     }
   };
 
+  const [isCarryModalOpen, setIsCarryModalOpen] = useState(false);
+  const [carryIsNegative, setCarryIsNegative] = useState(false);
+  const [carryAmountInput, setCarryAmountInput] = useState('');
+  const [carryNoteInput, setCarryNoteInput] = useState('');
+  const [isSavingCarry, setIsSavingCarry] = useState(false);
+
+  const allowDecimals = false;
+
+  const openCarryForwardModal = () => {
+    const absVal = Math.abs(openingCarryForward);
+    setCarryIsNegative(openingCarryForward < 0);
+    setCarryAmountInput(
+      absVal > 0 ? formatMoneyInputText(String(absVal), allowDecimals) : ''
+    );
+    setCarryNoteInput(carryForwardSource === 'manual' ? (carryForwardNote ?? '') : '');
+    setIsCarryModalOpen(true);
+  };
+
+  const handleCarryAmountChange = (rawValue: string) => {
+    const trimmed = rawValue.trimStart();
+    if (trimmed.startsWith('-') || trimmed.startsWith('−')) {
+      setCarryIsNegative(true);
+      setCarryAmountInput(formatMoneyInputText(trimmed.slice(1), allowDecimals));
+      return;
+    }
+    if (trimmed.startsWith('+')) {
+      setCarryIsNegative(false);
+      setCarryAmountInput(formatMoneyInputText(trimmed.slice(1), allowDecimals));
+      return;
+    }
+    setCarryAmountInput(formatMoneyInputText(rawValue, allowDecimals));
+  };
+
+  const handleSaveCarryForward = async () => {
+    if (!onSaveCarryForward || isSavingCarry) return;
+    setIsSavingCarry(true);
+    try {
+      const absAmount =
+        carryAmountInput.trim() === ''
+          ? 0
+          : parseMoneyInputText(carryAmountInput, allowDecimals);
+      const signed = absAmount === 0 ? 0 : carryIsNegative ? -absAmount : absAmount;
+      await onSaveCarryForward({
+        year,
+        currency,
+        openingBalance: signed,
+        note: carryNoteInput.trim(),
+      });
+      setIsCarryModalOpen(false);
+    } finally {
+      setIsSavingCarry(false);
+    }
+  };
+
+  const handleResetCarryForward = async () => {
+    if (!onDeleteCarryForward || isSavingCarry) return;
+    setIsSavingCarry(true);
+    try {
+      await onDeleteCarryForward({ year, currency });
+      setIsCarryModalOpen(false);
+    } finally {
+      setIsSavingCarry(false);
+    }
+  };
+
   const isProfit = current.netProfitLoss > 0;
   const isLoss = current.netProfitLoss < 0;
   const comparisonUnit = mode === 'monthly' ? 'ເດືອນກ່ອນ' : 'ປີກ່ອນ';
+
+  const openingSourceBadge =
+    mode === 'monthly' && month > 1
+      ? `ຈາກສິ້ນເດືອນ ${LAO_MONTH_NAMES[month - 2]}`
+      : carryForwardSource === 'manual'
+        ? 'ປ້ອນເອງ'
+        : carryForwardSource === 'auto'
+          ? `ອັດຕະໂນມັດຈາກປີ ${year - 1}`
+          : 'ເລີ່ມຕົ້ນປີ';
+
+  const yearSourceBadge =
+    carryForwardSource === 'manual'
+      ? 'ປ້ອນເອງ'
+      : carryForwardSource === 'auto'
+        ? `ຈາກປີ ${year - 1}`
+        : 'ເລີ່ມຕົ້ນ';
 
   return (
     <ScrollReveal delayMs={60}>
@@ -201,6 +321,17 @@ export function ProfitLossSection({
                 </button>
               ))}
             </div>
+
+            {canEdit && onSaveCarryForward && (
+              <button
+                type="button"
+                onClick={openCarryForwardModal}
+                className="btn-tactile min-h-[40px] px-3.5 py-1.5 bg-white/85 hover:bg-white border border-amber-200/90 text-[#18181B] text-xs font-semibold rounded-full inline-flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
+              >
+                <History className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
+                <span>ຕັ້ງຄ່າຍອດຍົກມາຕົ້ນປີ</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -304,6 +435,74 @@ export function ProfitLossSection({
           </div>
         </div>
 
+        {/* 3-point Carry Forward summary row */}
+        <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white/80 to-slate-50/75 p-3.5 sm:p-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-0 md:divide-x md:divide-slate-200/80">
+            <div className="md:pr-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-[#4B5563]">ຍອດຍົກມາ</span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/75 whitespace-nowrap">
+                    {openingSourceBadge}
+                  </span>
+                </div>
+                {mode === 'yearly' || month === 1 ? (
+                  carryForwardNote && carryForwardSource === 'manual' ? (
+                    <p className="text-[11px] text-[#6B7280] mt-0.5 truncate max-w-[200px]">
+                      {carryForwardNote}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-[#6B7280] mt-0.5">
+                      ຕົ້ນປີ {year}
+                    </p>
+                  )
+                ) : (
+                  <p className="text-[11px] text-[#6B7280] mt-0.5">
+                    ສະສົມຮອດທ້າຍເດືອນ {LAO_MONTH_NAMES[month - 2]}
+                  </p>
+                )}
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs sm:text-sm font-bold font-num tabular-nums whitespace-nowrap text-right shrink-0 ${getSignedBadgeClasses(current.openingBalance)}`}
+              >
+                {formatSignedAmount(current.openingBalance, currency)}
+              </span>
+            </div>
+
+            <div className="md:px-4 pt-3 md:pt-0 border-t md:border-t-0 border-slate-200/70 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-[#4B5563] block">
+                  ຜົນງານງວດນີ້
+                </span>
+                <p className="text-[11px] text-[#6B7280] mt-0.5 truncate">
+                  {current.periodLabel}
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs sm:text-sm font-bold font-num tabular-nums whitespace-nowrap text-right shrink-0 ${getSignedBadgeClasses(current.netProfitLoss)}`}
+              >
+                {formatSignedAmount(current.netProfitLoss, currency)}
+              </span>
+            </div>
+
+            <div className="md:pl-4 pt-3 md:pt-0 border-t md:border-t-0 border-slate-200/70 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#18181B] block">
+                  ຍອດສະສົມສຸດທິ
+                </span>
+                <p className="text-[11px] text-[#6B7280] mt-0.5">
+                  ຍອດຍົກມາ + ຜົນງານງວດນີ້
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-sm sm:text-base font-bold font-num tabular-nums whitespace-nowrap text-right shrink-0 ${getSignedBadgeClasses(current.cumulativeNet)}`}
+              >
+                {formatSignedAmount(current.cumulativeNet, currency)}
+              </span>
+            </div>
+          </div>
+        </div>
+
         {canEdit && (
           <div className="pt-3.5 border-t border-dashed border-zinc-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3 print:hidden">
             <div className="flex flex-wrap items-center gap-2">
@@ -374,19 +573,55 @@ export function ProfitLossSection({
           </div>
 
           <div className="overflow-x-auto overscroll-contain">
-            <table className="w-full min-w-[760px] text-left border-collapse">
+            <table className="w-full min-w-[880px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-zinc-200/70 bg-white/45 text-[11px] sm:text-xs font-semibold text-[#4B5563]">
                   <th className="py-2.5 px-3.5">ເດືອນ</th>
-                  <th className="py-2.5 px-3 text-right">ດອກເບ້ຍຮັບ</th>
-                  <th className="py-2.5 px-3 text-right">ຄ່າປັບ/ທຳນຽມ</th>
-                  <th className="py-2.5 px-3 text-right">ລວມລາຍຮັບ</th>
-                  <th className="py-2.5 px-3 text-right">ໜີ້ສູນ &amp; ສຳຮອງ</th>
-                  <th className="py-2.5 px-3 text-right">ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ</th>
-                  <th className="py-2.5 px-3.5 text-right">ກຳໄລ / ຂາດທຶນສຸດທິ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ດອກເບ້ຍຮັບ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ຄ່າປັບ/ທຳນຽມ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ລວມລາຍຮັບ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ໜີ້ສູນ &amp; ສຳຮອງ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">ກຳໄລ / ຂາດທຶນສຸດທິ</th>
+                  <th className="py-2.5 px-3.5 text-right whitespace-nowrap">ຍອດສະສົມ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200/60 text-xs">
+                <tr className="bg-amber-50/55 border-b border-amber-200/60">
+                  <td colSpan={7} className="py-2.5 px-3.5 text-[#18181B]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold whitespace-nowrap">
+                        ຍອດຍົກມາຕົ້ນປີ {year}
+                      </span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/85 text-amber-700 border border-amber-200/80 whitespace-nowrap">
+                        {yearSourceBadge}
+                      </span>
+                      {carryForwardSource === 'manual' && carryForwardNote && (
+                        <span className="text-[11px] text-[#6B7280] truncate max-w-[260px]">
+                          ({carryForwardNote})
+                        </span>
+                      )}
+                      {canEdit && onSaveCarryForward && (
+                        <button
+                          type="button"
+                          onClick={openCarryForwardModal}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-[#D97706] hover:bg-amber-100/80 transition-colors cursor-pointer print:hidden whitespace-nowrap"
+                        >
+                          <PencilLine className="w-3 h-3" aria-hidden="true" />
+                          <span>ແກ້ໄຂ</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                    <span
+                      className={`inline-flex items-center justify-end px-2.5 py-0.5 rounded-full font-num tabular-nums font-bold whitespace-nowrap ${getSignedBadgeClasses(openingCarryForward)}`}
+                    >
+                      {formatSignedAmount(openingCarryForward, currency)}
+                    </span>
+                  </td>
+                </tr>
+
                 {monthlyRows.map((row, idx) => {
                   const mNum = idx + 1;
                   const isSelectedMonth = mode === 'monthly' && month === mNum;
@@ -434,7 +669,7 @@ export function ProfitLossSection({
                         {formatCurrency(row.operatingExpenses, currency)}
                       </td>
                       <td
-                        className={`py-2.5 px-3.5 text-right font-num tabular-nums font-bold whitespace-nowrap ${
+                        className={`py-2.5 px-3 text-right font-num tabular-nums font-bold whitespace-nowrap ${
                           rowProfit
                             ? 'text-[#047857]'
                             : rowLoss
@@ -442,8 +677,14 @@ export function ProfitLossSection({
                               : 'text-[#6B7280]'
                         }`}
                       >
-                        {rowProfit ? '+' : rowLoss ? '−' : ''}
-                        {formatCurrency(Math.abs(row.netProfitLoss), currency)}
+                        {formatSignedAmount(row.netProfitLoss, currency)}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center justify-end px-2.5 py-0.5 rounded-full font-num tabular-nums font-bold whitespace-nowrap ${getSignedBadgeClasses(row.cumulativeNet)}`}
+                        >
+                          {formatSignedAmount(row.cumulativeNet, currency)}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -471,7 +712,7 @@ export function ProfitLossSection({
                     {formatCurrency(yearlyTotals.operatingExpenses, currency)}
                   </td>
                   <td
-                    className={`py-3 px-3.5 text-right font-num tabular-nums whitespace-nowrap ${
+                    className={`py-3 px-3 text-right font-num tabular-nums whitespace-nowrap ${
                       yearlyTotals.netProfitLoss > 0
                         ? 'text-[#047857]'
                         : yearlyTotals.netProfitLoss < 0
@@ -479,12 +720,14 @@ export function ProfitLossSection({
                           : 'text-[#18181B]'
                     }`}
                   >
-                    {yearlyTotals.netProfitLoss > 0
-                      ? '+'
-                      : yearlyTotals.netProfitLoss < 0
-                        ? '−'
-                        : ''}
-                    {formatCurrency(Math.abs(yearlyTotals.netProfitLoss), currency)}
+                    {formatSignedAmount(yearlyTotals.netProfitLoss, currency)}
+                  </td>
+                  <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                    <span
+                      className={`inline-flex items-center justify-end px-2.5 py-1 rounded-full font-num tabular-nums font-bold whitespace-nowrap ${getSignedBadgeClasses(yearlyTotals.cumulativeNet)}`}
+                    >
+                      {formatSignedAmount(yearlyTotals.cumulativeNet, currency)}
+                    </span>
                   </td>
                 </tr>
               </tfoot>
@@ -492,6 +735,161 @@ export function ProfitLossSection({
           </div>
         </div>
       </section>
+
+      {isCarryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="carry-forward-modal-title"
+          onClick={() => !isSavingCarry && setIsCarryModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-xl border border-white/90 shadow-2xl p-5 sm:p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="carry-forward-modal-title"
+                  className="text-base font-bold text-[#18181B]"
+                >
+                  ຕັ້ງຄ່າຍອດຍົກມາຕົ້ນປີ {year}
+                </h3>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  ສະກຸນເງິນ: {CURRENCY_CONFIG[currency].label} ({currency})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCarryModalOpen(false)}
+                disabled={isSavingCarry}
+                aria-label="ປິດໜ້າຕ່າງ"
+                className="p-2 rounded-full text-[#6B7280] hover:text-[#18181B] hover:bg-slate-100 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 px-3.5 py-2.5 text-xs text-[#4B5563] space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span>ຄ່າປັດຈຸບັນ</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full font-num tabular-nums font-bold ${getSignedBadgeClasses(openingCarryForward)}`}
+                >
+                  {formatSignedAmount(openingCarryForward, currency)}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#6B7280]">
+                {carryForwardSource === 'manual'
+                  ? 'ກຳລັງໃຊ້ຄ່າທີ່ປ້ອນເອງ (ແກ້ໄຂ ຫຼື ກັບໄປໃຊ້ຄ່າອັດຕະໂນມັດໄດ້).'
+                  : carryForwardSource === 'auto'
+                    ? `ລະບົບຄຳນວນອັດຕະໂນມັດຈາກຍອດສະສົມປີ ${year - 1} ແລະ ກ່ອນໜ້າ.`
+                    : `ບໍ່ພົບຂໍ້ມູນປີ ${year - 1} — ທ່ານສາມາດປ້ອນຍອດຍົກມາເພື່ອເລີ່ມຕົ້ນປີໄດ້.`}
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/90 border border-slate-200/70 rounded-full">
+                <button
+                  type="button"
+                  onClick={() => setCarryIsNegative(false)}
+                  className={`py-2 px-3 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    !carryIsNegative
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-[#4B5563] hover:text-[#18181B]'
+                  }`}
+                >
+                  ກຳໄລຍົກມາ (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCarryIsNegative(true)}
+                  className={`py-2 px-3 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    carryIsNegative
+                      ? 'bg-rose-600 text-white shadow-2xs'
+                      : 'text-[#4B5563] hover:text-[#18181B]'
+                  }`}
+                >
+                  ຂາດທຶນຍົກມາ (−)
+                </button>
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[#1F2937]">
+                  ຈຳນວນເງິນຍອດຍົກມາ ({CURRENCY_CONFIG[currency].unitName})
+                </span>
+                <div className="relative">
+                  <span
+                    className={`absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold font-num ${
+                      carryIsNegative ? 'text-rose-600' : 'text-emerald-600'
+                    }`}
+                  >
+                    {carryIsNegative ? '−' : '+'}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode={allowDecimals ? 'decimal' : 'numeric'}
+                    value={carryAmountInput}
+                    onChange={(e) => handleCarryAmountChange(e.target.value)}
+                    placeholder="0"
+                    className="w-full pl-8 pr-4 py-2.5 min-h-[44px] text-sm font-num font-bold tabular-nums bg-white border border-slate-200 rounded-2xl text-[#18181B] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+                  />
+                </div>
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[#1F2937]">
+                  ໝາຍເຫດ (ບໍ່ບັງຄັບ)
+                </span>
+                <input
+                  type="text"
+                  value={carryNoteInput}
+                  onChange={(e) => setCarryNoteInput(e.target.value.slice(0, 200))}
+                  placeholder={`ເຊັ່ນ: ຍອດຍົກມາຈາກບັນຊີປີ ${year - 1}`}
+                  className="w-full px-3.5 py-2.5 min-h-[42px] text-xs bg-white border border-slate-200 rounded-2xl text-[#18181B] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-2">
+              {carryForwardSource === 'manual' && onDeleteCarryForward ? (
+                <button
+                  type="button"
+                  onClick={handleResetCarryForward}
+                  disabled={isSavingCarry}
+                  className="btn-tactile min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>ໃຊ້ຄ່າອັດຕະໂນມັດ</span>
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCarryModalOpen(false)}
+                  disabled={isSavingCarry}
+                  className="btn-tactile min-h-[40px] px-4 py-2 text-xs font-semibold text-[#4B5563] bg-white border border-slate-200 hover:bg-slate-50 rounded-full cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  ຍົກເລີກ
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCarryForward}
+                  disabled={isSavingCarry}
+                  className="btn-tactile min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#18181B] hover:bg-[#27272A] rounded-full inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Check className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
+                  <span>{isSavingCarry ? 'ກຳລັງບັນທຶກ...' : 'ບັນທຶກຍອດຍົກມາ'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </ScrollReveal>
   );
 }

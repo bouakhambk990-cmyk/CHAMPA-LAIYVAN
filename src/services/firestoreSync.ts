@@ -26,6 +26,7 @@ import {
   CurrencyCode,
   LoanContract,
   OperatingExpenseRecord,
+  PnLCarryForwardRecord,
   RenewHistoryEntry,
   ResetDataScope,
   WorkspaceMember,
@@ -2724,5 +2725,124 @@ export async function saveWorkspaceOperatingExpense(
       }
     }
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeWorkspacePnLCarryForwards(
+  workspaceId: string,
+  onData: (records: Record<string, PnLCarryForwardRecord>) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = `workspaces/${workspaceId}/pnlCarryForwards`;
+  const q = query(collection(db, 'workspaces', workspaceId, 'pnlCarryForwards'), limit(240));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Record<string, PnLCarryForwardRecord> = {};
+      snapshot.forEach((docSnap) => {
+        const raw = docSnap.data();
+        const yearNum =
+          typeof raw.year === 'number' && Number.isFinite(raw.year)
+            ? Math.floor(raw.year)
+            : Number(docSnap.id.slice(0, 4));
+        const cur = resolveCurrency(
+          typeof raw.currency === 'string'
+            ? (raw.currency as CurrencyCode)
+            : (docSnap.id.slice(5) as CurrencyCode)
+        );
+        const rawBal = typeof raw.openingBalance === 'number' ? raw.openingBalance : Number(raw.openingBalance);
+        const safeBal = Number.isFinite(rawBal)
+          ? Math.max(-1_000_000_000_000, Math.min(1_000_000_000_000, rawBal))
+          : 0;
+        const id = typeof raw.id === 'string' ? raw.id : docSnap.id;
+        map[id] = {
+          id,
+          year: Number.isFinite(yearNum) ? yearNum : new Date().getFullYear(),
+          currency: cur,
+          openingBalance: safeBal,
+          note: typeof raw.note === 'string' ? raw.note : undefined,
+          updatedAt: raw.updatedAt ? toIsoString(raw.updatedAt) : undefined,
+          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+        };
+      });
+      onData(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveWorkspacePnLCarryForward(
+  workspaceId: string,
+  ownerId: string,
+  record: PnLCarryForwardRecord,
+  updatedBy: string
+): Promise<void> {
+  const year = safeIntRange(record.year, 2000, 2100, new Date().getFullYear());
+  const currency = resolveCurrency(record.currency);
+  const carryKey = `${year}_${currency}`;
+  const path = `workspaces/${workspaceId}/pnlCarryForwards/${carryKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'pnlCarryForwards', carryKey);
+  const rawBal = Number.isFinite(record.openingBalance) ? record.openingBalance : 0;
+  const clampedBal = Math.max(-1_000_000_000_000, Math.min(1_000_000_000_000, rawBal));
+  const cleanBalance = Math.round(clampedBal);
+  const cleanNote = clampString(record.note ?? '', 200);
+  const cleanUpdatedBy = clampString(updatedBy, 120) || 'Admin';
+
+  try {
+    await withCloudTimeout(
+      updateDoc(ref, {
+        openingBalance: cleanBalance,
+        note: cleanNote,
+        updatedBy: cleanUpdatedBy,
+        updatedAt: serverTimestamp(),
+      }),
+      CLOUD_WRITE_TIMEOUT_MS,
+      'ບັນທຶກຍອດຍົກມາ'
+    );
+  } catch (error) {
+    if (isFirestoreNotFoundError(error)) {
+      try {
+        await withCloudTimeout(
+          setDoc(ref, {
+            id: carryKey,
+            ownerId,
+            year,
+            currency,
+            openingBalance: cleanBalance,
+            ...(cleanNote ? { note: cleanNote } : {}),
+            updatedBy: cleanUpdatedBy,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+          CLOUD_WRITE_TIMEOUT_MS,
+          'ບັນທຶກຍອດຍົກມາ'
+        );
+        return;
+      } catch (createError) {
+        handleFirestoreError(createError, OperationType.CREATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteWorkspacePnLCarryForward(
+  workspaceId: string,
+  carryKey: string
+): Promise<void> {
+  const cleanKey = clampString(carryKey, 8);
+  const path = `workspaces/${workspaceId}/pnlCarryForwards/${cleanKey}`;
+  const ref = doc(db, 'workspaces', workspaceId, 'pnlCarryForwards', cleanKey);
+  try {
+    await withCloudTimeout(deleteDoc(ref), CLOUD_WRITE_TIMEOUT_MS, 'ລຶບຄ່າຍອດຍົກມາທີ່ປ້ອນເອງ');
+  } catch (error) {
+    if (isFirestoreNotFoundError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

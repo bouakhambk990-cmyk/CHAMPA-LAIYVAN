@@ -431,6 +431,7 @@
             "EDIT_LOAN",
             "UPDATE_CAPITAL",
             "UPDATE_OPERATING_EXPENSE",
+            "UPDATE_PNL_CARRY_FORWARD",
             "SOFT_DELETE_LOAN",
             "RESTORE_LOAN",
             "PERMANENT_DELETE_LOAN",
@@ -577,6 +578,54 @@
       },
       "required": ["id", "ownerId", "periodKey", "amountsByCurrency", "createdAt", "updatedAt"]
     },
+    "PnLCarryForward": {
+      "title": "PnLCarryForward",
+      "description": "Yearly Profit & Loss opening carry-forward balance per year and currency (supports positive, zero, or negative amounts)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{4}_(LAK|THB|USD)$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 2100
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["LAK", "THB", "USD"]
+        },
+        "openingBalance": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "year", "currency", "openingBalance", "createdAt", "updatedAt"]
+    },
     "UserWorkspaceAccess": {
       "title": "UserWorkspaceAccess",
       "description": "User-scoped workspace access index enabling automatic workspace discovery and immediate role sync upon Google sign-in",
@@ -656,6 +705,10 @@
     "/workspaces/{workspaceId}/operatingExpenses/{periodKey}": {
       "schema": { "$ref": "#/entities/OperatingExpense" },
       "description": "Monthly operating expenses by currency for Profit & Loss reporting"
+    },
+    "/workspaces/{workspaceId}/pnlCarryForwards/{carryKey}": {
+      "schema": { "$ref": "#/entities/PnLCarryForward" },
+      "description": "Manual yearly opening carry-forward balances per year and currency for Profit & Loss reporting"
     }
   }
 }

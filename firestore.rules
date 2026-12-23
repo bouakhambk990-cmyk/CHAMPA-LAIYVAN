@@ -270,7 +270,7 @@ service cloud.firestore {
         && data.officerRole is string && data.officerRole.size() >= 1 && data.officerRole.size() <= 120
         && data.actionType in [
           'CREATE_LOAN', 'REVIEW_LOAN', 'APPROVE_LOAN', 'REJECT_LOAN',
-          'COLLECT_PAYMENT', 'REVERT_PAYMENT', 'EARLY_PAYOFF', 'ROLLOVER_LOAN', 'EDIT_LOAN', 'UPDATE_CAPITAL', 'UPDATE_OPERATING_EXPENSE',
+          'COLLECT_PAYMENT', 'REVERT_PAYMENT', 'EARLY_PAYOFF', 'ROLLOVER_LOAN', 'EDIT_LOAN', 'UPDATE_CAPITAL', 'UPDATE_OPERATING_EXPENSE', 'UPDATE_PNL_CARRY_FORWARD',
           'SOFT_DELETE_LOAN', 'RESTORE_LOAN', 'PERMANENT_DELETE_LOAN',
           'AUTO_PURGE_LOAN', 'DELETE_AUDIT', 'DELETE_MEMBER', 'MIGRATE_CONTRACT_IDS',
           'OFFLINE_SYNC', 'RESET_DATA'
@@ -314,6 +314,27 @@ service cloud.firestore {
         && isValidYearMonthKey(data.periodKey)
         && data.periodKey == data.id
         && isValidCurrencyNumberMap(data.amountsByCurrency)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCarryForwardKey(id) {
+      return id is string && id.size() == 8 && id.matches('^[0-9]{4}_(LAK|THB|USD)$');
+    }
+
+    function isValidPnLCarryForward(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'year', 'currency', 'openingBalance', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'year', 'currency', 'openingBalance', 'note', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidCarryForwardKey(data.id)
+        && isValidId(data.ownerId)
+        && data.year is int && data.year >= 2000 && data.year <= 2100
+        && data.currency in ['LAK', 'THB', 'USD']
+        && data.id == string(data.year) + '_' + data.currency
+        && data.openingBalance is number
+        && data.openingBalance >= -1000000000000
+        && data.openingBalance <= 1000000000000
         && (!('note' in data) || (data.note is string && data.note.size() <= 200))
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120))
         && data.createdAt is timestamp
@@ -686,6 +707,37 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidYearMonthKey(periodKey) && isWorkspaceManagerOrOwner(workspaceId);
+      }
+
+      // Yearly opening carry-forward balances keyed by YYYY_CURRENCY for Profit & Loss (P&L) reporting
+      match /pnlCarryForwards/{carryKey} {
+        allow get: if isValidCarryForwardKey(carryKey) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+
+        allow create: if isSignedIn()
+          && isValidCarryForwardKey(carryKey)
+          && isValidPnLCarryForward(incoming())
+          && incoming().id == carryKey
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceManagerOrOwner(workspaceId);
+
+        allow update: if isSignedIn()
+          && isValidCarryForwardKey(carryKey)
+          && isValidPnLCarryForward(incoming())
+          && isWorkspaceManagerOrOwner(workspaceId)
+          && incoming().id == existing().id
+          && incoming().year == existing().year
+          && incoming().currency == existing().currency
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'openingBalance', 'note', 'updatedBy', 'updatedAt'
+          ]);
+
+        allow delete: if isValidCarryForwardKey(carryKey) && isWorkspaceManagerOrOwner(workspaceId);
       }
     }
   }

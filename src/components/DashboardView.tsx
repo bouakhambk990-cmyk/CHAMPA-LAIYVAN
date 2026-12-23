@@ -21,7 +21,14 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { CapitalSettings, CurrencyCode, LoanContract, LoanStatus } from '../types/loan';
+import {
+  CapitalSettings,
+  CurrencyCode,
+  LoanContract,
+  LoanStatus,
+  OperatingExpenseRecord,
+  PnLCarryForwardRecord,
+} from '../types/loan';
 import {
   calculateCapitalReconciliation,
   calculateInstallmentLateFee,
@@ -51,6 +58,8 @@ import { TactileIconBadge } from './TactileIconBadge';
 interface DashboardViewProps {
   loans: LoanContract[];
   capitalSettings: CapitalSettings;
+  operatingExpenses?: Record<string, OperatingExpenseRecord>;
+  pnlCarryForwards?: Record<string, PnLCarryForwardRecord>;
   canEditCapital?: boolean;
   isAdminManager?: boolean;
   onUpdateCapitalSettings: (params: {
@@ -143,6 +152,8 @@ function hasAnyPayment(loan: LoanContract): boolean {
 export function DashboardView({
   loans,
   capitalSettings,
+  operatingExpenses,
+  pnlCarryForwards,
   canEditCapital = true,
   isAdminManager = false,
   onUpdateCapitalSettings,
@@ -180,9 +191,11 @@ export function DashboardView({
         loans,
         capitalSettings.capitalByCurrency,
         capitalSettings.actualBalanceByCurrency,
-        selectedCapitalCurrency
+        selectedCapitalCurrency,
+        operatingExpenses,
+        pnlCarryForwards
       ),
-    [loans, capitalSettings, selectedCapitalCurrency]
+    [loans, capitalSettings, selectedCapitalCurrency, operatingExpenses, pnlCarryForwards]
   );
 
   const closedCount = useMemo(
@@ -334,171 +347,153 @@ export function DashboardView({
             </button>
           </div>
 
-          {/* Layered Frosted Glass Cards: Hero Card (Left 7 cols) + Secondary Stack (Right 5 cols) */}
+          {/* Main Top Hero Card: ຍອດບັນຊີ (Capital Balance — LAK / THB / USD) */}
           <ScrollReveal
             as="section"
-            ariaLabel="ບັດສະຫຼຸບຂໍ້ມູນການເງິນ"
-            className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch"
+            ariaLabel="ສະຫຼຸບຍອດເງິນບັນຊີ (Capital Balance)"
+            className="rounded-2xl bg-gradient-to-br from-white/90 via-white/80 to-sky-50/70 backdrop-blur-xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-4 relative overflow-hidden"
           >
-            {/* Dominant Hero Card: ຕົ້ນທຶນຄົງຄ້າງ */}
-            <div className="xl:col-span-7 editorial-hero-card glass-card-hover rounded-3xl p-6 sm:p-7 flex flex-col justify-between gap-6 relative overflow-hidden">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full border border-amber-300/35"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-4 -top-4 w-32 h-32 rounded-full border border-white/75"
-              />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-10 -top-10 w-40 h-40 rounded-full border border-sky-200/40"
+            />
 
-              <div className="flex items-start justify-between gap-4 relative z-10">
-                <div className="space-y-1">
-                  <span className="block text-xs font-semibold text-[#D97706] editorial-kicker">
-                    ຍອດຫຼັກພອດສິນເຊື່ອ
-                  </span>
-                  <h2 className="text-base sm:text-lg font-bold text-[#18181B]">
-                    ຕົ້ນທຶນຄົງຄ້າງ
-                  </h2>
+            {/* Top Row: Title + Segmented Currency Control + Right-aligned Actions */}
+            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <TactileIconBadge icon={Wallet} tone="blue" size="sm" rounded="xl" />
+                  <div className="space-y-0.5">
+                    <span className="block text-[11px] font-semibold text-[#0284C7] editorial-kicker">
+                      ສະຫຼຸບທຶນ ແລະ ກະແສເງິນສົດ
+                    </span>
+                    <h2 className="text-base sm:text-lg font-bold text-[#18181B] leading-tight whitespace-nowrap">
+                      ຍອດບັນຊີ
+                    </h2>
+                  </div>
                 </div>
-                <TactileIconBadge icon={Landmark} tone="amber" size="md" rounded="2xl" />
+
+                {/* Clear Segmented Control for LAK / THB / USD */}
+                <div
+                  role="tablist"
+                  aria-label="ເລືອກສະກຸນເງິນຍອດບັນຊີ"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100/90 border border-slate-200/80 rounded-xl shrink-0"
+                >
+                  {CURRENCY_CODES.map((code) => {
+                    const isActive = selectedCapitalCurrency === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setCapitalCurrency(code)}
+                        className={`btn-tactile px-3 h-8 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap font-num ${
+                          isActive
+                            ? 'bg-[#18181B] text-white shadow-sm'
+                            : 'text-[#4B5563] hover:text-[#18181B] hover:bg-white/70'
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="relative z-10 py-1">
-                <MultiCurrencyKpiValue
-                  totals={metrics.outstandingByCurrency}
-                  activeCurrencies={activeCurrencies}
-                  colorClass="text-[#18181B]"
-                  labelClass="text-[#D97706]"
-                  size="hero"
-                />
-              </div>
-
-              <div className="relative z-10 pt-4 border-t border-zinc-200/70 flex flex-wrap items-center justify-between gap-3 text-xs text-[#4B5563]">
-                <div className="flex flex-wrap items-center gap-2 font-num tabular-nums">
-                  <span className="font-semibold text-[#D97706]">{metrics.activeCount} ສັນຍາ</span>
-                  <span aria-hidden="true">·</span>
-                  <span>ກຳລັງເຄື່ອນໄຫວ</span>
-                  <span aria-hidden="true">·</span>
-                  <span>ທັງໝົດ {loans.length} ສັນຍາ</span>
-                </div>
+              {/* Right-aligned Action Buttons on Same Row */}
+              <div className="flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('contracts')}
-                  className="btn-tactile inline-flex items-center gap-1 text-xs font-semibold text-[#18181B] hover:text-[#D97706] whitespace-nowrap cursor-pointer"
+                  onClick={() => setIsReconciliationModalOpen(true)}
+                  className="btn-tactile h-9 sm:h-10 px-4 text-xs font-semibold text-[#0369A1] bg-sky-50/95 hover:bg-sky-100 border border-sky-200/90 rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>ເບິ່ງສັນຍາ</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#0284C7] shrink-0" aria-hidden="true" />
+                  <span>ກວດທຽບ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('reports')}
+                  className="btn-tactile h-9 sm:h-10 px-4 text-xs font-semibold text-[#18181B] bg-white/90 hover:bg-white border border-slate-200/90 rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
+                  <span>ລາຍງານ</span>
                 </button>
               </div>
             </div>
 
-            {/* Rhythmic Layered Secondary Cards */}
-            <div className="xl:col-span-5 flex flex-col gap-4">
-              {/* Featured Top Card: ດອກເບ້ຍຮັບແລ້ວ */}
-              <div className="glass-surface glass-card-hover rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <span className="block text-[11px] font-semibold text-[#059669] editorial-kicker">
-                      ລາຍຮັບດອກເບ້ຍຈິງ
-                    </span>
-                    <span className="block text-sm font-bold text-[#1F2937]">ດອກເບ້ຍຮັບແລ້ວ</span>
-                  </div>
-                  <TactileIconBadge icon={TrendingUp} tone="emerald" size="md" rounded="2xl" />
-                </div>
-
-                <MultiCurrencyKpiValue
-                  totals={metrics.interestByCurrency}
-                  activeCurrencies={activeCurrencies}
-                  colorClass="text-[#047857]"
-                  labelClass="text-[#6B7280]"
-                />
-
-                <div className="pt-2.5 border-t border-zinc-200/70 flex items-center justify-between gap-2 text-xs text-[#4B5563] font-num tabular-nums">
-                  <span>ລວມຫຼັງຫັກສ່ວນຫຼຸດ</span>
-                  <span className="font-semibold text-[#047857]">{metrics.interestLoanCount} ສັນຍາ</span>
-                </div>
-              </div>
-
-              {/* Bottom Asymmetric Pair: ໜີ້ຮອດກຳນົດ + ໜີ້ເສຍ (NPL) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
-                <div className="glass-surface glass-card-hover rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1F2937]">ໜີ້ຮອດກຳນົດ</span>
-                    <TactileIconBadge icon={CalendarClock} tone="amber" size="sm" rounded="xl" />
-                  </div>
-                  <MultiCurrencyKpiValue
-                    totals={metrics.dueSoonByCurrency}
-                    activeCurrencies={activeCurrencies}
-                    colorClass="text-[#D97706]"
-                    labelClass="text-[#6B7280]"
-                    size="sm"
-                  />
-                  <div className="text-[11px] font-medium text-[#6B7280] font-num tabular-nums">
-                    {metrics.dueSoonCount} ສັນຍາ
-                  </div>
-                </div>
-
-                <div className="glass-surface glass-card-hover rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1F2937]">ໜີ້ເສຍ (NPL)</span>
-                    <TactileIconBadge icon={ShieldAlert} tone="red" size="sm" rounded="xl" />
-                  </div>
-                  <MultiCurrencyKpiValue
-                    totals={metrics.nplByCurrency}
-                    activeCurrencies={activeCurrencies}
-                    colorClass="text-[#DC2626]"
-                    labelClass="text-[#6B7280]"
-                    size="sm"
-                  />
-                  <div className="text-[11px] font-medium text-[#6B7280] font-num tabular-nums">
-                    {metrics.nplCount} ສັນຍາ
-                  </div>
-                </div>
-              </div>
-            </div>
-          </ScrollReveal>
-
-          {/* Compact 1-Row Capital Balance Summary Bar (preserved) */}
-          <ScrollReveal
-            as="section"
-            delayMs={45}
-            ariaLabel="ສະຫຼຸບຍອດເງິນບັນຊີ (Capital Balance)"
-            className="glass-surface rounded-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-          >
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-              <div className="flex items-center gap-2 shrink-0">
-                <TactileIconBadge icon={Wallet} tone="blue" size="xs" />
-                <span className="text-xs font-bold text-[#1F2937] whitespace-nowrap">
-                  ຍອດບັນຊີ
-                </span>
-              </div>
-
-              <div className="flex items-center gap-0.5 p-0.5 bg-white/65 border border-white/85 rounded-full shrink-0">
-                {CURRENCY_CODES.map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => setCapitalCurrency(code)}
-                    className={`btn-tactile px-2.5 py-1 min-h-[28px] text-[11px] font-semibold rounded-full transition-all cursor-pointer whitespace-nowrap ${
-                      selectedCapitalCurrency === code
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : 'text-[#4B5563] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {code}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-                <span className="text-xs text-[#4B5563] whitespace-nowrap">
-                  ຄວນຈະມີ:{' '}
+            {/* Balance & Status Row: Account Cash Balance after operating expenses + clear sub-rows */}
+            <div className="relative z-10 pt-3.5 border-t border-slate-200/75 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+                  <span className="text-xs font-semibold text-[#4B5563] whitespace-nowrap">
+                    ຍອດເງິນສົດໃນບັນຊີ
+                  </span>
                   <strong
-                    className={`font-num tabular-nums font-bold text-sm ${
-                      capitalReconciliation.expectedBalance < 0
+                    className={`font-num tabular-nums font-bold text-2xl sm:text-3xl tracking-tight whitespace-nowrap ${
+                      capitalReconciliation.accountCashBalance < 0
                         ? 'text-[#DC2626]'
                         : 'text-[#18181B]'
                     }`}
+                  >
+                    {capitalReconciliation.accountCashBalance < 0 ? '−' : ''}
+                    {formatCurrency(
+                      Math.abs(capitalReconciliation.accountCashBalance),
+                      selectedCapitalCurrency
+                    )}
+                  </strong>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {capitalReconciliation.discrepancy !== null ? (
+                    capitalReconciliation.discrepancy === 0 ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50/95 text-[#047857] border border-emerald-200/90 whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
+                        <span>ຕົງກັນ</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50/95 text-[#DC2626] border border-red-200/90 font-num tabular-nums whitespace-nowrap">
+                        <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" aria-hidden="true" />
+                        <span>
+                          ຜິດດ່ຽງ {capitalReconciliation.discrepancy > 0 ? '+' : '−'}
+                          {formatCurrency(
+                            Math.abs(capitalReconciliation.discrepancy),
+                            selectedCapitalCurrency
+                          )}
+                        </span>
+                      </span>
+                    )
+                  ) : capitalReconciliation.expectedBalance < 0 ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50/95 text-[#DC2626] border border-red-200/90 font-num tabular-nums whitespace-nowrap">
+                      <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" aria-hidden="true" />
+                      <span>
+                        ເກີນທຶນ {formatCurrency(Math.abs(capitalReconciliation.expectedBalance), selectedCapitalCurrency)}
+                      </span>
+                    </span>
+                  ) : capitalReconciliation.initialCapital === 0 &&
+                    capitalReconciliation.totalDisbursed > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50/95 text-[#B45309] border border-amber-200/90 whitespace-nowrap">
+                      <AlertCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
+                      <span>ຍັງບໍ່ກຳນົດທຶນ</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50/95 text-[#047857] border border-emerald-200/90 whitespace-nowrap">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
+                      <span>ສົມດຸນ</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] sm:text-xs font-num tabular-nums pt-1">
+                <span className="text-[#4B5563] whitespace-nowrap">
+                  ຄວນຈະມີ:{' '}
+                  <strong
+                    className={
+                      capitalReconciliation.expectedBalance < 0
+                        ? 'text-[#DC2626]'
+                        : 'text-[#1F2937]'
+                    }
                   >
                     {capitalReconciliation.expectedBalance < 0 ? '−' : ''}
                     {formatCurrency(
@@ -507,64 +502,174 @@ export function DashboardView({
                     )}
                   </strong>
                 </span>
-
-                {capitalReconciliation.discrepancy !== null ? (
-                  capitalReconciliation.discrepancy === 0 ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] whitespace-nowrap">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
-                      <span>ຕົງກັນ</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC2626] font-num tabular-nums whitespace-nowrap">
-                      <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" aria-hidden="true" />
-                      <span>
-                        ຜິດດ່ຽງ {capitalReconciliation.discrepancy > 0 ? '+' : '−'}
-                        {formatCurrency(
-                          Math.abs(capitalReconciliation.discrepancy),
-                          selectedCapitalCurrency
-                        )}
-                      </span>
-                    </span>
-                  )
-                ) : capitalReconciliation.expectedBalance < 0 ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC2626] font-num tabular-nums whitespace-nowrap">
-                    <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626] shrink-0" aria-hidden="true" />
-                    <span>
-                      ເກີນທຶນ {formatCurrency(Math.abs(capitalReconciliation.expectedBalance), selectedCapitalCurrency)}
-                    </span>
-                  </span>
-                ) : capitalReconciliation.initialCapital === 0 &&
-                  capitalReconciliation.totalDisbursed > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#B45309] whitespace-nowrap">
-                    <AlertCircle className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
-                    <span>ຍັງບໍ່ກຳນົດທຶນ</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] whitespace-nowrap">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" aria-hidden="true" />
-                    <span>ສົມດຸນ</span>
+                {capitalReconciliation.carryForwardYear !== null && (
+                  <span
+                    className={`whitespace-nowrap ${
+                      capitalReconciliation.carryForwardAdjustment < 0
+                        ? 'text-rose-700'
+                        : 'text-emerald-700'
+                    }`}
+                  >
+                    ຍອດຍົກມາ ({capitalReconciliation.carryForwardYear}):{' '}
+                    <strong>
+                      {capitalReconciliation.carryForwardAdjustment > 0
+                        ? '+'
+                        : capitalReconciliation.carryForwardAdjustment < 0
+                          ? '−'
+                          : ''}
+                      {formatCurrency(
+                        Math.abs(capitalReconciliation.carryForwardAdjustment),
+                        selectedCapitalCurrency
+                      )}
+                    </strong>
                   </span>
                 )}
+                <span
+                  className={`whitespace-nowrap ${
+                    capitalReconciliation.totalOperatingExpenses > 0
+                      ? 'text-rose-700 font-semibold'
+                      : 'text-[#6B7280]'
+                  }`}
+                >
+                  ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ:{' '}
+                  <strong>
+                    {capitalReconciliation.totalOperatingExpenses > 0 ? '−' : ''}
+                    {formatCurrency(
+                      capitalReconciliation.totalOperatingExpenses,
+                      selectedCapitalCurrency
+                    )}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </ScrollReveal>
+
+          {/* Secondary KPI Row: ຕົ້ນທຶນຄົງຄ້າງ + ດອກເບ້ຍຮັບແລ້ວ + ໜີ້ຮອດກຳນົດ + ໜີ້ເສຍ (NPL) */}
+          <ScrollReveal
+            as="section"
+            delayMs={45}
+            ariaLabel="ບັດສະຫຼຸບຂໍ້ມູນການເງິນ"
+            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch"
+          >
+            {/* KPI Card 1: ຕົ້ນທຶນຄົງຄ້າງ (moved from hero) */}
+            <div className="glass-surface glass-card-hover rounded-3xl p-5 flex flex-col justify-between gap-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block text-[11px] font-semibold text-[#D97706] editorial-kicker">
+                    ຍອດຫຼັກພອດສິນເຊື່ອ
+                  </span>
+                  <h2 className="text-sm font-bold text-[#1F2937]">
+                    ຕົ້ນທຶນຄົງຄ້າງ
+                  </h2>
+                </div>
+                <TactileIconBadge icon={Landmark} tone="amber" size="sm" rounded="xl" />
+              </div>
+
+              <MultiCurrencyKpiValue
+                totals={metrics.outstandingByCurrency}
+                activeCurrencies={activeCurrencies}
+                colorClass="text-[#18181B]"
+                labelClass="text-[#D97706]"
+                size="sm"
+              />
+
+              <div className="pt-2.5 border-t border-zinc-200/70 flex items-center justify-between gap-2 text-xs text-[#4B5563]">
+                <span className="font-num tabular-nums whitespace-nowrap">
+                  <strong className="font-semibold text-[#D97706]">{metrics.activeCount}</strong>/{loans.length} ສັນຍາ
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('contracts')}
+                  className="btn-tactile inline-flex items-center gap-0.5 text-xs font-semibold text-[#18181B] hover:text-[#D97706] whitespace-nowrap cursor-pointer"
+                >
+                  <span>ເບິ່ງສັນຍາ</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsReconciliationModalOpen(true)}
-                className="btn-tactile min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-[#0369A1] bg-sky-50/90 hover:bg-sky-100/90 border border-sky-200/80 rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0284C7] shrink-0" aria-hidden="true" />
-                <span>ກວດທຽບ</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('reports')}
-                className="btn-tactile min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-[#1F2937] bg-white/80 hover:bg-white border border-white/90 rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-[#D97706] shrink-0" aria-hidden="true" />
-                <span>ລາຍງານ</span>
-              </button>
+            {/* KPI Card 2: ດອກເບ້ຍຮັບແລ້ວ */}
+            <div className="glass-surface glass-card-hover rounded-3xl p-5 flex flex-col justify-between gap-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block text-[11px] font-semibold text-[#059669] editorial-kicker">
+                    ລາຍຮັບດອກເບ້ຍຈິງ
+                  </span>
+                  <span className="block text-sm font-bold text-[#1F2937]">ດອກເບ້ຍຮັບແລ້ວ</span>
+                </div>
+                <TactileIconBadge icon={TrendingUp} tone="emerald" size="sm" rounded="xl" />
+              </div>
+
+              <MultiCurrencyKpiValue
+                totals={metrics.interestByCurrency}
+                activeCurrencies={activeCurrencies}
+                colorClass="text-[#047857]"
+                labelClass="text-[#6B7280]"
+                size="sm"
+              />
+
+              <div className="pt-2.5 border-t border-zinc-200/70 flex items-center justify-between gap-2 text-xs text-[#4B5563] font-num tabular-nums">
+                <span className="truncate">ລວມຫຼັງຫັກສ່ວນຫຼຸດ</span>
+                <span className="font-semibold text-[#047857] whitespace-nowrap">
+                  {metrics.interestLoanCount} ສັນຍາ
+                </span>
+              </div>
+            </div>
+
+            {/* KPI Card 3: ໜີ້ຮອດກຳນົດ */}
+            <div className="glass-surface glass-card-hover rounded-3xl p-5 flex flex-col justify-between gap-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block text-[11px] font-semibold text-[#D97706] editorial-kicker">
+                    ຕິດຕາມໃກ້ກຳນົດ
+                  </span>
+                  <span className="block text-sm font-bold text-[#1F2937]">ໜີ້ຮອດກຳນົດ</span>
+                </div>
+                <TactileIconBadge icon={CalendarClock} tone="amber" size="sm" rounded="xl" />
+              </div>
+
+              <MultiCurrencyKpiValue
+                totals={metrics.dueSoonByCurrency}
+                activeCurrencies={activeCurrencies}
+                colorClass="text-[#D97706]"
+                labelClass="text-[#6B7280]"
+                size="sm"
+              />
+
+              <div className="pt-2.5 border-t border-zinc-200/70 flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] font-num tabular-nums">
+                <span>ລໍຖ້າຕິດຕາມ</span>
+                <span className="font-semibold text-[#D97706] whitespace-nowrap">
+                  {metrics.dueSoonCount} ສັນຍາ
+                </span>
+              </div>
+            </div>
+
+            {/* KPI Card 4: ໜີ້ເສຍ (NPL) */}
+            <div className="glass-surface glass-card-hover rounded-3xl p-5 flex flex-col justify-between gap-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block text-[11px] font-semibold text-[#DC2626] editorial-kicker">
+                    ຄ້າງຊຳລະເກີນກຳນົດ
+                  </span>
+                  <span className="block text-sm font-bold text-[#1F2937]">ໜີ້ເສຍ (NPL)</span>
+                </div>
+                <TactileIconBadge icon={ShieldAlert} tone="red" size="sm" rounded="xl" />
+              </div>
+
+              <MultiCurrencyKpiValue
+                totals={metrics.nplByCurrency}
+                activeCurrencies={activeCurrencies}
+                colorClass="text-[#DC2626]"
+                labelClass="text-[#6B7280]"
+                size="sm"
+              />
+
+              <div className="pt-2.5 border-t border-zinc-200/70 flex items-center justify-between gap-2 text-xs font-medium text-[#6B7280] font-num tabular-nums">
+                <span>ຄວາມສ່ຽງສູງ</span>
+                <span className="font-semibold text-[#DC2626] whitespace-nowrap">
+                  {metrics.nplCount} ສັນຍາ
+                </span>
+              </div>
             </div>
           </ScrollReveal>
 
@@ -967,6 +1072,8 @@ export function DashboardView({
         isOpen={isReconciliationModalOpen}
         loans={loans}
         capitalSettings={capitalSettings}
+        operatingExpenses={operatingExpenses}
+        pnlCarryForwards={pnlCarryForwards}
         canEditCapital={canEditCapital}
         selectedCurrency={selectedCapitalCurrency}
         onSelectCurrency={setCapitalCurrency}

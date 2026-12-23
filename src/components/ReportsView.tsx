@@ -12,6 +12,7 @@ import {
   CurrencyCode,
   LoanContract,
   OperatingExpenseRecord,
+  PnLCarryForwardRecord,
   PnLPeriodMode,
 } from '../types/loan';
 import {
@@ -36,6 +37,7 @@ interface ReportsViewProps {
   loans: LoanContract[];
   capitalSettings: CapitalSettings;
   operatingExpenses: Record<string, OperatingExpenseRecord>;
+  pnlCarryForwards?: Record<string, PnLCarryForwardRecord>;
   canEditCapital?: boolean;
   onUpdateCapitalSettings: (params: {
     currency: CurrencyCode;
@@ -52,16 +54,29 @@ interface ReportsViewProps {
     amount: number;
     note?: string;
   }) => Promise<void> | void;
+  onSaveCarryForward?: (params: {
+    year: number;
+    currency: CurrencyCode;
+    openingBalance: number;
+    note?: string;
+  }) => Promise<void> | void;
+  onDeleteCarryForward?: (params: {
+    year: number;
+    currency: CurrencyCode;
+  }) => Promise<void> | void;
 }
 
 export function ReportsView({
   loans,
   capitalSettings,
   operatingExpenses,
+  pnlCarryForwards = {},
   canEditCapital = true,
   onUpdateCapitalSettings,
   onUpdateActualBalance,
   onSaveOperatingExpense,
+  onSaveCarryForward,
+  onDeleteCarryForward,
 }: ReportsViewProps) {
   const todayIso = getTodayIso();
   const activeCurrencies = useMemo(() => getActiveCurrenciesFromLoans(loans), [loans]);
@@ -75,8 +90,8 @@ export function ReportsView({
   const [pnlCurrency, setPnlCurrency] = useState<CurrencyCode>('LAK');
 
   const availablePnlYears = useMemo(
-    () => getAvailablePnLYears(loans, operatingExpenses, todayIso),
-    [loans, operatingExpenses, todayIso]
+    () => getAvailablePnLYears(loans, operatingExpenses, todayIso, pnlCarryForwards),
+    [loans, operatingExpenses, todayIso, pnlCarryForwards]
   );
 
   const pnlReport = useMemo(
@@ -84,13 +99,14 @@ export function ReportsView({
       calculateProfitAndLossReport({
         loans,
         operatingExpenses,
+        carryForwards: pnlCarryForwards,
         mode: pnlMode,
         year: pnlYear,
         month: pnlMonth,
         currency: pnlCurrency,
         todayIso,
       }),
-    [loans, operatingExpenses, pnlMode, pnlYear, pnlMonth, pnlCurrency, todayIso]
+    [loans, operatingExpenses, pnlCarryForwards, pnlMode, pnlYear, pnlMonth, pnlCurrency, todayIso]
   );
 
   const effectiveCurrency = activeCurrencies.includes(selectedCurrency)
@@ -149,7 +165,23 @@ export function ReportsView({
       'ສຳຮອງໜີ້ສູນເພີ່ມ',
       'ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ',
       'ລວມລາຍຈ່າຍ',
+      'ຍອດຍົກມາ',
       'ກຳໄລ/ຂາດທຶນສຸດທິ',
+      'ຍອດສະສົມ',
+    ].join(',');
+
+    const pnlOpeningRow = [
+      `ຍອດຍົກມາຕົ້ນປີ ${pnlYear}`,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      pnlReport.openingCarryForward,
+      '',
+      pnlReport.openingCarryForward,
     ].join(',');
 
     const pnlMonthCsvRows = pnlReport.monthlyRows.map((m, idx) =>
@@ -162,7 +194,9 @@ export function ReportsView({
         m.provisionImpact,
         m.operatingExpenses,
         m.totalExpenses,
+        m.openingBalance,
         m.netProfitLoss,
+        m.cumulativeNet,
       ].join(',')
     );
 
@@ -175,12 +209,14 @@ export function ReportsView({
       pnlReport.yearlyTotals.provisionImpact,
       pnlReport.yearlyTotals.operatingExpenses,
       pnlReport.yearlyTotals.totalExpenses,
+      pnlReport.yearlyTotals.openingBalance,
       pnlReport.yearlyTotals.netProfitLoss,
+      pnlReport.yearlyTotals.cumulativeNet,
     ].join(',');
 
     const csv =
       '\uFEFF' +
-      [pnlHeader, ...pnlMonthCsvRows, pnlYearRow, '', header, ...rows].join('\n');
+      [pnlHeader, pnlOpeningRow, ...pnlMonthCsvRows, pnlYearRow, '', header, ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -225,6 +261,8 @@ export function ReportsView({
       <CapitalReconciliationPanel
         loans={loans}
         capitalSettings={capitalSettings}
+        operatingExpenses={operatingExpenses}
+        pnlCarryForwards={pnlCarryForwards}
         canEditCapital={canEditCapital}
         onUpdateCapitalSettings={onUpdateCapitalSettings}
         onUpdateActualBalance={onUpdateActualBalance}
@@ -241,6 +279,8 @@ export function ReportsView({
         onChangeMonth={setPnlMonth}
         onChangeCurrency={setPnlCurrency}
         onSaveOperatingExpense={onSaveOperatingExpense}
+        onSaveCarryForward={onSaveCarryForward}
+        onDeleteCarryForward={onDeleteCarryForward}
       />
 
       {activeCurrencies.length > 1 && (

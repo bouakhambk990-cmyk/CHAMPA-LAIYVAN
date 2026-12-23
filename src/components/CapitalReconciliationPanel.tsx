@@ -9,7 +9,13 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CapitalSettings, CurrencyCode, LoanContract } from '../types/loan';
+import {
+  CapitalSettings,
+  CurrencyCode,
+  LoanContract,
+  OperatingExpenseRecord,
+  PnLCarryForwardRecord,
+} from '../types/loan';
 import {
   calculateCapitalReconciliation,
   CURRENCY_CODES,
@@ -26,6 +32,8 @@ import { TactileIconBadge } from './TactileIconBadge';
 interface CapitalReconciliationPanelProps {
   loans: LoanContract[];
   capitalSettings: CapitalSettings;
+  operatingExpenses?: Record<string, OperatingExpenseRecord>;
+  pnlCarryForwards?: Record<string, PnLCarryForwardRecord>;
   canEditCapital?: boolean;
   selectedCurrency?: CurrencyCode;
   onSelectCurrency?: (currency: CurrencyCode) => void;
@@ -45,6 +53,8 @@ interface CapitalReconciliationPanelProps {
 export function CapitalReconciliationPanel({
   loans,
   capitalSettings,
+  operatingExpenses,
+  pnlCarryForwards,
   canEditCapital = true,
   selectedCurrency: controlledCurrency,
   onSelectCurrency,
@@ -83,9 +93,11 @@ export function CapitalReconciliationPanel({
         loans,
         capitalSettings.capitalByCurrency,
         capitalSettings.actualBalanceByCurrency,
-        selectedCurrency
+        selectedCurrency,
+        operatingExpenses,
+        pnlCarryForwards
       ),
-    [loans, capitalSettings, selectedCurrency]
+    [loans, capitalSettings, selectedCurrency, operatingExpenses, pnlCarryForwards]
   );
 
   const handleSaveActualCheck = async () => {
@@ -222,6 +234,79 @@ export function CapitalReconciliationPanel({
             )}
           </div>
           <div className="text-[11px] text-[#4B5563]">ທຶນຕັ້ງຕົ້ນ − ປ່ອຍກູ້ + ເກັບຄືນ</div>
+        </div>
+      </div>
+
+      {/* Account / Cash Balance after Operating Expenses & optional Carry Forward */}
+      <div
+        className={`p-4 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+          capitalReconciliation.accountCashBalance < 0
+            ? 'bg-rose-50/75 border-rose-200/80'
+            : 'bg-sky-50/65 border-sky-200/80'
+        }`}
+      >
+        <div className="space-y-1.5 min-w-0">
+          <div className="text-xs font-bold text-[#18181B]">
+            ຍອດບັນຊີ / ຍອດເງິນສົດ (ຫຼັງຫັກຄ່າໃຊ້ຈ່າຍດຳເນີນງານ)
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs font-num tabular-nums">
+            <span className="text-[#4B5563] whitespace-nowrap">
+              ຄວນຈະມີ:{' '}
+              <strong className="text-[#1F2937]">
+                {capitalReconciliation.expectedBalance < 0 ? '−' : ''}
+                {formatCurrency(Math.abs(capitalReconciliation.expectedBalance), selectedCurrency)}
+              </strong>
+            </span>
+            {capitalReconciliation.carryForwardYear !== null && (
+              <span
+                className={`whitespace-nowrap ${
+                  capitalReconciliation.carryForwardAdjustment < 0
+                    ? 'text-rose-700'
+                    : 'text-emerald-700'
+                }`}
+              >
+                ຍອດຍົກມາ ({capitalReconciliation.carryForwardYear}):{' '}
+                <strong>
+                  {capitalReconciliation.carryForwardAdjustment > 0
+                    ? '+'
+                    : capitalReconciliation.carryForwardAdjustment < 0
+                      ? '−'
+                      : ''}
+                  {formatCurrency(
+                    Math.abs(capitalReconciliation.carryForwardAdjustment),
+                    selectedCurrency
+                  )}
+                </strong>
+              </span>
+            )}
+            <span
+              className={`whitespace-nowrap ${
+                capitalReconciliation.totalOperatingExpenses > 0
+                  ? 'text-rose-700 font-semibold'
+                  : 'text-[#6B7280]'
+              }`}
+            >
+              ຄ່າໃຊ້ຈ່າຍດຳເນີນງານ:{' '}
+              <strong>
+                {capitalReconciliation.totalOperatingExpenses > 0 ? '−' : ''}
+                {formatCurrency(capitalReconciliation.totalOperatingExpenses, selectedCurrency)}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-baseline gap-2 shrink-0">
+          <span
+            className={`text-lg sm:text-xl font-bold font-num tabular-nums whitespace-nowrap ${
+              capitalReconciliation.accountCashBalance < 0 ? 'text-[#DC2626]' : 'text-[#0369A1]'
+            }`}
+          >
+            {capitalReconciliation.accountCashBalance < 0 ? '−' : ''}
+            {formatCurrency(
+              Math.abs(capitalReconciliation.accountCashBalance),
+              selectedCurrency
+            )}
+          </span>
         </div>
       </div>
 

@@ -217,6 +217,10 @@ export interface CapitalReconciliationSummary {
   totalLateFeeCollected: number;
   totalCollected: number;
   expectedBalance: number;
+  totalOperatingExpenses: number;
+  carryForwardAdjustment: number;
+  carryForwardYear: number | null;
+  accountCashBalance: number;
   actualBalance: number | null;
   discrepancy: number | null;
   contractCount: number;
@@ -247,6 +251,7 @@ export type AuditActionType =
   | 'EDIT_LOAN'
   | 'UPDATE_CAPITAL'
   | 'UPDATE_OPERATING_EXPENSE'
+  | 'UPDATE_PNL_CARRY_FORWARD'
   | 'SOFT_DELETE_LOAN'
   | 'RESTORE_LOAN'
   | 'PERMANENT_DELETE_LOAN'
@@ -327,7 +332,8 @@ export interface OfflineQueueItem {
     | 'EDIT_AUDIT'
     | 'DELETE_AUDIT'
     | 'UPDATE_CAPITAL'
-    | 'UPDATE_OPERATING_EXPENSE';
+    | 'UPDATE_OPERATING_EXPENSE'
+    | 'UPDATE_PNL_CARRY_FORWARD';
   loanId: string;
   customerName: string;
   amount: number;
@@ -351,6 +357,8 @@ export interface OfflineQueueItem {
     resetScope?: ResetDataScope;
     capitalSettings?: CapitalSettings;
     operatingExpense?: OperatingExpenseRecord;
+    pnlCarryForward?: PnLCarryForwardRecord;
+    deleteCarryForwardKey?: string;
     verifiedMethod: 'PIN' | 'BIOMETRIC' | 'SYSTEM';
   };
 }
@@ -392,6 +400,18 @@ export interface OperatingExpenseRecord {
   updatedBy?: string;
 }
 
+export type PnLCarryForwardSource = 'manual' | 'auto' | 'none';
+
+export interface PnLCarryForwardRecord {
+  id: string; // YYYY_CURRENCY e.g. 2026_LAK
+  year: number;
+  currency: CurrencyCode;
+  openingBalance: number; // May be positive, zero, or negative
+  note?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export type PnLPeriodMode = 'monthly' | 'yearly';
 
 export interface ProfitAndLossBreakdown {
@@ -408,6 +428,8 @@ export interface ProfitAndLossBreakdown {
   operatingExpenseNote?: string;
   totalExpenses: number;
   netProfitLoss: number;
+  openingBalance: number;
+  cumulativeNet: number;
   previousNetProfitLoss: number | null;
   previousChangePct: number | null;
   hasPreviousData: boolean;
@@ -418,6 +440,10 @@ export interface ProfitAndLossReport {
   year: number;
   month: number;
   currency: CurrencyCode;
+  carryForwardKey: string;
+  openingCarryForward: number;
+  carryForwardSource: PnLCarryForwardSource;
+  carryForwardNote?: string;
   current: ProfitAndLossBreakdown;
   monthlyRows: ProfitAndLossBreakdown[];
   yearlyTotals: ProfitAndLossBreakdown;
