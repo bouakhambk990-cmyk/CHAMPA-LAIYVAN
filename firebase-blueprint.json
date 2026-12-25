@@ -27,81 +27,6 @@
       },
       "required": ["name", "ownerId", "createdAt", "updatedAt"]
     },
-    "WorkspaceMember": {
-      "title": "WorkspaceMember",
-      "description": "Authorized staff member or admin linked to a workspace",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "uid": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 150
-        },
-        "role": {
-          "type": "string",
-          "enum": ["owner", "manager", "reviewer", "officer"]
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["id", "role", "displayName", "createdAt", "updatedAt"]
-    },
-    "EmailInvite": {
-      "title": "EmailInvite",
-      "description": "Email-keyed access lookup so staff added by email receive real Firestore RBAC immediately on Google sign-in",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 128
-        },
-        "memberId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "role": {
-          "type": "string",
-          "enum": ["owner", "manager", "reviewer", "officer"]
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["email", "memberId", "role", "displayName", "createdAt", "updatedAt"]
-    },
     "LoanContract": {
       "title": "LoanContract",
       "description": "Customer loan contract and amortization schedule",
@@ -149,6 +74,7 @@
           "type": "string",
           "minLength": 30,
           "maxLength": 250000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$",
           "description": "Client-compressed customer photo data URL (JPEG/PNG/WEBP, max ~180KB to stay safely within Firestore document limits)"
         },
         "villageDistrict": {
@@ -625,70 +551,12 @@
         }
       },
       "required": ["id", "ownerId", "year", "currency", "openingBalance", "createdAt", "updatedAt"]
-    },
-    "UserWorkspaceAccess": {
-      "title": "UserWorkspaceAccess",
-      "description": "User-scoped workspace access index enabling automatic workspace discovery and immediate role sync upon Google sign-in",
-      "type": "object",
-      "properties": {
-        "workspaceId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "workspaceName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "memberId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "role": {
-          "type": "string",
-          "enum": ["owner", "manager", "reviewer", "officer"]
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["workspaceId", "workspaceName", "memberId", "role", "displayName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
-    "/userInvites/{emailKey}/workspaces/{workspaceId}": {
-      "schema": { "$ref": "#/entities/UserWorkspaceAccess" },
-      "description": "Email-scoped workspace assignment index for instant workspace & role sync on sign-in"
-    },
-    "/userMemberships/{uid}/workspaces/{workspaceId}": {
-      "schema": { "$ref": "#/entities/UserWorkspaceAccess" },
-      "description": "UID-scoped workspace assignment index for instant workspace & role sync on sign-in"
-    },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },
-      "description": "Workspace root document owned by authenticated user for multi-device sync"
-    },
-    "/workspaces/{workspaceId}/members/{memberId}": {
-      "schema": { "$ref": "#/entities/WorkspaceMember" },
-      "description": "Authorized staff members and admins of a workspace"
-    },
-    "/workspaces/{workspaceId}/emailInvites/{emailKey}": {
-      "schema": { "$ref": "#/entities/EmailInvite" },
-      "description": "Email-keyed RBAC role lookup for staff invited via Google email"
+      "description": "Workspace root document accessible to authenticated Firebase Auth users"
     },
     "/workspaces/{workspaceId}/loans/{loanId}": {
       "schema": { "$ref": "#/entities/LoanContract" },

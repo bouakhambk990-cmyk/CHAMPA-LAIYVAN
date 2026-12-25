@@ -4,11 +4,9 @@ import {
   Bell,
   Calculator,
   Cloud,
-  CloudOff,
   FileText,
-  Fingerprint,
   LayoutDashboard,
-  Lock,
+  LogOut,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -32,6 +30,7 @@ import { EditAuditModal, EditInstallmentModal } from './components/EditPaymentHi
 import { LoanContractPrintModal } from './components/LoanContractPrintModal';
 import { LoanDetailDrawer } from './components/LoanDetailDrawer';
 import { LoanSimulatorView } from './components/LoanSimulatorView';
+import { LoginScreen } from './components/LoginScreen';
 import { NotificationsView } from './components/NotificationsView';
 import { PinVerificationModal } from './components/PinVerificationModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -48,47 +47,34 @@ import {
 } from './data/seedData';
 import { auth, googleProvider } from './firebase';
 import {
-  addWorkspaceMember,
   archiveCloudLoan,
-  checkUserHasWorkspaceAccess,
-  claimWorkspaceMembershipOnSignIn,
   commitCloudLoanPaymentAtomic,
   createCloudAuditEntry,
   createCloudLoan,
   deleteCloudAuditEntry,
   deleteCloudLoanWithRelatedData,
-  ensureWorkspace,
+  deleteWorkspacePnLCarryForward,
   extractWorkspaceIdFromInput,
   migrateCloudLegacyLoanIds,
-  removeWorkspaceMember,
   resetCloudWorkspaceData,
-  resolveWorkspaceJoinTarget,
   restoreCloudLoan,
   revertCloudLoanPaymentAtomic,
   rolloverCloudLoan,
-  deleteWorkspacePnLCarryForward,
   saveWorkspaceCapitalSettings,
   saveWorkspaceOperatingExpense,
   saveWorkspacePnLCarryForward,
   SHARED_TEAM_WORKSPACE_ID,
   softDeleteCloudLoan,
-  subscribeMyAssignedWorkspaces,
-  subscribeMyMembershipRole,
   subscribeWorkspaceAuditLogs,
   subscribeWorkspaceCapitalSettings,
   subscribeWorkspaceLoans,
-  subscribeWorkspaceMembers,
-  subscribeWorkspaceMeta,
   subscribeWorkspaceOperatingExpenses,
   subscribeWorkspacePnLCarryForwards,
-  syncExistingWorkspaceMembersAccess,
   updateCloudAuditEntry,
   updateCloudLoan,
-  updateWorkspaceMemberRole,
   uploadLocalPortfolioToCloud,
 } from './services/firestoreSync';
 import {
-  AssignedWorkspaceSummary,
   AuditEntry,
   CapitalSettings,
   CurrencyCode,
@@ -102,9 +88,6 @@ import {
   PnLCarryForwardRecord,
   ResetDataScope,
   StaffOfficer,
-  WorkspaceMember,
-  WorkspaceMemberRole,
-  WorkspaceMeta,
 } from './types/loan';
 import {
   applyBulkLoanPayment,
@@ -195,13 +178,28 @@ function makeUniqueAuditId(suffix?: string): string {
   return `AUD-${Date.now()}-${rand}${suffix ? `-${suffix}` : ''}`;
 }
 
-function readStoredDevicePin(uid?: string | null): string | null {
-  try {
-    const val = localStorage.getItem(`${STORAGE_KEYS.devicePinPrefix}${uid || 'local'}`);
-    return val && /^\d{4}$/.test(val) ? val : null;
-  } catch {
-    return null;
+function dedupeLoansByDocKey(items: LoanContract[]): LoanContract[] {
+  const seen = new Set<string>();
+  const result: LoanContract[] = [];
+  for (const item of items) {
+    const key = getLoanDocKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
   }
+  return result;
+}
+
+function dedupeAuditsById(items: AuditEntry[]): AuditEntry[] {
+  const seen = new Set<string>();
+  const result: AuditEntry[] = [];
+  for (const item of items) {
+    const key = item.firestoreDocId || item.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
 }
 
 function readManualWorkspaceChoice(uid?: string | null): string | null {
@@ -296,12 +294,8 @@ export default function App() {
     return customWorkspaceId || SHARED_TEAM_WORKSPACE_ID;
   }, [cloudUser, customWorkspaceId]);
 
-  const [workspaceMeta, setWorkspaceMeta] = useState<WorkspaceMeta | null>(null);
-  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMember[]>([]);
-  const [assignedWorkspaces, setAssignedWorkspaces] = useState<AssignedWorkspaceSummary[]>([]);
-  const [myMembershipRole, setMyMembershipRole] = useState<WorkspaceMemberRole | null>(null);
-  const [myMembershipRoleResolved, setMyMembershipRoleResolved] = useState(false);
-  const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [cloudLoans, setCloudLoans] = useState<LoanContract[] | null>(null);
   const [cloudAuditLogs, setCloudAuditLogs] = useState<AuditEntry[] | null>(null);
   const [cloudCapitalSettings, setCloudCapitalSettings] = useState<CapitalSettings | null>(null);
@@ -310,97 +304,32 @@ export default function App() {
   const [isCloudBusy, setIsCloudBusy] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudRetryTick, setCloudRetryTick] = useState(0);
-  const [devicePin, setDevicePin] = useState<string | null>(() => readStoredDevicePin(null));
   const [isPinSubmitting, setIsPinSubmitting] = useState(false);
 
-  const emailLower = cloudUser?.email?.trim().toLowerCase() ?? '';
-  const isSharedTeamWorkspace = Boolean(
-    cloudUser && activeWorkspaceId === SHARED_TEAM_WORKSPACE_ID
-  );
-  const isPersonalWorkspace = Boolean(cloudUser && activeWorkspaceId === `ws_${cloudUser.uid}`);
-  const isWorkspaceOwner = Boolean(
-    cloudUser && (workspaceMeta?.ownerId === cloudUser.uid || isPersonalWorkspace)
-  );
-  const isSuperAdmin = emailLower === 'bouakham.bk990@gmail.com';
-  const isMembershipPending = Boolean(
-    cloudUser &&
-      !isOfflineMode &&
-      !isSharedTeamWorkspace &&
-      !isPersonalWorkspace &&
-      !isSuperAdmin &&
-      !myMembershipRoleResolved
-  );
-  const hasWorkspaceAccess = useMemo(() => {
-    if (!cloudUser) return true;
-    return isSharedTeamWorkspace || isWorkspaceOwner || isSuperAdmin || myMembershipRole !== null;
-  }, [cloudUser, isSharedTeamWorkspace, isWorkspaceOwner, isSuperAdmin, myMembershipRole]);
-  const isWorkspaceAccessConfirmed =
-    !cloudUser ||
-    isOfflineMode ||
-    isSharedTeamWorkspace ||
-    isPersonalWorkspace ||
-    isSuperAdmin ||
-    hasWorkspaceAccess;
-
   const currentOfficer: StaffOfficer = useMemo(() => {
-    const effectivePin = devicePin ?? '1234';
     if (!cloudUser) {
       return {
         id: 'GUEST',
-        name: 'ຜູ້ໃຊ້ທົ່ວໄປ (ຍັງບໍ່ໄດ້ລັອກອິນ)',
-        roleCode: 'officer',
-        role: 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ',
-        branch: 'ສາຂານະຄອນຫຼວງວຽງຈັນ',
-        pin: effectivePin,
+        name: 'ຜູ້ໃຊ້ທົ່ວໄປ',
+        roleCode: 'manager',
+        role: 'ຜູ້ຈັດການສາຂາ',
+        branch: 'ຈຳປາ ລາຍວັນ',
+        pin: '1234',
         isAuthenticated: false,
       };
     }
-
-    const effectiveRole: WorkspaceMemberRole =
-      isWorkspaceOwner || isSuperAdmin
-        ? 'owner'
-        : isSharedTeamWorkspace
-          ? myMembershipRole === 'owner' || myMembershipRole === 'manager'
-            ? myMembershipRole
-            : 'officer'
-          : myMembershipRoleResolved
-            ? (myMembershipRole ?? 'officer')
-            : 'officer';
-
-    const roleCode: StaffOfficer['roleCode'] =
-      effectiveRole === 'owner' || effectiveRole === 'manager'
-        ? 'manager'
-        : effectiveRole === 'reviewer'
-          ? 'reviewer'
-          : 'officer';
-
-    const roleLabel: StaffOfficer['role'] =
-      roleCode === 'manager'
-        ? 'ຜູ້ຈັດການສາຂາ'
-        : roleCode === 'reviewer'
-          ? 'ຜູ້ກວດກາ ແລະ ການເງິນ'
-          : 'ພະນັກງານສິນເຊື່ອພາກສະໜາມ';
 
     return {
       id: cloudUser.uid,
       name: cloudUser.displayName || cloudUser.email || 'ຜູ້ໃຊ້ງານ Google',
       email: cloudUser.email || undefined,
-      roleCode,
-      role: roleLabel,
-      branch: workspaceMeta?.name || 'Shared Team Pool · ຈຳປາ ລາຍວັນ',
-      pin: effectivePin,
+      roleCode: 'manager',
+      role: 'ຜູ້ຈັດການສາຂາ',
+      branch: 'ຈຳປາ ລາຍວັນ',
+      pin: '1234',
       isAuthenticated: true,
     };
-  }, [
-    cloudUser,
-    isWorkspaceOwner,
-    isSuperAdmin,
-    isSharedTeamWorkspace,
-    myMembershipRole,
-    myMembershipRoleResolved,
-    workspaceMeta,
-    devicePin,
-  ]);
+  }, [cloudUser]);
 
   const auditOfficerName = useMemo(() => {
     if (!cloudUser) return currentOfficer.name;
@@ -492,10 +421,6 @@ export default function App() {
     return {};
   });
 
-  const [isScreenLocked, setIsScreenLocked] = useState<boolean>(false);
-  const [unlockPin, setUnlockPin] = useState<string>('');
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-
   const [inspectedLoanId, setInspectedLoanId] = useState<string | null>(null);
   const [printContractLoan, setPrintContractLoan] = useState<LoanContract | null>(null);
   const [collectLoan, setCollectLoan] = useState<LoanContract | null>(null);
@@ -526,99 +451,52 @@ export default function App() {
 
   const migratedCloudWorkspacesRef = useRef<Set<string>>(new Set());
   const purgedTrashIdsRef = useRef<Set<string>>(new Set());
-  const syncedMembersKeyRef = useRef<Set<string>>(new Set());
-  const autoSwitchedWorkspaceRef = useRef<string | null>(null);
   const pinSubmitLockRef = useRef<boolean>(false);
   const hasSeenCloudLoansRef = useRef<boolean>(false);
   const hasSeenCloudAuditsRef = useRef<boolean>(false);
   const localLoansRef = useRef<LoanContract[]>(localLoans);
+  const offlineQueueRef = useRef<OfflineQueueItem[]>(offlineQueue);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isAdminManager = currentOfficer.roleCode === 'manager';
-  const canManagePortfolio = !cloudUser || (isWorkspaceAccessConfirmed && isAdminManager);
-  // All signed-in Google users and local users can collect payments, close accounts, and create loans immediately without role/workspace blocks.
+  const isAdminManager = true;
+  const canManagePortfolio = true;
   const canCollectPayments = true;
-
-  const isWaitingExternalCloudSync = Boolean(
-    cloudUser &&
-      !isOfflineMode &&
-      !isSharedTeamWorkspace &&
-      !isPersonalWorkspace &&
-      !isSuperAdmin &&
-      (!myMembershipRoleResolved || !hasWorkspaceAccess)
-  );
 
   // Effective displayed data: use live Cloud snapshot when authenticated & synced
   const allLoans = useMemo(() => {
-    if (isWaitingExternalCloudSync) {
-      return [];
-    }
-    if (cloudUser && cloudLoans !== null && !isOfflineMode) {
-      return cloudLoans;
-    }
-    return localLoans;
-  }, [isWaitingExternalCloudSync, cloudUser, cloudLoans, isOfflineMode, localLoans]);
+    const source = cloudUser && cloudLoans !== null && !isOfflineMode ? cloudLoans : localLoans;
+    return dedupeLoansByDocKey(source);
+  }, [cloudUser, cloudLoans, isOfflineMode, localLoans]);
 
   const loans = useMemo(() => allLoans.filter((l) => !l.isDeleted), [allLoans]);
   const trashedLoans = useMemo(() => allLoans.filter((l) => l.isDeleted === true), [allLoans]);
 
   const auditLogs = useMemo(() => {
-    if (isWaitingExternalCloudSync) {
-      return [];
-    }
-    if (cloudUser && cloudAuditLogs !== null && !isOfflineMode) {
-      return cloudAuditLogs;
-    }
-    return localAuditLogs;
-  }, [isWaitingExternalCloudSync, cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
+    const source =
+      cloudUser && cloudAuditLogs !== null && !isOfflineMode ? cloudAuditLogs : localAuditLogs;
+    return dedupeAuditsById(source);
+  }, [cloudUser, cloudAuditLogs, isOfflineMode, localAuditLogs]);
 
   const capitalSettings = useMemo(() => {
-    if (isWaitingExternalCloudSync) {
-      return DEFAULT_CAPITAL_SETTINGS;
-    }
     if (cloudUser && cloudCapitalSettings !== null && !isOfflineMode) {
       return cloudCapitalSettings;
     }
     return localCapitalSettings;
-  }, [
-    isWaitingExternalCloudSync,
-    cloudUser,
-    cloudCapitalSettings,
-    isOfflineMode,
-    localCapitalSettings,
-  ]);
+  }, [cloudUser, cloudCapitalSettings, isOfflineMode, localCapitalSettings]);
 
   const operatingExpenses = useMemo(() => {
-    if (isWaitingExternalCloudSync) {
-      return {};
-    }
     if (cloudUser && cloudOperatingExpenses !== null && !isOfflineMode) {
       return cloudOperatingExpenses;
     }
     return localOperatingExpenses;
-  }, [
-    isWaitingExternalCloudSync,
-    cloudUser,
-    cloudOperatingExpenses,
-    isOfflineMode,
-    localOperatingExpenses,
-  ]);
+  }, [cloudUser, cloudOperatingExpenses, isOfflineMode, localOperatingExpenses]);
 
   const pnlCarryForwards = useMemo(() => {
-    if (isWaitingExternalCloudSync) {
-      return {};
-    }
     if (cloudUser && cloudPnLCarryForwards !== null && !isOfflineMode) {
       return cloudPnLCarryForwards;
     }
     return localPnLCarryForwards;
-  }, [
-    isWaitingExternalCloudSync,
-    cloudUser,
-    cloudPnLCarryForwards,
-    isOfflineMode,
-    localPnLCarryForwards,
-  ]);
+  }, [cloudUser, cloudPnLCarryForwards, isOfflineMode, localPnLCarryForwards]);
 
   const hasLegacyIds = useMemo(
     () => hasLegacyLoanPrefix(allLoans, auditLogs, offlineQueue),
@@ -629,19 +507,17 @@ export default function App() {
     localLoansRef.current = localLoans;
   }, [localLoans]);
 
+  useEffect(() => {
+    offlineQueueRef.current = offlineQueue;
+  }, [offlineQueue]);
+
   // Listen to Firebase Auth state
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
       setAuthReady(true);
-      setDevicePin(readStoredDevicePin(user?.uid ?? null));
-      autoSwitchedWorkspaceRef.current = null;
+      setLoginError(null);
       if (!user) {
-        setWorkspaceMeta(null);
-        setWorkspaceMembers([]);
-        setAssignedWorkspaces([]);
-        setMyMembershipRole(null);
-        setMyMembershipRoleResolved(false);
         setCloudLoans(null);
         setCloudAuditLogs(null);
         setCloudCapitalSettings(null);
@@ -662,10 +538,6 @@ export default function App() {
   useEffect(() => {
     hasSeenCloudLoansRef.current = false;
     hasSeenCloudAuditsRef.current = false;
-    setWorkspaceMeta(null);
-    setWorkspaceMembers([]);
-    setMyMembershipRole(null);
-    setMyMembershipRoleResolved(false);
     setCloudLoans(null);
     setCloudAuditLogs(null);
     setCloudCapitalSettings(null);
@@ -696,198 +568,19 @@ export default function App() {
     }
   }, [cloudUser, activeWorkspaceId]);
 
-  // Auto-heal raw UID workspace overrides and ensure Shared Team Pool default stays clean
-  useEffect(() => {
-    if (!authReady || !cloudUser || !customWorkspaceId || isOfflineMode) return;
-    if (customWorkspaceId === SHARED_TEAM_WORKSPACE_ID) {
-      writeManualWorkspaceChoice(cloudUser.uid, null);
-      setCustomWorkspaceId(null);
-      return;
-    }
-    if (customWorkspaceId.startsWith('ws_')) return;
-
-    if (`ws_${customWorkspaceId}` === SHARED_TEAM_WORKSPACE_ID || customWorkspaceId === cloudUser.uid) {
-      writeManualWorkspaceChoice(cloudUser.uid, null);
-      setCustomWorkspaceId(null);
-      return;
-    }
-
-    let cancelled = false;
-    const candidateWsId = `ws_${customWorkspaceId}`;
-    checkUserHasWorkspaceAccess(candidateWsId, {
-      uid: cloudUser.uid,
-      email: cloudUser.email,
-    })
-      .then((hasPrefixedAccess) => {
-        if (cancelled || !hasPrefixedAccess) return;
-        writeManualWorkspaceChoice(cloudUser.uid, candidateWsId);
-        setCustomWorkspaceId(candidateWsId);
-      })
-      .catch(() => {
-        // ignore transient errors; fallback effect below will handle unauthorized IDs
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, cloudUser, customWorkspaceId, isOfflineMode]);
-
-  // Subscribe to workspaces assigned to the signed-in user (optional advanced view)
-  useEffect(() => {
-    if (!authReady || !cloudUser || isOfflineMode) {
-      setAssignedWorkspaces([]);
-      return;
-    }
-
-    const unsub = subscribeMyAssignedWorkspaces(
-      cloudUser.uid,
-      cloudUser.email,
-      (list) => setAssignedWorkspaces(list),
-      () => {
-        // Ignore transient assignment listener errors
-      }
-    );
-    return unsub;
-  }, [authReady, cloudUser, isOfflineMode, cloudRetryTick]);
-
-  // Recover gracefully back to Shared Team Pool if an explicit custom Workspace ID lacks access
-  useEffect(() => {
-    if (!authReady || !cloudUser || isOfflineMode) return;
-    if (isSharedTeamWorkspace) return;
-
-    if (
-      myMembershipRoleResolved &&
-      !hasWorkspaceAccess &&
-      activeWorkspaceId !== `ws_${cloudUser.uid}`
-    ) {
-      writeManualWorkspaceChoice(cloudUser.uid, null);
-      setCustomWorkspaceId(null);
-      showToast(
-        `ບໍ່ມີສິດໃນ Workspace ${activeWorkspaceId} — ກັບຄືນສູ່ Shared Team Pool ກາງອັດຕະໂນມັດແລ້ວ`
-      );
-    }
-  }, [
-    authReady,
-    cloudUser,
-    isOfflineMode,
-    isSharedTeamWorkspace,
-    myMembershipRoleResolved,
-    hasWorkspaceAccess,
-    activeWorkspaceId,
-  ]);
-
-  // Step 1 of Workspace connection: ensure personal workspace & listen to meta + membership role
+  // Connect live Cloud Firestore data listeners immediately after Firebase Auth sign-in
   useEffect(() => {
     if (!authReady || !cloudUser || !activeWorkspaceId || isOfflineMode) return;
-
-    let unsubMeta: (() => void) | undefined;
-    let unsubMyRole: (() => void) | undefined;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let cancelled = false;
-
-    const initMetaAndRole = async () => {
-      try {
-        setCloudError(null);
-        if (activeWorkspaceId === `ws_${cloudUser.uid}`) {
-          try {
-            await ensureWorkspace(
-              activeWorkspaceId,
-              {
-                uid: cloudUser.uid,
-                displayName: cloudUser.displayName,
-                email: cloudUser.email,
-              },
-              `ຈຳປາ ລາຍວັນ (${cloudUser.displayName || 'ສາຂາຫຼັກ'})`
-            );
-          } catch (ensureErr) {
-            if (cancelled) return;
-            const msg = ensureErr instanceof Error ? ensureErr.message : String(ensureErr);
-            const lowerMsg = msg.toLowerCase();
-            const isTransientOffline =
-              lowerMsg.includes('offline') || lowerMsg.includes('unavailable');
-            if (!isTransientOffline) {
-              throw ensureErr;
-            }
-            setCloudError('ບໍ່ສາມາດເຊື່ອມຕໍ່ Cloud Firestore ໄດ້ຊົ່ວຄາວ — ກຳລັງໃຊ້ຂໍ້ມູນໃນເຄື່ອງ ແລະ ພະຍາຍາມເຊື່ອມຕໍ່ໃໝ່...');
-            if (typeof navigator === 'undefined' || navigator.onLine) {
-              retryTimer = setTimeout(() => {
-                if (!cancelled) {
-                  setCloudRetryTick((t) => t + 1);
-                }
-              }, 5000);
-            }
-          }
-        }
-        if (cancelled) return;
-
-        unsubMeta = subscribeWorkspaceMeta(
-          activeWorkspaceId,
-          (meta) => {
-            setWorkspaceMeta(meta);
-            setCloudError(null);
-          },
-          (err) => {
-            if (activeWorkspaceId === `ws_${cloudUser.uid}` || activeWorkspaceId === SHARED_TEAM_WORKSPACE_ID) {
-              setCloudError(formatCloudActionError(err, 'ເຊື່ອມຕໍ່ຖານຂໍ້ມູນ Cloud'));
-            }
-          }
-        );
-
-        unsubMyRole = subscribeMyMembershipRole(
-          activeWorkspaceId,
-          cloudUser.uid,
-          cloudUser.email,
-          (role, resolved) => {
-            setMyMembershipRole(role);
-            setMyMembershipRoleResolved(resolved);
-          }
-        );
-      } catch (err) {
-        if (!cancelled) {
-          setCloudError(formatCloudActionError(err, 'ເຊື່ອມຕໍ່ຖານຂໍ້ມູນ Cloud'));
-        }
-      }
-    };
-
-    initMetaAndRole();
-
-    return () => {
-      cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      if (unsubMeta) unsubMeta();
-      if (unsubMyRole) unsubMyRole();
-    };
-  }, [authReady, cloudUser, activeWorkspaceId, isOfflineMode, cloudRetryTick]);
-
-  // Step 2: once authorized (immediate on Shared Team Pool), claim membership if invited and attach live data listeners
-  useEffect(() => {
-    if (!authReady || !cloudUser || !activeWorkspaceId || isOfflineMode) return;
-    const isImmediatelyAuthorized =
-      isSharedTeamWorkspace || isPersonalWorkspace || isSuperAdmin;
-    if (!isImmediatelyAuthorized && (!myMembershipRoleResolved || !hasWorkspaceAccess)) {
-      return;
-    }
-
-    if (!isPersonalWorkspace) {
-      void claimWorkspaceMembershipOnSignIn(
-        activeWorkspaceId,
-        {
-          uid: cloudUser.uid,
-          email: cloudUser.email,
-          displayName: cloudUser.displayName,
-        },
-        workspaceMeta?.name
-      );
-    }
 
     const unsubLoans = subscribeWorkspaceLoans(
       activeWorkspaceId,
-      (items) => {
+      (rawItems) => {
+        const items = dedupeLoansByDocKey(rawItems);
         setCloudLoans(items);
         setCloudError(null);
 
         const prevLocalWs = readStoredLocalWorkspaceId();
-        const queuedLoanIds = new Set(offlineQueue.map((q) => q.loanId));
+        const queuedLoanIds = new Set(offlineQueueRef.current.map((q) => q.loanId));
 
         if (items.length > 0) {
           hasSeenCloudLoansRef.current = true;
@@ -914,10 +607,7 @@ export default function App() {
           setPendingLocalMergeLoans([]);
           setLocalLoans([]);
           writeStoredLocalWorkspaceId(activeWorkspaceId);
-        } else if (
-          (isSharedTeamWorkspace || !isPersonalWorkspace) &&
-          isUnmodifiedSeedPortfolio(localLoansRef.current)
-        ) {
+        } else if (isUnmodifiedSeedPortfolio(localLoansRef.current)) {
           setLocalLoans([]);
           setLocalAuditLogs([]);
           writeStoredLocalWorkspaceId(activeWorkspaceId);
@@ -928,7 +618,8 @@ export default function App() {
 
     const unsubAudit = subscribeWorkspaceAuditLogs(
       activeWorkspaceId,
-      (entries) => {
+      (rawEntries) => {
+        const entries = dedupeAuditsById(rawEntries);
         setCloudAuditLogs(entries);
         if (entries.length > 0) {
           hasSeenCloudAuditsRef.current = true;
@@ -978,88 +669,7 @@ export default function App() {
       unsubExpenses();
       unsubCarryForwards();
     };
-  }, [
-    authReady,
-    cloudUser,
-    activeWorkspaceId,
-    isOfflineMode,
-    cloudRetryTick,
-    isSharedTeamWorkspace,
-    isPersonalWorkspace,
-    isSuperAdmin,
-    myMembershipRoleResolved,
-    hasWorkspaceAccess,
-    workspaceMeta?.name,
-    offlineQueue,
-  ]);
-
-  // Subscribe to full workspace members list only when current user is Admin / Manager and online
-  useEffect(() => {
-    if (
-      !authReady ||
-      !cloudUser ||
-      !activeWorkspaceId ||
-      !isAdminManager ||
-      !hasWorkspaceAccess ||
-      (!isSharedTeamWorkspace && !isPersonalWorkspace && !isSuperAdmin && !myMembershipRoleResolved) ||
-      isOfflineMode
-    ) {
-      setWorkspaceMembers([]);
-      return;
-    }
-
-    const unsub = subscribeWorkspaceMembers(
-      activeWorkspaceId,
-      (list) => setWorkspaceMembers(list),
-      (err) => setCloudError(formatCloudActionError(err, 'ໂຫຼດລາຍຊື່ສະມາຊິກ'))
-    );
-    return unsub;
-  }, [
-    authReady,
-    cloudUser,
-    activeWorkspaceId,
-    isAdminManager,
-    hasWorkspaceAccess,
-    isSharedTeamWorkspace,
-    isPersonalWorkspace,
-    isSuperAdmin,
-    myMembershipRoleResolved,
-    isOfflineMode,
-    cloudRetryTick,
-  ]);
-
-  // Backfill userInvites/userMemberships access index for pre-existing workspace members
-  useEffect(() => {
-    if (
-      !authReady ||
-      !cloudUser ||
-      !activeWorkspaceId ||
-      !isAdminManager ||
-      isOfflineMode ||
-      workspaceMembers.length === 0
-    ) {
-      return;
-    }
-    const wsName = workspaceMeta?.name || 'ຈຳປາ ລາຍວັນ';
-    const sig = `${activeWorkspaceId}|${wsName}|${workspaceMembers
-      .map((m) => `${m.id}:${m.role}:${m.email || ''}:${m.uid || ''}:${m.displayName}`)
-      .join(',')}`;
-    if (syncedMembersKeyRef.current.has(sig)) return;
-    syncedMembersKeyRef.current.add(sig);
-
-    syncExistingWorkspaceMembersAccess(activeWorkspaceId, wsName, workspaceMembers).catch(() => {
-      // Allow retry if backfill failed due to transient network state
-      syncedMembersKeyRef.current.delete(sig);
-    });
-  }, [
-    authReady,
-    cloudUser,
-    activeWorkspaceId,
-    isAdminManager,
-    isOfflineMode,
-    workspaceMeta?.name,
-    workspaceMembers,
-  ]);
+  }, [authReady, cloudUser, activeWorkspaceId, isOfflineMode, cloudRetryTick]);
 
   useEffect(() => {
     if (
@@ -1407,20 +1017,25 @@ export default function App() {
   ]);
 
   const handleSignInGoogle = async () => {
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    setLoginError(null);
     try {
       setCloudError(null);
       await signInWithPopup(auth, googleProvider);
-      showToast('ເຊື່ອມຕໍ່ບັນຊີ Google Cloud ສຳເລັດ — ຂໍ້ມູນພ້ອມຊິ້ງຫຼາຍເຄື່ອງແລ້ວ');
+      showToast('ເຂົ້າສູ່ລະບົບດ້ວຍ Google ສຳເລັດແລ້ວ');
     } catch (err) {
       const msg = formatCloudActionError(err, 'ເຂົ້າສູ່ລະບົບ Google');
+      setLoginError(msg);
       setCloudError(msg);
-      showToast(msg, 'error');
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
   const handleSignOutGoogle = async () => {
     await signOut(auth);
-    showToast('ອອກຈາກການເຊື່ອມຕໍ່ Cloud ແລ້ວ');
+    showToast('ອອກຈາກລະບົບແລ້ວ');
   };
 
   const realLocalLoans = useMemo(() => {
@@ -1491,27 +1106,14 @@ export default function App() {
   };
 
   const handleJoinWorkspace = async (targetWorkspaceId: string) => {
-    let resolvedId: string;
-    let normalizedFromRawUid = false;
-
-    if (cloudUser && !isOfflineMode) {
-      const resolved = await resolveWorkspaceJoinTarget(targetWorkspaceId, {
-        uid: cloudUser.uid,
-        email: cloudUser.email,
-      });
-      resolvedId = resolved.workspaceId;
-      normalizedFromRawUid = resolved.normalizedFromRawUid;
-    } else {
-      const cleanId = extractWorkspaceIdFromInput(targetWorkspaceId);
-      if (!cleanId) {
-        const msg = 'Workspace ID ຫຼື ລິ້ງເຊີນບໍ່ຖືກຕ້ອງ';
-        showToast(msg, 'error');
-        throw new Error(msg);
-      }
-      resolvedId = cleanId;
+    const cleanId = extractWorkspaceIdFromInput(targetWorkspaceId);
+    if (!cleanId) {
+      const msg = 'Workspace ID ຫຼື ລິ້ງບໍ່ຖືກຕ້ອງ';
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
 
-    const nextOverride = resolvedId === SHARED_TEAM_WORKSPACE_ID ? null : resolvedId;
+    const nextOverride = cleanId === SHARED_TEAM_WORKSPACE_ID ? null : cleanId;
     if (cloudUser) {
       writeManualWorkspaceChoice(cloudUser.uid, nextOverride);
     }
@@ -1522,99 +1124,10 @@ export default function App() {
       // ignore
     }
     showToast(
-      resolvedId === SHARED_TEAM_WORKSPACE_ID
-        ? 'ເຊື່ອມຕໍ່ Shared Team Pool ກາງສຳເລັດແລ້ວ'
-        : normalizedFromRawUid
-          ? `ເຊື່ອມຕໍ່ Workspace ${resolvedId} ສຳເລັດແລ້ວ`
-          : `ປ່ຽນໄປໃຊ້ Workspace ${resolvedId} ແລ້ວ`
+      cleanId === SHARED_TEAM_WORKSPACE_ID
+        ? 'ກັບຄືນສູ່ຖານຂໍ້ມູນຫຼັກສຳເລັດແລ້ວ'
+        : `ປ່ຽນໄປໃຊ້ Workspace ${cleanId} ແລ້ວ`
     );
-  };
-
-  const handleAddMember = async (params: {
-    displayName: string;
-    identifier: string;
-    role: 'manager' | 'reviewer' | 'officer';
-  }) => {
-    if (!activeWorkspaceId || !isAdminManager) {
-      throw new Error('ສະເພາະ Admin ຜູ້ຈັດການເທົ່ານັ້ນທີ່ສາມາດເພີ່ມຜູ້ໃຊ້ງານໄດ້');
-    }
-    try {
-      await addWorkspaceMember(activeWorkspaceId, {
-        ...params,
-        workspaceName: workspaceMeta?.name,
-      });
-      showToast(`ເພີ່ມຜູ້ໃຊ້ "${params.displayName}" ແລະ ຊິ້ງສິດທັນທີແລ້ວ`);
-    } catch (err) {
-      const msg = formatCloudActionError(err, 'ເພີ່ມຜູ້ໃຊ້ງານ');
-      setCloudError(msg);
-      showToast(msg, 'error');
-      throw err instanceof Error ? err : new Error(msg);
-    }
-  };
-
-  const handleUpdateMemberRole = async (
-    member: WorkspaceMember,
-    nextRole: 'manager' | 'reviewer' | 'officer'
-  ) => {
-    if (!activeWorkspaceId || !isAdminManager) return;
-    setUpdatingMemberId(member.id);
-    try {
-      await updateWorkspaceMemberRole(activeWorkspaceId, member, nextRole, workspaceMeta?.name);
-      const roleLabel =
-        nextRole === 'manager'
-          ? 'Admin ຜູ້ຈັດການ'
-          : nextRole === 'reviewer'
-            ? 'ຜູ້ກວດກາ ແລະ ການເງິນ'
-            : 'ພະນັກງານພາກສະໜາມ';
-      showToast(`ອັບເດດສິດຂອງ ${member.displayName} ເປັນ "${roleLabel}" ແລ້ວ — ມີຜົນທັນທີ`);
-    } catch (err) {
-      const msg = formatCloudActionError(err, 'ອັບເດດສິດຜູ້ໃຊ້');
-      setCloudError(msg);
-      showToast(msg, 'error');
-    } finally {
-      setUpdatingMemberId(null);
-    }
-  };
-
-  const handleDeleteMember = (member: WorkspaceMember) => {
-    if (!activeWorkspaceId || !isAdminManager || member.role === 'owner') return;
-    setDeleteTarget({
-      title: 'ຢືນຢັນການລຶບບັນຊີຜູ້ໃຊ້',
-      itemCode: member.email || member.uid || member.id,
-      itemName: member.displayName,
-      description: `ທ່ານຕ້ອງການລຶບບັນຊີຜູ້ໃຊ້ "${member.displayName}" ອອກຈາກ Workspace ນີ້ແທ້ບໍ່?`,
-      warningText: 'ການລຶບນີ້ບໍ່ສາມາດກູ້ຄືນໄດ້',
-      confirmButtonLabel: 'ຢືນຢັນການລຶບ',
-      isSoftDelete: false,
-      onConfirm: async (verifiedMethod) => {
-        setDeleteTarget(null);
-        const nowIso = new Date().toISOString();
-        try {
-          await removeWorkspaceMember(activeWorkspaceId, member);
-          const auditEntry: AuditEntry = {
-            id: makeUniqueAuditId(),
-            timestamp: nowIso,
-            officerId: currentOfficer.id,
-            officerName: auditOfficerName,
-            officerRole: currentOfficer.role,
-            actionType: 'DELETE_MEMBER',
-            loanId: member.id,
-            customerName: member.displayName,
-            summary: `ລຶບບັນຊີຜູ້ໃຊ້ "${member.displayName}" (${member.email || member.uid || member.id}) ອອກຈາກລະບົບ`,
-            verifiedMethod,
-          };
-          setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-          if (cloudUser && activeWorkspaceId) {
-            await createCloudAuditEntry(activeWorkspaceId, cloudUser.uid, auditEntry);
-          }
-          showToast(`ລຶບຜູ້ໃຊ້ "${member.displayName}" ແລ້ວ`);
-        } catch (err) {
-          const msg = formatCloudActionError(err, 'ລຶບບັນຊີຜູ້ໃຊ້');
-          setCloudError(msg);
-          showToast(msg, 'error');
-        }
-      },
-    });
   };
 
   const handleMigrateLegacyIds = async () => {
@@ -2131,8 +1644,11 @@ export default function App() {
       verifiedMethod: 'SYSTEM',
     };
 
+    const newDocKey = getLoanDocKey(newLoan);
     const applyLocalRollover = (prev: LoanContract[]): LoanContract[] => {
-      const replaced = prev.map((l) => (getLoanDocKey(l) === oldDocKey ? closedOldLoan : l));
+      const replaced = prev
+        .filter((l) => getLoanDocKey(l) !== newDocKey)
+        .map((l) => (getLoanDocKey(l) === oldDocKey ? closedOldLoan : l));
       return [newLoan, ...replaced];
     };
 
@@ -2184,7 +1700,7 @@ export default function App() {
     }
 
     setLocalLoans(applyLocalRollover);
-    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
+    setLocalAuditLogs((prev) => dedupeAuditsById([auditEntry, ...prev]));
     setInspectedLoanId(getLoanDocKey(newLoan));
     if (postWarning) {
       showToast(`ອ່ວຍບັນຊີ ${newLoan.id} ສຳເລັດ (ແຈ້ງເຕືອນ: ${postWarning})`, 'error');
@@ -2231,9 +1747,11 @@ export default function App() {
       firestoreDocId: getLoanDocKey(loanToSave),
     };
 
+    const storedLoanKey = getLoanDocKey(storedLoan);
     const applyNewAndArchive = (prev: LoanContract[]): LoanContract[] => {
+      const dedupedPrev = prev.filter((l) => getLoanDocKey(l) !== storedLoanKey);
       const updatedPrev = archivedDocKey
-        ? prev.map((l) =>
+        ? dedupedPrev.map((l) =>
             getLoanDocKey(l) === archivedDocKey
               ? {
                   ...l,
@@ -2243,7 +1761,7 @@ export default function App() {
                 }
               : l
           )
-        : prev;
+        : dedupedPrev;
       return [storedLoan, ...updatedPrev];
     };
 
@@ -2301,8 +1819,8 @@ export default function App() {
 
     setLocalLoans(applyNewAndArchive);
     setCloudLoans((prev) => (prev ? applyNewAndArchive(prev) : prev));
-    setLocalAuditLogs((prev) => [auditEntry, ...prev]);
-    setCloudAuditLogs((prev) => (prev ? [auditEntry, ...prev] : prev));
+    setLocalAuditLogs((prev) => dedupeAuditsById([auditEntry, ...prev]));
+    setCloudAuditLogs((prev) => (prev ? dedupeAuditsById([auditEntry, ...prev]) : prev));
     if (postCreateWarning) {
       showToast(
         `ສ້າງສັນຍາ ${loanToSave.id} ສຳເລັດ ແຕ່${postCreateWarning}`,
@@ -2313,15 +1831,8 @@ export default function App() {
     }
   };
 
-  const handleConfigureDevicePin = (newPin: string) => {
-    if (!/^\d{4}$/.test(newPin)) return;
-    setDevicePin(newPin);
-    try {
-      localStorage.setItem(`${STORAGE_KEYS.devicePinPrefix}${cloudUser?.uid || 'local'}`, newPin);
-    } catch {
-      // ignore
-    }
-    showToast('ຕັ້ງລະຫັດ PIN ສ່ວນຕົວ 4 ຫຼັກໃນອຸປະກອນນີ້ສຳເລັດແລ້ວ');
+  const handleConfigureDevicePin = () => {
+    // Device PIN disabled in simplified Google Sign-In mode
   };
 
   const getPaymentBlockedReason = (loan: LoanContract): string | null => {
@@ -3295,48 +2806,32 @@ export default function App() {
     }
 
     const cleanAmount = Math.max(0, Math.round(paymentAmount));
-    if (devicePin === null) {
-      if (pinSubmitLockRef.current) return;
-      pinSubmitLockRef.current = true;
-      setIsPinSubmitting(true);
-      try {
-        const ok = await runBulkPaymentSubmission({
-          loan,
-          installmentNos,
-          paymentAmount: cleanAmount,
-          includeLateFees,
-          channel,
-          overpaymentMode,
-          method: 'SYSTEM',
-          onError: setPaymentSubmitError,
-        });
-        if (ok) {
-          setBulkPaymentLoan(null);
-          setPaymentSubmitError(null);
-        }
-      } catch (err) {
-        const msg = formatCloudActionError(err, 'ບັນທຶກການຊຳລະຫຼາຍງວດ');
-        setPaymentSubmitError(msg);
-        showToast(msg, 'error');
-      } finally {
-        pinSubmitLockRef.current = false;
-        setIsPinSubmitting(false);
+    if (pinSubmitLockRef.current) return;
+    pinSubmitLockRef.current = true;
+    setIsPinSubmitting(true);
+    try {
+      const ok = await runBulkPaymentSubmission({
+        loan,
+        installmentNos,
+        paymentAmount: cleanAmount,
+        includeLateFees,
+        channel,
+        overpaymentMode,
+        method: 'SYSTEM',
+        onError: setPaymentSubmitError,
+      });
+      if (ok) {
+        setBulkPaymentLoan(null);
+        setPaymentSubmitError(null);
       }
-      return;
+    } catch (err) {
+      const msg = formatCloudActionError(err, 'ບັນທຶກການຊຳລະຫຼາຍງວດ');
+      setPaymentSubmitError(msg);
+      showToast(msg, 'error');
+    } finally {
+      pinSubmitLockRef.current = false;
+      setIsPinSubmitting(false);
     }
-
-    setBulkPaymentLoan(null);
-    setPinSubmitError(null);
-    setPendingPinAction({
-      type: 'BULK_PAYMENT',
-      loan,
-      installmentNos,
-      includeLateFees,
-      bulkOverpaymentMode: overpaymentMode,
-      channel,
-      amount: cleanAmount,
-      currency: resolveCurrency(loan.currency),
-    });
   };
 
   const handleProceedPaymentPin = async (
@@ -3368,52 +2863,34 @@ export default function App() {
     const cleanInterestDiscount = Math.max(0, Math.round(interestDiscount));
     const cleanLateFeeDiscount = Math.max(0, Math.round(lateFeeDiscount));
 
-    // When no device PIN is configured, save directly without blocking behind a PIN/Biometric prompt
-    if (devicePin === null) {
-      if (pinSubmitLockRef.current) return;
-      pinSubmitLockRef.current = true;
-      setIsPinSubmitting(true);
-      try {
-        const ok = await runPaymentSubmission({
-          loan,
-          installmentNo,
-          channel,
-          lateFee,
-          amount: cleanAmount,
-          overpaymentRule,
-          interestDiscount: cleanInterestDiscount,
-          lateFeeDiscount: cleanLateFeeDiscount,
-          method: 'SYSTEM',
-          onError: setPaymentSubmitError,
-        });
-        if (ok) {
-          setCollectLoan(null);
-          setPaymentSubmitError(null);
-        }
-      } catch (err) {
-        const msg = formatCloudActionError(err, 'ບັນທຶກການຮັບຊຳລະ');
-        setPaymentSubmitError(msg);
-        showToast(msg, 'error');
-      } finally {
-        pinSubmitLockRef.current = false;
-        setIsPinSubmitting(false);
+    if (pinSubmitLockRef.current) return;
+    pinSubmitLockRef.current = true;
+    setIsPinSubmitting(true);
+    try {
+      const ok = await runPaymentSubmission({
+        loan,
+        installmentNo,
+        channel,
+        lateFee,
+        amount: cleanAmount,
+        overpaymentRule,
+        interestDiscount: cleanInterestDiscount,
+        lateFeeDiscount: cleanLateFeeDiscount,
+        method: 'SYSTEM',
+        onError: setPaymentSubmitError,
+      });
+      if (ok) {
+        setCollectLoan(null);
+        setPaymentSubmitError(null);
       }
-      return;
+    } catch (err) {
+      const msg = formatCloudActionError(err, 'ບັນທຶກການຮັບຊຳລະ');
+      setPaymentSubmitError(msg);
+      showToast(msg, 'error');
+    } finally {
+      pinSubmitLockRef.current = false;
+      setIsPinSubmitting(false);
     }
-
-    setCollectLoan(null);
-    setPinSubmitError(null);
-    setPendingPinAction({
-      type: 'PAYMENT',
-      loan,
-      installmentNo,
-      channel,
-      amount: cleanAmount,
-      lateFee,
-      interestDiscount: cleanInterestDiscount,
-      lateFeeDiscount: cleanLateFeeDiscount,
-      overpaymentRule,
-    });
   };
 
   const handleProceedEarlyPayoffPin = async (
@@ -3429,44 +2906,29 @@ export default function App() {
       return;
     }
 
-    // When no device PIN is configured, close account directly without blocking behind a PIN/Biometric prompt
-    if (devicePin === null) {
-      if (pinSubmitLockRef.current) return;
-      pinSubmitLockRef.current = true;
-      setIsPinSubmitting(true);
-      try {
-        const ok = await runEarlyPayoffSubmission({
-          loan,
-          channel,
-          discountConfig,
-          method: 'SYSTEM',
-          onError: setPaymentSubmitError,
-        });
-        if (ok) {
-          setEarlyPayoffLoan(null);
-          setPaymentSubmitError(null);
-        }
-      } catch (err) {
-        const msg = formatCloudActionError(err, 'ປິດບັນຊີກ່ອນກຳນົດ');
-        setPaymentSubmitError(msg);
-        showToast(msg, 'error');
-      } finally {
-        pinSubmitLockRef.current = false;
-        setIsPinSubmitting(false);
+    if (pinSubmitLockRef.current) return;
+    pinSubmitLockRef.current = true;
+    setIsPinSubmitting(true);
+    try {
+      const ok = await runEarlyPayoffSubmission({
+        loan,
+        channel,
+        discountConfig,
+        method: 'SYSTEM',
+        onError: setPaymentSubmitError,
+      });
+      if (ok) {
+        setEarlyPayoffLoan(null);
+        setPaymentSubmitError(null);
       }
-      return;
+    } catch (err) {
+      const msg = formatCloudActionError(err, 'ປິດບັນຊີກ່ອນກຳນົດ');
+      setPaymentSubmitError(msg);
+      showToast(msg, 'error');
+    } finally {
+      pinSubmitLockRef.current = false;
+      setIsPinSubmitting(false);
     }
-
-    const calc = calculateEarlyPayoff(loan, getTodayIso(), discountConfig);
-    setEarlyPayoffLoan(null);
-    setPinSubmitError(null);
-    setPendingPinAction({
-      type: 'EARLY_PAYOFF',
-      loan,
-      channel,
-      amount: calc.netPayoffAmount,
-      earlyPayoffDiscount: discountConfig,
-    });
   };
 
   const executeResetData = async (scope: ResetDataScope) => {
@@ -4348,15 +3810,6 @@ export default function App() {
 
   const handleSyncOfflineQueue = async () => {
     if (offlineQueue.length === 0 || isOfflineMode) return;
-    if (cloudUser && !isWorkspaceAccessConfirmed) {
-      showToast(
-        isMembershipPending
-          ? 'ກຳລັງກວດສອບສິດ Workspace ຈາກ Cloud — ກະລຸນາລໍຖ້າສັກຄູ່ແລ້ວລອງຊິ້ງໃໝ່'
-          : `ບັນຊີນີ້ຍັງບໍ່ມີສິດຊິ້ງຂໍ້ມູນເຂົ້າ Workspace (${activeWorkspaceId})`,
-        'error'
-      );
-      return;
-    }
     const nowIso = new Date().toISOString();
 
     const matchesCurrentWorkspace = (ws?: string) => {
@@ -4549,30 +4002,14 @@ export default function App() {
       }
     }
 
-    setLocalAuditLogs((prev) => [...syncedLogs, ...prev]);
-    setCloudAuditLogs((prev) => (prev ? [...syncedLogs, ...prev] : prev));
+    setLocalAuditLogs((prev) => dedupeAuditsById([...syncedLogs, ...prev]));
+    setCloudAuditLogs((prev) => (prev ? dedupeAuditsById([...syncedLogs, ...prev]) : prev));
     const count = eligibleItems.length;
     setOfflineQueue(skippedOtherItems);
     if (skippedOtherItems.length > 0) {
       showToast(`ຊິ້ງ ${count} ລາຍການສຳເລັດ (ຍັງເຫຼືອ ${skippedOtherItems.length} ລາຍການຂອງ Workspace ອື່ນ)`);
     } else {
       showToast(`ຊິ້ງຂໍ້ມູນອອບລາຍ ${count} ລາຍການເຂົ້າລະບົບຫຼັກສຳເລັດແລ້ວ`);
-    }
-  };
-
-  const handleUnlockDigit = (d: string) => {
-    if (unlockPin.length >= 4) return;
-    const next = unlockPin + d;
-    setUnlockPin(next);
-    setUnlockError(null);
-    if (next.length === 4) {
-      if (next === currentOfficer.pin) {
-        setIsScreenLocked(false);
-        setUnlockPin('');
-      } else {
-        setUnlockError('ລະຫັດ PIN ບໍ່ຖືກຕ້ອງ');
-        setTimeout(() => setUnlockPin(''), 350);
-      }
     }
   };
 
@@ -4749,6 +4186,26 @@ export default function App() {
 
   const activeTitle = navItems.find((n) => n.key === activeTab)?.label ?? 'ພາບລວມ';
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] gap-4 p-6">
+        <ChampaLogo size={56} />
+        <div className="w-6 h-6 border-2 border-[#D97706] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-medium text-[#6B7280]">ກຳລັງໂຫຼດລະບົບ ຈຳປາ ລາຍວັນ...</p>
+      </div>
+    );
+  }
+
+  if (!cloudUser) {
+    return (
+      <LoginScreen
+        isSigningIn={isSigningIn}
+        error={loginError}
+        onSignInGoogle={handleSignInGoogle}
+      />
+    );
+  }
+
   return (
     <div className="relative min-h-screen text-[#1F2937] flex overflow-x-clip max-w-full">
       {/* Subtle Animated Soft Pastel Ambient Blobs */}
@@ -4833,55 +4290,40 @@ export default function App() {
           })}
         </nav>
 
-        {/* Cloud Auth Account + Role Badge + Screen Lock */}
+        {/* Signed-in Google Account Footer */}
         <div className="p-4 border-t border-zinc-200/70 space-y-3">
-          {cloudUser ? (
-            <div className="rounded-2xl bg-white/70 border border-white/90 p-3 space-y-2 shadow-2xs">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#1F2937] truncate">
-                    {currentOfficer.name}
-                  </div>
-                  <div className="text-[11px] text-[#6B7280] truncate">
-                    {cloudUser.email || cloudUser.uid}
-                  </div>
+          <div className="rounded-2xl bg-white/70 border border-white/90 p-3 space-y-2 shadow-2xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#1F2937] truncate">
+                  {currentOfficer.name}
                 </div>
-                <TactileIconBadge icon={Cloud} tone="amber" size="xs" rounded="lg" />
+                <div className="text-[11px] text-[#6B7280] truncate">
+                  {cloudUser.email || cloudUser.uid}
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70">
-                <span className="text-[11px] font-semibold text-[#D97706] truncate">
-                  {currentOfficer.role}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('audit')}
-                  className="text-[11px] font-semibold text-[#18181B] hover:underline shrink-0 cursor-pointer"
-                >
-                  ຈັດການ
-                </button>
-              </div>
+              <TactileIconBadge icon={Cloud} tone="amber" size="xs" rounded="lg" />
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSignInGoogle}
-              className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] text-xs font-medium text-white bg-[#18181B] hover:bg-[#27272A] rounded-full cursor-pointer shadow-xs"
-            >
-              <Cloud className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
-              <span>ເຂົ້າສູ່ລະບົບດ້ວຍ Google</span>
-            </button>
-          )}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-200/70">
+              <button
+                type="button"
+                onClick={() => setActiveTab('audit')}
+                className="text-[11px] font-semibold text-[#D97706] hover:underline truncate cursor-pointer"
+              >
+                Cloud & ກວດທານ
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOutGoogle}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4B5563] hover:text-red-600 shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" aria-hidden="true" />
+                <span>ອອກ</span>
+              </button>
+            </div>
+          </div>
 
           <PWAInstallButton />
-
-          <button
-            type="button"
-            onClick={() => setIsScreenLocked(true)}
-            className="btn-tactile w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-[#1F2937] bg-white/80 hover:bg-white border border-white/90 rounded-full cursor-pointer"
-          >
-            <Lock className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
-            <span>ລັອກໜ້າຈໍຄວາມປອດໄພ</span>
-          </button>
         </div>
       </aside>
 
@@ -4903,27 +4345,15 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact />
 
-            {/* Cloud Sync Status / Connect Button */}
-            {cloudUser ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('audit')}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold rounded-full bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/80 text-[#B45309] whitespace-nowrap cursor-pointer"
-              >
-                <Cloud className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Cloud Sync</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignInGoogle}
-                className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-medium rounded-full bg-[#18181B] hover:bg-[#27272A] text-white whitespace-nowrap cursor-pointer shadow-xs"
-              >
-                <CloudOff className="w-4 h-4 shrink-0 text-[#F59E0B]" aria-hidden="true" />
-                <span className="hidden sm:inline">ເຊື່ອມຕໍ່ Cloud</span>
-                <span className="sm:hidden">Cloud</span>
-              </button>
-            )}
+            {/* Cloud Sync Status */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('audit')}
+              className="btn-tactile inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold rounded-full bg-amber-50/90 hover:bg-amber-100/90 border border-amber-200/80 text-[#B45309] whitespace-nowrap cursor-pointer"
+            >
+              <Cloud className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Cloud Sync</span>
+            </button>
 
             {/* Connection / Offline Mode Toggle */}
             <button
@@ -4967,11 +4397,12 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setIsScreenLocked(true)}
-              aria-label="ລັອກໜ້າຈໍ"
+              onClick={handleSignOutGoogle}
+              aria-label="ອອກຈາກລະບົບ"
+              title="ອອກຈາກລະບົບ"
               className="btn-tactile lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/80 border border-white/90 text-[#1F2937] hover:bg-white cursor-pointer"
             >
-              <Lock className="w-4 h-4" aria-hidden="true" />
+              <LogOut className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -5026,27 +4457,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Prompt to Sign In with Google when not yet authenticated */}
-        {authReady && !cloudUser && (
-          <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-white/78 backdrop-blur-xl border border-white/85 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs sm:text-sm text-[#4B5563]">
-              <span className="font-semibold text-[#18181B]">ເຂົ້າສູ່ລະບົບດ້ວຍບັນຊີ Google:</span>{' '}
-              ເພື່ອຊິ້ງຂໍ້ມູນຂຶ້ນ Cloud ອັດຕະໂນມັດ
-            </div>
-            <button
-              type="button"
-              onClick={handleSignInGoogle}
-              className="btn-tactile min-h-[44px] px-4 py-2 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
-            >
-              ເຂົ້າສູ່ລະບົບດ້ວຍ Google
-            </button>
-          </div>
-        )}
-
         {/* Safe Local vs Cloud Conflict / Merge Prompt */}
-        {cloudUser &&
-          hasWorkspaceAccess &&
-          cloudLoans !== null &&
+        {cloudLoans !== null &&
           pendingLocalMergeLoans.length > 0 &&
           !isOfflineMode && (
           <div className="mx-3.5 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50/90 backdrop-blur-xl border border-amber-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -5057,18 +4469,16 @@ export default function App() {
               ເລືອກວິທີຈັດການເພື່ອບໍ່ໃຫ້ທັບຂໍ້ມູນເດີມໃນ Cloud
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {canCollectPayments && (
-                <button
-                  type="button"
-                  onClick={handleUploadLocalToCloud}
-                  disabled={isCloudBusy}
-                  className="btn-tactile min-h-[40px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap cursor-pointer shadow-xs disabled:opacity-50"
-                >
-                  {isCloudBusy
-                    ? 'ກຳລັງອັບໂຫຼດ...'
-                    : `ເພີ່ມສະເພາະສັນຍາໃໝ່ (${pendingLocalMergeLoans.length}) ຂຶ້ນ Cloud`}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleUploadLocalToCloud}
+                disabled={isCloudBusy}
+                className="btn-tactile min-h-[40px] px-4 py-1.5 bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-medium rounded-full whitespace-nowrap cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {isCloudBusy
+                  ? 'ກຳລັງອັບໂຫຼດ...'
+                  : `ເພີ່ມສະເພາະສັນຍາໃໝ່ (${pendingLocalMergeLoans.length}) ຂຶ້ນ Cloud`}
+              </button>
               <button
                 type="button"
                 onClick={handleUseCloudDataOnly}
@@ -5082,10 +4492,7 @@ export default function App() {
         )}
 
         {/* Prompt to upload real local data only if Cloud workspace is empty and local has real non-seed contracts */}
-        {cloudUser &&
-          canCollectPayments &&
-          hasWorkspaceAccess &&
-          cloudLoans !== null &&
+        {cloudLoans !== null &&
           cloudLoans.length === 0 &&
           realLocalLoans.length > 0 &&
           pendingLocalMergeLoans.length === 0 &&
@@ -5212,42 +4619,21 @@ export default function App() {
               isOfflineMode={isOfflineMode}
               onToggleOfflineMode={() => setIsOfflineMode((prev) => !prev)}
               onSyncNow={handleSyncOfflineQueue}
-              cloudUser={
-                cloudUser
-                  ? {
-                      uid: cloudUser.uid,
-                      email: cloudUser.email,
-                      displayName: cloudUser.displayName,
-                    }
-                  : null
-              }
+              cloudUser={{
+                uid: cloudUser.uid,
+                email: cloudUser.email,
+                displayName: cloudUser.displayName,
+              }}
               workspaceId={activeWorkspaceId}
               sharedTeamWorkspaceId={SHARED_TEAM_WORKSPACE_ID}
-              isSharedTeamWorkspace={isSharedTeamWorkspace}
-              workspaceOwnerId={workspaceMeta?.ownerId || ''}
-              assignedWorkspaces={assignedWorkspaces}
-              hasWorkspaceAccess={hasWorkspaceAccess}
-              isCheckingWorkspaceAccess={isMembershipPending}
-              members={workspaceMembers}
-              updatingMemberId={updatingMemberId}
-              onSignInGoogle={handleSignInGoogle}
               onSignOutGoogle={handleSignOutGoogle}
               onUploadLocalToCloud={handleUploadLocalToCloud}
               onJoinWorkspace={handleJoinWorkspace}
-              onAddMember={handleAddMember}
-              onUpdateMemberRole={handleUpdateMemberRole}
-              onDeleteMember={handleDeleteMember}
               cloudLoansCount={cloudLoans?.length ?? 0}
               localLoansCount={realLocalLoans.length}
               isCloudBusy={isCloudBusy}
               currentOfficer={currentOfficer}
-              canManage={canManagePortfolio}
-              canUploadBackup={canCollectPayments}
-              onOpenResetModal={() => {
-                if (canManagePortfolio) {
-                  setIsResetModalOpen(true);
-                }
-              }}
+              onOpenResetModal={() => setIsResetModalOpen(true)}
               onEditAuditEntry={(entry) => setEditingAuditEntry(entry)}
               onDeleteAuditEntry={handleRequestDeleteAudit}
               onRevertAuditPayment={handleRevertAuditPayment}
@@ -5398,7 +4784,7 @@ export default function App() {
         loan={collectLoan}
         isOfflineMode={isOfflineMode}
         isCloudSignedIn={Boolean(cloudUser)}
-        hasConfiguredPin={devicePin !== null}
+        hasConfiguredPin={false}
         isSubmitting={isPinSubmitting}
         submitError={paymentSubmitError}
         connectionWarning={
@@ -5424,7 +4810,7 @@ export default function App() {
         loan={bulkPaymentLoan}
         isOfflineMode={isOfflineMode}
         isCloudSignedIn={Boolean(cloudUser)}
-        hasConfiguredPin={devicePin !== null}
+        hasConfiguredPin={false}
         isSubmitting={isPinSubmitting}
         submitError={paymentSubmitError}
         connectionWarning={
@@ -5450,7 +4836,7 @@ export default function App() {
         loan={earlyPayoffLoan}
         isOfflineMode={isOfflineMode}
         isCloudSignedIn={Boolean(cloudUser)}
-        hasConfiguredPin={devicePin !== null}
+        hasConfiguredPin={false}
         isSubmitting={isPinSubmitting}
         submitError={paymentSubmitError}
         connectionWarning={
@@ -5534,7 +4920,7 @@ export default function App() {
             : undefined
         }
         expectedPin={currentOfficer.pin}
-        hasConfiguredPin={devicePin !== null}
+        hasConfiguredPin={false}
         isOfflineMode={isOfflineMode}
         isSubmitting={isPinSubmitting}
         submitError={pinSubmitError}
@@ -5565,84 +4951,6 @@ export default function App() {
         isReverting={isRevertingPayment}
       />
 
-      {/* Mobile / Field Officer Auto-Lock Screen Overlay */}
-      {isScreenLocked && (
-        <div
-          className="fixed inset-0 z-50 bg-[#18181B] text-white flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="ໜ້າຈໍລັອກຄວາມປອດໄພ"
-        >
-          <div className="w-full max-w-xs space-y-6 text-center">
-            <div className="space-y-2">
-              <div className="flex justify-center">
-                <ChampaLogo size={64} />
-              </div>
-              <div className="text-sm font-bold tracking-wide text-[#F59E0B]">
-                ຈຳປາ ລາຍວັນ
-              </div>
-              <h2 className="text-lg font-bold">ລັອກໜ້າຈໍຄວາມປອດໄພ</h2>
-              <p className="text-xs text-zinc-300">
-                {currentOfficer.name} · ປ້ອນ PIN 4 ຫຼັກເພື່ອປົດລັອກ{devicePin ? '' : ' (1234)'}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-3.5">
-              {[0, 1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className={`w-3.5 h-3.5 rounded-full border-2 transition-colors ${
-                    unlockPin.length > idx
-                      ? 'bg-[#F59E0B] border-[#D97706]'
-                      : 'border-zinc-600'
-                  }`}
-                />
-              ))}
-            </div>
-
-            {unlockError && <p className="text-xs text-red-300">{unlockError}</p>}
-
-            <div className="grid grid-cols-3 gap-2.5">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => handleUnlockDigit(d)}
-                  className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-lg font-num font-semibold cursor-pointer"
-                >
-                  {d}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsScreenLocked(false);
-                  setUnlockPin('');
-                  setUnlockError(null);
-                }}
-                className="btn-tactile min-h-[52px] rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[#F59E0B] flex items-center justify-center cursor-pointer"
-                aria-label="ປົດລັອກດ້ວຍລາຍນິ້ວມື"
-              >
-                <Fingerprint className="w-5 h-5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleUnlockDigit('0')}
-                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-lg font-num font-semibold cursor-pointer"
-              >
-                0
-              </button>
-              <button
-                type="button"
-                onClick={() => setUnlockPin((prev) => prev.slice(0, -1))}
-                className="btn-tactile min-h-[52px] rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium cursor-pointer"
-              >
-                ລຶບ
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

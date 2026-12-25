@@ -12,17 +12,16 @@ export interface CompressedPhotoResult {
   qualityUsed: number;
 }
 
+export const CUSTOMER_PHOTO_DATA_URL_PATTERN =
+  /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
 export function isValidCustomerPhotoDataUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (trimmed.length < 30 || trimmed.length > FIRESTORE_CUSTOMER_PHOTO_MAX_LENGTH) {
     return false;
   }
-  return (
-    trimmed.startsWith('data:image/jpeg;base64,') ||
-    trimmed.startsWith('data:image/png;base64,') ||
-    trimmed.startsWith('data:image/webp;base64,')
-  );
+  return CUSTOMER_PHOTO_DATA_URL_PATTERN.test(trimmed);
 }
 
 export function estimateDataUrlBytes(dataUrl: string): number {
